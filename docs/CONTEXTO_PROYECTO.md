@@ -184,6 +184,11 @@ Este proyecto es **ingeniería de software**: todo código debe:
 - Seguridad del personal (#9, D25): bloqueo por intentos, computadoras autorizadas con cookie de dispositivo (solo su
   hash en la base), cierre por inactividad, sesiones cortadas si se retira la computadora y bitácora de cada rechazo.
   Script de desarrollo `npm run dev:aprobar-computadoras` mientras llega la pantalla del superadmin (sprint 3).
+### 2026-11-22 — Tarifas con vigencia (#14)
+- Se agregaron reglas de dominio para categorías y tipos de vehículo, y casos de uso para establecer tarifas, consultar las vigentes y recuperar su historial.
+- El repositorio Prisma cierra la tarifa anterior y crea la nueva dentro de la misma transacción; la restricción PostgreSQL `fares_no_overlap` sigue siendo la última defensa contra traslapes.
+- La pantalla `/admin/tarifas` permite configurar los precios de lancha, peatón y cada tipo de vehículo del transbordador, ver las vigencias y consultar el historial. Página y acción validan el rol `ADMIN`.
+- Las tarifas seed se conservan como aproximadas hasta la visita de campo.
 - Registro de pasajero (#6): nombre, correo, celular a 10 dígitos y contraseña (8+ con letra y número); aviso de
   privacidad obligatorio (`privacy_accepted_at`). La cuenta nace `PENDING_VERIFICATION` con monedero en $0 y se activa
   con un enlace de 24 h que se confirma con un botón (no al abrirlo, para que los antivirus de correo no lo gasten).
@@ -203,3 +208,35 @@ Este proyecto es **ingeniería de software**: todo código debe:
 - D26: equipo `desarrollo` con escritura; `develop` exige PR, CI en verde y la aprobación de Omar (`.github/CODEOWNERS`).
   Ahora también se puede completar el PR de `develop` → `main` (2 aprobaciones de personas con escritura).
 - Pendiente: actualizar el documento Word 02 «Flujo de trabajo en GitHub» (v1.2).
+
+### 2026-11-23 — Saldo, historial y recarga en efectivo (#37)
+- En la rama `feature/37-saldo-y-recargas`: dominio de saldo en centavos, validación de límites configurables
+  (`topup_min`/`topup_max`, con valores predeterminados de $10 y $2,000), historial paginado y aviso si el saldo es
+  menor que la tarifa general vigente de lancha.
+- Taquilla protegida para ADMIN: búsqueda por correo/celular, recarga en efectivo con caja abierta en la primera
+  operación desde computadora autorizada, reembolsos y ajustes con motivo obligatorio; movimiento, saldo posterior,
+  responsable y caja quedan registrados, con auditoría en la misma transacción.
+- Las actualizaciones del saldo usan `version` para control optimista y reintentan conflictos. Las pruebas locales
+  cubren dominio, casos de uso y dos recargas concurrentes; los reintentos concurrentes comparten un helper.
+
+### 2026-11-24 — Cuentas del personal (#41)
+- El superadministrador crea en `/superadmin/personal/nuevo` cuentas de **administrador** (con muelle obligatorio) y
+  **chofer** (sin muelle). Nacen `ACTIVE`, con el correo ya confirmado y `must_change_password`. La contraseña temporal
+  (12 caracteres sin 0/O/1/l/I, con `crypto.randomInt`) se muestra **una sola vez** y se manda por correo; si el correo
+  falla, la cuenta queda creada y la pantalla lo avisa.
+- En el detalle de cada cuenta: desactivar (borra sus sesiones en la misma transacción), reactivar, desbloquear
+  (intentos en 0 y sin `locked_until`) y restablecer la contraseña (temporal nueva, cierra sesiones e invalida enlaces de
+  recuperación pendientes). Los cambios de estado son condicionales para que dos superadmins no se pisen.
+- Nunca se listan ni modifican superadministradores (incluido uno mismo) ni pasajeros: se tratan como si no existieran.
+  Todo queda en la bitácora con quién lo hizo; la contraseña nunca se registra.
+
+### 2026-11-24 — Computadoras del muelle (#42)
+- `/superadmin/computadoras` con pestañas Pendientes / Aprobadas / Revocadas: quién la pidió, cuándo (nueva columna
+  `authorized_devices.requested_at`), muelle, quién la aprobó y último uso (`last_seen_at`).
+- Aprobar solo desde `PENDING`, con nombre y muelle (por defecto el del administrador que la pidió). La computadora de
+  un administrador no puede quedar «de oficina» (sin muelle), porque el login la rechazaría; la del superadministrador sí.
+- Revocar (o rechazar una solicitud) desde `PENDING` o `APPROVED`: borra en la misma transacción las sesiones abiertas
+  desde ella (además, `getCurrentUser` ya rechazaba sesiones de computadoras no aprobadas). Se puede renombrar mientras
+  no esté revocada. Todo condicional y en la bitácora.
+- `npm run dev:aprobar-computadoras` queda solo para desarrollo; acepta un correo para aprobar solo las de esa cuenta
+  (lo usan las pruebas de navegador, que corren en paralelo).

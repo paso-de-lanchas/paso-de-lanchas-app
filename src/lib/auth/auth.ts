@@ -29,10 +29,10 @@ import {
   prismaEmailTokenRepository,
   prismaPassengerRegistrationRepository,
 } from "@/infrastructure/auth/prisma-registration-repositories";
-import { smtpMailer } from "@/infrastructure/auth/smtp-mailer";
 import { prisma } from "@/infrastructure/db/prisma";
 import { DomainError } from "@/domain/shared/domain-error";
 import { env } from "@/lib/env";
+import { mailer } from "@/lib/mailer";
 
 import {
   DEVICE_COOKIE,
@@ -67,14 +67,6 @@ const getCurrentUserUseCase = createGetCurrentUser({
   clock: systemClock,
 });
 const logoutUseCase = createLogout({ sessions, tokens: cryptoTokenService, audit });
-
-const mailer = smtpMailer({
-  host: env.SMTP_HOST,
-  port: env.SMTP_PORT,
-  user: env.SMTP_USER,
-  password: env.SMTP_PASSWORD,
-  from: env.MAIL_FROM,
-});
 
 const passwords = prismaPasswordRepository(prisma);
 const emailTokens = prismaEmailTokenRepository(prisma);
@@ -172,3 +164,19 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   return getCurrentUserUseCase(token);
 });
+
+/** Identificador de la computadora autorizada ligada a la sesión actual del personal. */
+export async function getCurrentSessionDeviceId(userId: string): Promise<string | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+
+  const session = await prisma.session.findFirst({
+    where: {
+      sessionToken: cryptoTokenService.hash(token),
+      userId,
+      expiresAt: { gt: systemClock.now() },
+    },
+    select: { deviceId: true },
+  });
+  return session?.deviceId ?? null;
+}
