@@ -17,14 +17,14 @@ function buildIncidentRepo(params?: {
   } | null;
   boardings?: IncidentBoardingItem[];
 }) {
-  const createIncident = vi.fn(async (_tx: unknown, data: any) => ({
+  const createIncident = vi.fn(async (_tx: unknown, data: Record<string, unknown>) => ({
     id: "inc-1",
-    vesselId: data.vesselId,
-    departureId: data.departureId,
-    type: data.type,
-    description: data.description,
-    action: data.action,
-    reportedById: data.reportedById,
+    vesselId: String(data.vesselId),
+    departureId: (data.departureId as string | null | undefined) ?? null,
+    type: String(data.type),
+    description: String(data.description),
+    action: data.action as "REASSIGN" | "REFUND",
+    reportedById: String(data.reportedById),
     createdAt: fixedClock.now(),
   }));
   const cancelDepartureForIncident = vi.fn(async () => undefined);
