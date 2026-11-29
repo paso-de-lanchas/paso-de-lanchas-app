@@ -2,6 +2,8 @@ import { requireRole } from "@/lib/auth/require-role";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { OperationClient } from "./operation-client";
+import { Suspense } from "react";
+import { DockTrips } from "./dock-trips";
 
 interface OperacionPageProps {
   searchParams: Promise<{ dockId?: string }>;
@@ -58,6 +60,11 @@ export default async function OperacionPage({ searchParams }: OperacionPageProps
         />
       ) : (
         <p className="text-ink/60 text-sm">No hay muelles configurados en el sistema.</p>
+      )}
+      {lockDock && selectedDockId && (
+        <Suspense fallback={<p className="text-ink-muted text-sm">Cargando viajes…</p>}>
+          <DockTrips dockId={selectedDockId} />
+        </Suspense>
       )}
     </main>
   );
