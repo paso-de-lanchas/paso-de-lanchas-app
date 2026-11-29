@@ -77,7 +77,9 @@ describe("setExtraService", () => {
       getMaxBoardingMinutes: vi.fn(async () => 20),
     };
 
-    const setExtraService = createSetExtraService(repo, fixedClock);
+    const setExtraService = createSetExtraService(repo, fixedClock, {
+      log: vi.fn(async () => undefined),
+    });
 
     await expect(
       setExtraService({
