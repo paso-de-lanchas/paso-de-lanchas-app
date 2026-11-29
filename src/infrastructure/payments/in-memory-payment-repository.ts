@@ -62,34 +62,57 @@ export class InMemoryPaymentRepository implements PaymentRepository {
       (saved) =>
         saved.providerPaymentId === providerPayment.providerPaymentId && saved.id !== payment.id,
     );
-    if (
-      !providerPayment.providerPaymentId ||
-      providerIdUsed ||
-      !payment.amount.equals(providerPayment.amount)
-    ) {
+    if (!providerPayment.providerPaymentId || !payment.amount.equals(providerPayment.amount)) {
       await this.recordRejectedWebhook({
         userId: null,
         action: "WEBHOOK_REJECTED",
         details: {
-          reason: providerIdUsed ? "DUPLICATE_PROVIDER_PAYMENT_ID" : "PAYMENT_DATA_MISMATCH",
+          reason: "PAYMENT_DATA_MISMATCH",
           paymentId: payment.id,
         },
       });
       return "REJECTED";
     }
 
-    if (payment.status === "APPROVED") {
-      if (payment.providerPaymentId === providerPayment.providerPaymentId)
-        return "ALREADY_APPROVED";
+    if (providerIdUsed) {
       await this.recordRejectedWebhook({
         userId: null,
         action: "WEBHOOK_REJECTED",
-        details: { reason: "APPROVED_PAYMENT_ID_MISMATCH", paymentId: payment.id },
+        details: { reason: "DUPLICATE_PROVIDER_PAYMENT_ID", paymentId: payment.id },
       });
       return "REJECTED";
     }
-    if (payment.status === "REJECTED") return "REJECTED";
-    if (providerPayment.status === "PENDING") return "PENDING";
+
+    if (payment.status === "APPROVED") {
+      if (payment.providerPaymentId === providerPayment.providerPaymentId) {
+        return "ALREADY_APPROVED";
+      }
+
+      await this.recordRejectedWebhook({
+        userId: null,
+        action: "WEBHOOK_REJECTED",
+        details: {
+          reason:
+            providerPayment.status === "APPROVED"
+              ? "DOUBLE_PAYMENT_REFUND_NEEDED"
+              : "PROVIDER_PAYMENT_ID_MISMATCH",
+          paymentId: payment.id,
+          approvedProviderPaymentId: payment.providerPaymentId,
+          receivedProviderPaymentId: providerPayment.providerPaymentId,
+          receivedStatus: providerPayment.status,
+        },
+      });
+      return "REJECTED";
+    }
+    if (providerPayment.status === "PENDING") {
+      this.payments.set(payment.id, {
+        ...payment,
+        status: "PENDING",
+        providerPaymentId: providerPayment.providerPaymentId,
+        confirmedAt: null,
+      });
+      return "PENDING";
+    }
 
     if (providerPayment.status === "REJECTED") {
       this.payments.set(payment.id, {

@@ -72,7 +72,14 @@ repositorio:
 - **Recarga en línea (#38):** Checkout Pro de prueba con el SDK oficial `mercadopago` 3.6.2; crea pagos pendientes
   idempotentes, valida la firma y consulta el pago en Mercado Pago antes de confirmar. El webhook acredita el monedero
   y registra la bitácora en una transacción; `/pasajero/saldo/recargar` muestra el estado consultado por el pasajero.
-  Implementación lista en `feature/38-recarga-en-linea`; pendiente PR y revisión.
+  En reintentos admite otro ID proveedor mientras el pago no esté aprobado; una aprobación adicional se registra como
+  `DOUBLE_PAYMENT_REFUND_NEEDED` sin acreditar dos veces. PR #81 en revisión.
+- **Viajes del chofer listos salvo "Terminar viaje" (issue #49, 2026-11-28):** el chofer ve sus embarcaciones, inicia el
+  viaje (desde `BOARDING` cierra el abordaje en la misma transacción) y comparte su GPS mientras está "En tránsito"; el
+  servidor rechaza puntos de salidas que no lo estén. El admin puede iniciar como respaldo y ve un aviso si un viaje
+  supera `max_trip_minutes`. `finishTrip` y su prueba están hechos, pero **falta cablear el botón "Terminar viaje"** hasta
+  que el #46 (`createReturnDeparture`) esté en `develop`: la Server Action debe armar
+  `createFinishTrip(new PrismaTripRepository(prisma), createReturnDeparture(...))`.
 
 ## Stack (versiones instaladas)
 
@@ -189,7 +196,9 @@ npm run format             Prettier
 | 2026-11-27 | Pamela | Fila y salidas (#43, PR #58): auditoría obligatoria en casos de uso, bloqueo de muelle FOR UPDATE en transacciones, verificación global de embarcacion activa con indice unico parcial, validación Zod y prueba E2E de flujo de fila/abordaje |
 | 2026-11-27 | Omar (con Claude) | Escaneo del QR (#44): `/admin/taquilla` con cámara (html5-qrcode 2.3.8) o lector USB; `boardWithQr` en una transacción (bloqueo de la salida, cupo, tarifa con la Strategy de #15, cobro `FARE_CHARGE`, venta `QR_BALANCE`, abordaje con lugar, credencial y paso de tiempo, bitácora); al llenarse cierra y pasa la siguiente; vehículos en el transbordador; aviso al pasajero cada 5 s (`GET /api/pasajero/abordaje`); la tarifa usa una sola regla de descuento (`isDiscountActive`); pruebas de concurrencia (20 escaneos / 10 lugares) y de navegador |
 | 2026-11-27 | Omar (con Claude) | Bitácora (#69): `/superadmin/bitacora` de solo lectura con filtros por usuario, acción y rango de fechas en hora de México (Zod; un filtro inválido se ignora y se avisa), 50 por página, detalle con contraseñas, tokens y secretos ocultos; prueba de integración de que la base no deja modificar ni borrar (RF-123) |
-| 2026-11-27 | Cova | Issue #38: Checkout Pro de prueba, pagos pendientes idempotentes, webhook con firma válida y consulta al proveedor, crédito `TOPUP_ONLINE` y bitácora en una transacción, estado de pago protegido por pasajero y pantalla de recarga; integración repetida en paralelo acredita una sola vez; implementación lista, pendiente PR y revisión |
+| 2026-11-27 | Cova | Issue #38: Checkout Pro de prueba, pagos pendientes idempotentes, webhook con firma válida y consulta al proveedor, crédito `TOPUP_ONLINE` y bitácora en una transacción, estado de pago protegido por pasajero y pantalla de recarga; integración repetida en paralelo acredita una sola vez |
+| 2026-11-29 | Cova | Revisión PR #81: reintentos PENDING/REJECTED aceptan un nuevo `providerPaymentId`; una segunda aprobación con otro ID conserva el primer abono y registra `DOUBLE_PAYMENT_REFUND_NEEDED`; `package-lock.json` regenerado tras integrar `develop` |
+| 2026-11-28 | Diego (con Claude) | Viajes del chofer (#49): casos de uso `listMyVessels`, `startTrip`, `finishTrip` (delega en la función de regreso del #46, cableado pendiente) y `recordLocation`; `PrismaTripRepository.startTripInTx` (candado del muelle, `version`, bitácora en la misma transacción y `P2002` → `DRIVER_ALREADY_IN_TRANSIT`); `POST /api/chofer/ubicacion` (varios puntos, tope por minuto de viaje, 401/403/409/429); pantalla `/chofer` con mis embarcaciones, iniciar viaje, GPS cada 3–5 s, cola sin conexión y Wake Lock; respaldo del admin en `/admin/operacion` (`DockTrips`: iniciar viaje y aviso si supera `max_trip_minutes`) |
 
 ## Registro de errores y soluciones
 
@@ -212,6 +221,12 @@ npm run format             Prettier
 | 2026-11-27 | El inicio del pasajero mostraba dos veces el tablero de muelles | Al resolver un conflicto quedó repetido `<DocksLiveBoard>` en `src/app/pasajero/page.tsx` | Se quitó el repetido (PR del #44); al resolver conflictos, revisar la pantalla y no solo que compile |
 | 2026-11-27 | Playwright: `getByRole("alert")` encuentra dos elementos | Next.js agrega su propio aviso de navegación con `role="alert"` | Darle nombre a la región (`aria-label`) y buscarla con `getByRole("alert", { name })` |
 | 2026-11-27 | La prueba de 20 escaneos QR simultáneos agotaba la espera de transacción al correr toda la suite | Prisma agotaba el `maxWait` predeterminado mientras las pruebas de integración competían por conexiones | Aumentar `maxWait` de la transacción a 10 s y el límite de esa prueba a 15 s |
+| 2026-11-28 | `Calling setState synchronously within an effect` en `trip-tracker.tsx` (regla `set-state-in-effect`) | Un `setGps("error")` directo en el cuerpo del efecto, cuando el navegador no tiene geolocalización | Moverlo a `queueMicrotask(() => { if (!stopped) setGps("error"); })`. Los `setState` dentro de callbacks (`watchPosition`, listeners, `flush`) sí están permitidos |
+| 2026-11-28 | `npx tsc --noEmit` falla en `.next/types/validator.ts` (`LayoutProps`, `Cannot find module ...layout.js`) | Tipos de rutas viejos de otra rama que sí tenía layouts | `rm -rf .next && npx next typegen`; repetirlo al cambiar entre ramas con y sin layouts |
+| 2026-11-28 | Pruebas de integración fallan con `departures_one_active_per_vessel` | La base permite una sola salida activa por embarcación y los tests reutilizaban la misma lancha | Crear una embarcación nueva por salida (`createVessel()` en los tests) |
+| 2026-11-28 | Borrar un usuario falla si la bitácora lo referencia | `audit_logs` es de solo inserción y guarda `user_id` | En pruebas, bitácora con `userId: null`; no borrar filas de `audit_logs` |
+| 2026-11-28 | E2E: falla el login "otra computadora" y `dev-e2e-boarding.ts` (`departures_one_active_per_vessel`) | Las pruebas manuales dejaron salidas activas y cambiaron el `dock_id` de los administradores del seed en la base de desarrollo | `npx prisma migrate reset` y `npm run db:seed`; al terminar pruebas manuales, no restaurar a mano |
+| 2026-11-28 | El conteo de `trip_locations` sube muy poco en una computadora | `watchPosition` solo emite cuando la posición cambia; una Mac fija casi no cambia | Probar con Chrome → DevTools → Sensors o con un celular en movimiento (HTTPS) |
 
 
 ## Datos pendientes de confirmar en campo
@@ -223,3 +238,9 @@ npm run format             Prettier
 - Horario de servicio por muelle, duración del cruce, ritmo de llegada de pasajeros.
 - Tarifa vigente del transbordador por tipo de vehículo (prensa: $15 auto, $5 moto, $1 peatón; hay nota de alza a $30).
 - Validación actual de descuentos estudiante/INAPAM; conectividad en muelles; si los choferes tienen celular con GPS y datos.
+- `max_trip_minutes` (hoy 60): duración máxima de un cruce antes de avisar al admin; confirmar con la visita de campo
+  (el cruce típico es `crossing_minutes`, 10).
+
+| 2026-11-24 | Pamela | Fila y salidas (#43, PR #58): auditoria obligatoria en casos de uso, bloqueo de muelle FOR UPDATE en transacciones, verificacion global de embarcacion activa con indice unico parcial, validacion Zod y prueba E2E de flujo de fila/abordaje |
+
+| 2026-11-24 | Pamela | Cancelar salida y regreso (#46, PR #59): merge con #58, promocion automatica a BOARDING al cancelar salida BOARDING, reembolsos en efectivo persistidos en bitacora (CASH_REFUND_READY), unitOfWork obligatorio y funcion compartida de reembolsos |

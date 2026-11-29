@@ -142,6 +142,116 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
     ).toBeGreaterThan(0);
   });
 
+  it.each(["PENDING", "REJECTED"] as const)(
+    "credits a retry with a new provider payment ID after %s",
+    async (priorStatus) => {
+      const payment = await createPendingPayment();
+      const firstProviderPaymentId = randomUUID();
+      const retryProviderPaymentId = randomUUID();
+      const amount = Money.fromPesos("50.00");
+
+      expect(
+        await repository.processProviderPayment(
+          {
+            providerPaymentId: firstProviderPaymentId,
+            externalReference: payment.id,
+            status: priorStatus,
+            amount,
+          },
+          new Date(),
+        ),
+      ).toBe(priorStatus);
+
+      const walletBefore = await db.wallet.findUniqueOrThrow({ where: { userId: passengerId } });
+      const retry = {
+        providerPaymentId: retryProviderPaymentId,
+        externalReference: payment.id,
+        status: "APPROVED" as const,
+        amount,
+      };
+      const results = await Promise.all([
+        repository.processProviderPayment(retry, new Date()),
+        repository.processProviderPayment(retry, new Date()),
+      ]);
+
+      expect(results.sort()).toEqual(["ALREADY_APPROVED", "APPROVED"]);
+      expect(await repository.getPaymentStatus(payment.id, passengerId)).toBe("APPROVED");
+      expect(await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({
+        providerPaymentId: retryProviderPaymentId,
+        status: "APPROVED",
+      });
+      const walletAfter = await db.wallet.findUniqueOrThrow({ where: { userId: passengerId } });
+      const transactions = await db.walletTransaction.findMany({
+        where: { paymentId: payment.id },
+      });
+      expect(Money.fromPesos(walletAfter.balance)).toEqual(
+        Money.fromPesos(walletBefore.balance).add(amount),
+      );
+      expect(transactions).toHaveLength(1);
+    },
+  );
+
+  it("flags a second approved provider payment for a refund without crediting again", async () => {
+    const payment = await createPendingPayment();
+    const approvedProviderPaymentId = randomUUID();
+    const additionalProviderPaymentId = randomUUID();
+    const amount = payment.amount;
+
+    expect(
+      await repository.processProviderPayment(
+        {
+          providerPaymentId: approvedProviderPaymentId,
+          externalReference: payment.id,
+          status: "APPROVED",
+          amount,
+        },
+        new Date(),
+      ),
+    ).toBe("APPROVED");
+    const balanceAfterFirstApproval = await db.wallet.findUniqueOrThrow({
+      where: { userId: passengerId },
+    });
+
+    expect(
+      await repository.processProviderPayment(
+        {
+          providerPaymentId: additionalProviderPaymentId,
+          externalReference: payment.id,
+          status: "APPROVED",
+          amount,
+        },
+        new Date(),
+      ),
+    ).toBe("REJECTED");
+
+    const savedPayment = await db.payment.findUniqueOrThrow({ where: { id: payment.id } });
+    const balanceAfterDuplicate = await db.wallet.findUniqueOrThrow({
+      where: { userId: passengerId },
+    });
+    const duplicateAudit = await db.auditLog.findFirst({
+      where: {
+        action: "WEBHOOK_REJECTED",
+        AND: [
+          { details: { path: ["reason"], equals: "DOUBLE_PAYMENT_REFUND_NEEDED" } },
+          { details: { path: ["paymentId"], equals: payment.id } },
+        ],
+      },
+    });
+    expect(savedPayment).toMatchObject({
+      providerPaymentId: approvedProviderPaymentId,
+      status: "APPROVED",
+    });
+    expect(Money.fromPesos(balanceAfterDuplicate.balance)).toEqual(
+      Money.fromPesos(balanceAfterFirstApproval.balance),
+    );
+    expect(await db.walletTransaction.count({ where: { paymentId: payment.id } })).toBe(1);
+    expect(duplicateAudit?.details).toMatchObject({
+      paymentId: payment.id,
+      approvedProviderPaymentId,
+      receivedProviderPaymentId: additionalProviderPaymentId,
+    });
+  });
+
   it("rolls back approval if the passenger cannot receive a wallet credit", async () => {
     const payment = await createPendingPayment();
     const approved = {

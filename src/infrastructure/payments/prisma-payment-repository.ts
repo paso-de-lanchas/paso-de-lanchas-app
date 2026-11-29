@@ -171,23 +171,6 @@ export class PrismaPaymentRepository implements PaymentRepository {
             return "REJECTED";
           }
 
-          if (
-            payment.providerPaymentId &&
-            payment.providerPaymentId !== providerPayment.providerPaymentId
-          ) {
-            await tx.auditLog.create({
-              data: auditData({
-                userId: null,
-                action: "WEBHOOK_REJECTED",
-                details: { reason: "PROVIDER_PAYMENT_ID_MISMATCH", paymentId: payment.id },
-              }),
-            });
-            return "REJECTED";
-          }
-
-          if (payment.status === "APPROVED") return "ALREADY_APPROVED";
-          if (payment.status === "REJECTED" || payment.status === "REFUNDED") return "REJECTED";
-
           const existingPayment = await tx.payment.findUnique({
             where: { providerPaymentId: providerPayment.providerPaymentId },
             select: { id: true },
@@ -206,13 +189,39 @@ export class PrismaPaymentRepository implements PaymentRepository {
             return "REJECTED";
           }
 
-          if (providerPayment.status === "PENDING") {
-            if (!payment.providerPaymentId) {
-              await tx.payment.update({
-                where: { id: payment.id },
-                data: { providerPaymentId: providerPayment.providerPaymentId },
-              });
+          if (payment.status === "APPROVED") {
+            if (payment.providerPaymentId === providerPayment.providerPaymentId) {
+              return "ALREADY_APPROVED";
             }
+
+            const isAdditionalApprovedPayment = providerPayment.status === "APPROVED";
+            await tx.auditLog.create({
+              data: auditData({
+                userId: null,
+                action: "WEBHOOK_REJECTED",
+                details: {
+                  reason: isAdditionalApprovedPayment
+                    ? "DOUBLE_PAYMENT_REFUND_NEEDED"
+                    : "PROVIDER_PAYMENT_ID_MISMATCH",
+                  paymentId: payment.id,
+                  approvedProviderPaymentId: payment.providerPaymentId,
+                  receivedProviderPaymentId: providerPayment.providerPaymentId,
+                  receivedStatus: providerPayment.status,
+                },
+              }),
+            });
+            return "REJECTED";
+          }
+
+          if (providerPayment.status === "PENDING") {
+            await tx.payment.update({
+              where: { id: payment.id },
+              data: {
+                providerPaymentId: providerPayment.providerPaymentId,
+                status: "PENDING",
+                confirmedAt: null,
+              },
+            });
             return "PENDING";
           }
 
