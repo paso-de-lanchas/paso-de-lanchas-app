@@ -41,8 +41,9 @@ export function NotificationPreferencesForm({ initialEnabled }: NotificationPref
             Notificaciones dentro de la app
           </h2>
           <p className="text-ink-muted mt-1 text-xs leading-relaxed">
-            Recibe avisos cuando se acredite una recarga, se publique un aviso de servicio o se
-            cancele una salida con reembolso (RF-109).
+            Recibe avisos cuando se acredite una recarga o se publique un aviso de servicio
+            (RF-109). Los avisos críticos por salidas canceladas y reembolsos a tu monedero siempre
+            se envían.
           </p>
         </div>
 

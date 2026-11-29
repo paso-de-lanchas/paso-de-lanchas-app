@@ -54,14 +54,14 @@ describe.skipIf(!prisma)("notificaciones del pasajero en PostgreSQL", () => {
       },
     });
     disabledUserId = disabledUser.id;
-  });
+  }, 20_000);
 
   afterAll(async () => {
     await db.notification.deleteMany({
       where: { userId: { in: [enabledUserId, disabledUserId] } },
     });
     await db.$disconnect();
-  });
+  }, 20_000);
 
   it("crea notificaciones, difunde avisos solo a activos y marca como leídas (RF-107, RF-109)", async () => {
     const repo = new PrismaNotificationRepository(db);
@@ -112,9 +112,20 @@ describe.skipIf(!prisma)("notificaciones del pasajero en PostgreSQL", () => {
     expect(toggled).toBe(false);
     expect(await repo.isNotificationsEnabled(enabledUserId)).toBe(false);
 
+    const missingUpdated = await repo.updatePreferences(
+      "99999999-9999-4999-8999-999999999999",
+      true,
+      {
+        userId: enabledUserId,
+        action: "NOTIFICATION_PREFERENCES_UPDATED",
+        details: {},
+      },
+    );
+    expect(missingUpdated).toBe(false);
+
     // Reactivar para las siguientes pruebas
     await updatePreferences({ enabled: true }, enabledUserId);
-  });
+  }, 20_000);
 
   it("genera notificación automática al acreditar una recarga en el monedero (RF-106)", async () => {
     const walletRepo = new PrismaWalletRepository(db);
@@ -144,5 +155,5 @@ describe.skipIf(!prisma)("notificaciones del pasajero en PostgreSQL", () => {
     const rechargeNotif = state.unread.find((n) => n.type === "RECHARGE_CREDITED");
     expect(rechargeNotif).toBeDefined();
     expect(rechargeNotif?.body).toContain("$100.00 MXN");
-  });
+  }, 20_000);
 });

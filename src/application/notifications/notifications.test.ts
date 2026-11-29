@@ -20,6 +20,7 @@ import { createUpdateNotificationPreferences } from "./update-notification-prefe
 
 const USER_1 = "11111111-1111-4111-8111-111111111111";
 const USER_2 = "22222222-2222-4222-8222-222222222222";
+const USER_MISSING = "99999999-9999-4999-8999-999999999999";
 const NOTIF_1 = "33333333-3333-4333-8333-333333333333";
 
 function createFakeNotificationRepo(initialEnabled: Record<string, boolean> = { [USER_1]: true }) {
@@ -111,9 +112,18 @@ describe("casos de uso de notificaciones", () => {
     });
     expect(skipped).toBeNull();
     expect(items).toHaveLength(1);
+
+    await expect(
+      createNotification({
+        userId: "no-es-uuid",
+        type: "",
+        title: "",
+        body: "",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_NOTIFICATION_INPUT" });
   });
 
-  it("difunde avisos publicados solo a pasajeros con notificaciones activas (RF-107)", async () => {
+  it("difunde avisos publicados solo a pasajeros con notificaciones activas y valida entrada (RF-107)", async () => {
     const { repo, items } = createFakeNotificationRepo({
       [USER_1]: true,
       [USER_2]: false,
@@ -130,9 +140,16 @@ describe("casos de uso de notificaciones", () => {
     expect(delivered).toBe(1);
     expect(items[0]?.userId).toBe(USER_1);
     expect(items[0]?.type).toBe("SERVICE_SUSPENDED");
+
+    await expect(
+      notifyAnnouncement({
+        title: "",
+        message: "",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ANNOUNCEMENT_NOTIFICATION" });
   });
 
-  it("lista contador de no leídas, marca individual y marca todas como leídas", async () => {
+  it("lista contador de no leídas, marca individual y marca todas como leídas y rechaza lecturas inválidas", async () => {
     const { repo } = createFakeNotificationRepo({ [USER_1]: true });
     const createNotification = createCreateNotification({ repo, clock });
     const listNotifications = createListPassengerNotifications({ repo });
@@ -156,12 +173,24 @@ describe("casos de uso de notificaciones", () => {
     expect(state.unreadCount).toBe(2);
     expect(state.read).toHaveLength(0);
 
+    await expect(markAsRead({ notificationId: "invalido" }, USER_1)).rejects.toMatchObject({
+      code: "INVALID_NOTIFICATION_ID",
+    });
+
     await markAsRead({ notificationId: NOTIF_1 }, USER_1);
     state = await listNotifications(USER_1);
     expect(state.unreadCount).toBe(1);
     expect(state.read).toHaveLength(1);
 
-    await expect(markAsRead({ notificationId: NOTIF_1 }, USER_2)).rejects.toThrow(DomainError);
+    // Ya estaba marcada como leída -> NOTIFICATION_NOT_FOUND
+    await expect(markAsRead({ notificationId: NOTIF_1 }, USER_1)).rejects.toBeInstanceOf(
+      DomainError,
+    );
+
+    // Notificación de otro pasajero -> NOTIFICATION_NOT_FOUND
+    await expect(markAsRead({ notificationId: NOTIF_1 }, USER_2)).rejects.toMatchObject({
+      code: "NOTIFICATION_NOT_FOUND",
+    });
 
     const markedAll = await markAllAsRead(USER_1);
     expect(markedAll).toBe(1);
@@ -170,7 +199,7 @@ describe("casos de uso de notificaciones", () => {
     expect(state.read).toHaveLength(2);
   });
 
-  it("actualiza preferencias de notificaciones y registra auditoría (RF-109)", async () => {
+  it("actualiza preferencias de notificaciones, registra auditoría y valida errores (RF-109)", async () => {
     const { repo, enabledMap, audits } = createFakeNotificationRepo({ [USER_1]: true });
     const updatePreferences = createUpdateNotificationPreferences({ repo });
 
@@ -179,5 +208,13 @@ describe("casos de uso de notificaciones", () => {
     expect(enabledMap.get(USER_1)).toBe(false);
     expect(audits).toHaveLength(1);
     expect(audits[0]?.action).toBe("NOTIFICATION_PREFERENCES_UPDATED");
+
+    await expect(updatePreferences({ enabled: "no-booleano" }, USER_1)).rejects.toMatchObject({
+      code: "INVALID_NOTIFICATION_PREFERENCE",
+    });
+
+    await expect(updatePreferences({ enabled: true }, USER_MISSING)).rejects.toMatchObject({
+      code: "USER_NOT_FOUND",
+    });
   });
 });
