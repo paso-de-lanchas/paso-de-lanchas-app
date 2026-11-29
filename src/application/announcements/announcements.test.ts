@@ -7,6 +7,7 @@ import { createCloseAnnouncement } from "./close-announcement";
 import { createListPassengerNotices } from "./list-passenger-notices";
 import type {
   ActiveDockSuspensionRecord,
+  AnnouncementActor,
   AnnouncementRecord,
   AnnouncementRepository,
   CreateAnnouncementData,
@@ -14,10 +15,13 @@ import type {
 } from "./ports";
 import { createPublishAnnouncement } from "./publish-announcement";
 
+const DOCK_COA = "11111111-1111-4111-8111-111111111111";
+const DOCK_VAL = "22222222-2222-4222-8222-222222222222";
+
 class InMemoryAnnouncementRepository implements AnnouncementRepository {
   docks: DockOption[] = [
-    { id: "11111111-1111-4111-8111-111111111111", code: "COA", name: "Coatzacoalcos" },
-    { id: "22222222-2222-4222-8222-222222222222", code: "VAL", name: "Villa Allende" },
+    { id: DOCK_COA, code: "COA", name: "Coatzacoalcos" },
+    { id: DOCK_VAL, code: "VAL", name: "Villa Allende" },
   ];
   announcements: AnnouncementRecord[] = [];
   suspensions: ActiveDockSuspensionRecord[] = [];
@@ -25,6 +29,10 @@ class InMemoryAnnouncementRepository implements AnnouncementRepository {
 
   async listDocks(): Promise<DockOption[]> {
     return this.docks;
+  }
+
+  async findById(announcementId: string): Promise<AnnouncementRecord | null> {
+    return this.announcements.find((item) => item.id === announcementId) ?? null;
   }
 
   async publish(data: CreateAnnouncementData): Promise<AnnouncementRecord> {
@@ -88,13 +96,20 @@ class InMemoryAnnouncementRepository implements AnnouncementRepository {
 describe("announcements application use cases", () => {
   const fixedNow = new Date("2026-11-28T16:00:00.000Z"); // 10:00 a. m. México
   const fixedClock: Clock = { now: () => fixedNow };
-  const adminId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const adminCoa: AnnouncementActor = {
+    adminId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    dockId: DOCK_COA,
+  };
+  const adminVal: AnnouncementActor = {
+    adminId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    dockId: DOCK_VAL,
+  };
 
-  it("publica avisos globales y por muelle y registra la acción en bitácora", async () => {
+  it("publica avisos globales y de su propio muelle y registra la acción en bitácora", async () => {
     const repo = new InMemoryAnnouncementRepository();
     const publishAnnouncement = createPublishAnnouncement({ repo, clock: fixedClock });
 
-    const globalNotice = await publishAnnouncement(adminId, {
+    const globalNotice = await publishAnnouncement(adminCoa, {
       title: "Aviso por norte fuerte",
       message: "El cruce puede presentar demoras por rachas de viento.",
       dockId: "ALL",
@@ -107,10 +122,10 @@ describe("announcements application use cases", () => {
     expect(globalNotice.startsAt.toISOString()).toBe("2026-11-28T16:00:00.000Z");
     expect(globalNotice.endsAt?.toISOString()).toBe("2026-11-29T00:00:00.000Z");
 
-    const dockNotice = await publishAnnouncement(adminId, {
+    const dockNotice = await publishAnnouncement(adminCoa, {
       title: "Mantenimiento en rampa",
       message: "Abordaje vehicular por rampa norte.",
-      dockId: "11111111-1111-4111-8111-111111111111",
+      dockId: DOCK_COA,
       startsAtRaw: "2026-11-28T10:00",
       endsAtRaw: "",
     });
@@ -121,12 +136,38 @@ describe("announcements application use cases", () => {
     expect(repo.auditEvents[0]?.action).toBe("ANNOUNCEMENT_PUBLISHED");
   });
 
+  it("impide publicar avisos para un muelle distinto al asignado al administrador", async () => {
+    const repo = new InMemoryAnnouncementRepository();
+    const publishAnnouncement = createPublishAnnouncement({ repo, clock: fixedClock });
+
+    await expect(
+      publishAnnouncement(adminCoa, {
+        title: "Aviso en otro muelle",
+        message: "Intento de publicar en Villa Allende siendo admin de Coatzacoalcos.",
+        dockId: DOCK_VAL,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_DOCK" });
+
+    await expect(
+      publishAnnouncement(
+        { adminId: adminCoa.adminId, dockId: null },
+        {
+          title: "Admin sin muelle",
+          message: "No tiene muelle asignado y no puede elegir uno específico.",
+          dockId: DOCK_COA,
+        },
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_DOCK" });
+
+    expect(repo.announcements).toHaveLength(0);
+  });
+
   it("rechaza entradas inválidas o rangos de vigencia incoherentes", async () => {
     const repo = new InMemoryAnnouncementRepository();
     const publishAnnouncement = createPublishAnnouncement({ repo, clock: fixedClock });
 
     await expect(
-      publishAnnouncement(adminId, {
+      publishAnnouncement(adminCoa, {
         title: "No",
         message: "Texto válido",
         dockId: "ALL",
@@ -134,7 +175,7 @@ describe("announcements application use cases", () => {
     ).rejects.toThrow(DomainError);
 
     await expect(
-      publishAnnouncement(adminId, {
+      publishAnnouncement(adminCoa, {
         title: "Aviso con rango inválido",
         message: "La fecha fin es anterior al inicio.",
         dockId: "ALL",
@@ -144,32 +185,63 @@ describe("announcements application use cases", () => {
     ).rejects.toThrow(DomainError);
 
     await expect(
-      publishAnnouncement(adminId, {
-        title: "Muelle inexistente",
-        message: "Aviso para muelle desconocido.",
-        dockId: "99999999-9999-4999-8999-999999999999",
-      }),
-    ).rejects.toThrow(DomainError);
+      publishAnnouncement(
+        { adminId: adminCoa.adminId, dockId: "99999999-9999-4999-8999-999999999999" },
+        {
+          title: "Muelle inexistente",
+          message: "Aviso para muelle desconocido.",
+          dockId: "99999999-9999-4999-8999-999999999999",
+        },
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_DOCK" });
   });
 
-  it("permite finalizar anticipadamente un aviso vigente y rechaza cerrarlo dos veces", async () => {
+  it("solo permite cerrar avisos de su muelle o los que publicó el mismo admin", async () => {
     const repo = new InMemoryAnnouncementRepository();
     const publishAnnouncement = createPublishAnnouncement({ repo, clock: fixedClock });
     const closeAnnouncement = createCloseAnnouncement({ repo, clock: fixedClock });
 
-    const created = await publishAnnouncement(adminId, {
-      title: "Aviso temporal",
-      message: "Se restablece en breve.",
+    const coaNotice = await publishAnnouncement(adminCoa, {
+      title: "Aviso en Coatzacoalcos",
+      message: "Operación en muelle Coatzacoalcos.",
+      dockId: DOCK_COA,
+    });
+
+    const globalByCoa = await publishAnnouncement(adminCoa, {
+      title: "Aviso global de Coa",
+      message: "Comunicado general.",
       dockId: "ALL",
     });
 
-    const closed = await closeAnnouncement(adminId, { announcementId: created.id });
-    expect(closed.endsAt?.toISOString()).toBe("2026-11-28T16:00:00.000Z");
-    expect(repo.auditEvents.at(-1)?.action).toBe("ANNOUNCEMENT_CLOSED");
+    // Un admin de otro muelle (Villa Allende) NO puede cerrar avisos de Coatzacoalcos ni globales de otro admin
+    await expect(
+      closeAnnouncement(adminVal, { announcementId: coaNotice.id }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_ANNOUNCEMENT_CLOSE" });
 
-    await expect(closeAnnouncement(adminId, { announcementId: created.id })).rejects.toThrow(
-      DomainError,
-    );
+    await expect(
+      closeAnnouncement(adminVal, { announcementId: globalByCoa.id }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_ANNOUNCEMENT_CLOSE" });
+
+    // Otro admin del MISMO muelle (Coatzacoalcos) SÍ puede cerrar el aviso de su muelle
+    const anotherAdminSameDock: AnnouncementActor = {
+      adminId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      dockId: DOCK_COA,
+    };
+    const closedByDockPeer = await closeAnnouncement(anotherAdminSameDock, {
+      announcementId: coaNotice.id,
+    });
+    expect(closedByDockPeer.endsAt?.toISOString()).toBe("2026-11-28T16:00:00.000Z");
+
+    // El autor original SÍ puede cerrar su aviso global
+    const closedByAuthor = await closeAnnouncement(adminCoa, {
+      announcementId: globalByCoa.id,
+    });
+    expect(closedByAuthor.endsAt?.toISOString()).toBe("2026-11-28T16:00:00.000Z");
+
+    // No se puede cerrar dos veces
+    await expect(
+      closeAnnouncement(adminCoa, { announcementId: globalByCoa.id }),
+    ).rejects.toMatchObject({ code: "ANNOUNCEMENT_ALREADY_ENDED" });
   });
 
   it("lista para el pasajero únicamente avisos vigentes y suspensiones activas de muelle", async () => {
@@ -177,13 +249,13 @@ describe("announcements application use cases", () => {
     repo.announcements.push(
       {
         id: "a-active",
-        dockId: "11111111-1111-4111-8111-111111111111",
+        dockId: DOCK_COA,
         dockName: "Coatzacoalcos",
         title: "Oleaje moderado",
         message: "Abordar con precaución.",
         startsAt: new Date("2026-11-28T15:00:00.000Z"),
         endsAt: new Date("2026-11-28T19:00:00.000Z"),
-        createdById: adminId,
+        createdById: adminCoa.adminId,
         createdByName: "Admin",
       },
       {
@@ -194,7 +266,7 @@ describe("announcements application use cases", () => {
         message: "Ya venció.",
         startsAt: new Date("2026-11-28T10:00:00.000Z"),
         endsAt: new Date("2026-11-28T15:00:00.000Z"),
-        createdById: adminId,
+        createdById: adminCoa.adminId,
         createdByName: "Admin",
       },
       {
@@ -205,14 +277,14 @@ describe("announcements application use cases", () => {
         message: "Aún no empieza.",
         startsAt: new Date("2026-11-28T18:00:00.000Z"),
         endsAt: null,
-        createdById: adminId,
+        createdById: adminCoa.adminId,
         createdByName: "Admin",
       },
     );
 
     repo.suspensions.push({
       id: "s-1",
-      dockId: "22222222-2222-4222-8222-222222222222",
+      dockId: DOCK_VAL,
       dockName: "Villa Allende",
       reason: "Cierre de puerto por Capitanía",
       startsAt: new Date("2026-11-28T15:30:00.000Z"),

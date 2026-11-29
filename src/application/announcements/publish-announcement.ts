@@ -2,7 +2,7 @@ import { type Clock, systemClock } from "@/application/shared/ports";
 import { DomainError } from "@/domain/shared/domain-error";
 
 import { parseAnnouncementSchedule, publishAnnouncementSchema } from "./announcement-input";
-import type { AnnouncementRecord, AnnouncementRepository } from "./ports";
+import type { AnnouncementActor, AnnouncementRecord, AnnouncementRepository } from "./ports";
 
 export interface PublishAnnouncementDeps {
   repo: AnnouncementRepository;
@@ -13,7 +13,7 @@ export function createPublishAnnouncement(deps: PublishAnnouncementDeps) {
   const clock = deps.clock ?? systemClock;
 
   return async function publishAnnouncement(
-    adminId: string,
+    actor: AnnouncementActor,
     rawInput: unknown,
   ): Promise<AnnouncementRecord> {
     const parsed = publishAnnouncementSchema.safeParse(rawInput);
@@ -30,6 +30,13 @@ export function createPublishAnnouncement(deps: PublishAnnouncementDeps) {
     }
 
     if (parsed.data.dockId !== null) {
+      if (actor.dockId === null || parsed.data.dockId !== actor.dockId) {
+        throw new DomainError(
+          "FORBIDDEN_DOCK",
+          "Solo puedes publicar avisos para tu muelle asignado o para todos los muelles.",
+        );
+      }
+
       const docks = await deps.repo.listDocks();
       const exists = docks.some((dock) => dock.id === parsed.data.dockId);
       if (!exists) {
@@ -43,7 +50,7 @@ export function createPublishAnnouncement(deps: PublishAnnouncementDeps) {
       message: parsed.data.message,
       startsAt: schedule.startsAt,
       endsAt: schedule.endsAt,
-      createdById: adminId,
+      createdById: actor.adminId,
     });
   };
 }

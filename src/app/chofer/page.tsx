@@ -1,23 +1,83 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { ModulePlaceholder } from "@/components/module-placeholder";
+import { createListMyVessels } from "@/application/trips/list-my-vessels";
+import { LogoutButton } from "@/components/logout-button";
+import { prisma } from "@/infrastructure/db/prisma";
+import { PrismaDriverVesselsReader } from "@/infrastructure/trips/prisma-driver-vessels-reader";
 import { requireRole } from "@/lib/auth/require-role";
+
+import { startTripAction } from "./actions";
+import { StartTripButton } from "./start-trip-button";
+import { TripTracker } from "./trip-tracker";
 
 export const metadata: Metadata = { title: "Chofer" };
 
-export default async function DriverPage() {
+const STATUS_LABEL: Record<string, string> = {
+  QUEUED: "En fila",
+  BOARDING: "Abordando",
+  BOARDING_CLOSED: "Abordaje cerrado",
+  IN_TRANSIT: "En tránsito",
+};
+
+async function ChoferContent() {
   const user = await requireRole("DRIVER");
+  const listMyVessels = createListMyVessels(new PrismaDriverVesselsReader(prisma));
+  const vessels = await listMyVessels(user.id);
+
   return (
-    <ModulePlaceholder
-      userName={user.fullName}
-      role="Chofer"
-      modules={[
-        {
-          name: "Viajes del chofer (GPS en vivo)",
-          owner: "Diego",
-          requirements: "RF-069 a RF-076",
-        },
-      ]}
-    />
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="font-heading text-ink text-2xl font-bold">Chofer</h1>
+          <p className="text-ink text-sm font-medium">Hola, {user.fullName}</p>
+        </div>
+        <LogoutButton />
+      </header>
+
+      {vessels.length === 0 && (
+        <p className="text-ink-muted text-sm">No tienes embarcaciones asignadas.</p>
+      )}
+
+      {vessels.map((vessel) => (
+        <section
+          key={vessel.vesselId}
+          aria-label={vessel.name}
+          className="border-line space-y-3 rounded-2xl border bg-white p-4"
+        >
+          <div>
+            <h2 className="font-heading text-brand text-lg font-bold">{vessel.name}</h2>
+            <p className="text-ink-muted text-xs">{vessel.code}</p>
+          </div>
+
+          {vessel.departure ? (
+            <>
+              <p className="text-ink text-sm">
+                <strong>{STATUS_LABEL[vessel.departure.status]}</strong> ·{" "}
+                {vessel.departure.originDockName} → {vessel.departure.destinationDockName}
+              </p>
+              <p className="text-ink-muted text-sm">
+                Ocupación: {vessel.departure.occupiedSeats} de {vessel.departure.passengerCapacity}{" "}
+                ({vessel.availableSeats} libres)
+              </p>
+              {vessel.canStart && (
+                <StartTripButton departureId={vessel.departure.id} action={startTripAction} />
+              )}
+              {vessel.canFinish && <TripTracker departureId={vessel.departure.id} />}
+            </>
+          ) : (
+            <p className="text-ink-muted text-sm">Sin salida programada.</p>
+          )}
+        </section>
+      ))}
+    </main>
+  );
+}
+
+export default function ChoferPage() {
+  return (
+    <Suspense fallback={<p className="text-ink-muted p-6 text-center">Cargando…</p>}>
+      <ChoferContent />
+    </Suspense>
   );
 }

@@ -4,6 +4,11 @@ export interface DockOption {
   name: string;
 }
 
+export interface AnnouncementActor {
+  adminId: string;
+  dockId: string | null;
+}
+
 export interface AnnouncementRecord {
   id: string;
   dockId: string | null;
@@ -36,6 +41,7 @@ export interface CreateAnnouncementData {
 
 export interface AnnouncementRepository {
   listDocks(): Promise<DockOption[]>;
+  findById(announcementId: string): Promise<AnnouncementRecord | null>;
   publish(data: CreateAnnouncementData): Promise<AnnouncementRecord>;
   closeEarly(announcementId: string, adminId: string, closedAt: Date): Promise<AnnouncementRecord>;
   listAdminAnnouncements(): Promise<AnnouncementRecord[]>;

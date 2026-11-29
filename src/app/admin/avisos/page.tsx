@@ -1,23 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import {
   formatAnnouncementDateTime,
   isAnnouncementActive,
 } from "@/domain/announcements/announcement";
 import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
+import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { requireRole } from "@/lib/auth/require-role";
 
 import { type AdminAnnouncementItemView, AnnouncementManager } from "./announcement-manager";
 
 export const metadata: Metadata = { title: "Avisos a pasajeros" };
 
-export default async function AdminAnnouncementsPage() {
-  await requireRole("ADMIN");
+async function AnnouncementsContent() {
+  const admin = await requireRole("ADMIN");
   const repo = new PrismaAnnouncementRepository();
   const now = new Date();
 
-  const [docks, records] = await Promise.all([repo.listDocks(), repo.listAdminAnnouncements()]);
+  const [{ dockId: adminDockId }, docks, records] = await Promise.all([
+    getCurrentStaffPost(admin.id),
+    repo.listDocks(),
+    repo.listAdminAnnouncements(),
+  ]);
+
+  const allowedDocks = adminDockId ? docks.filter((dock) => dock.id === adminDockId) : [];
 
   const announcements: AdminAnnouncementItemView[] = records.map((item) => {
     const status = isAnnouncementActive(item, now)
@@ -25,6 +33,10 @@ export default async function AdminAnnouncementsPage() {
       : item.startsAt.getTime() > now.getTime()
         ? "SCHEDULED"
         : "ENDED";
+
+    const canClose =
+      status === "ACTIVE" &&
+      (item.createdById === admin.id || (adminDockId !== null && item.dockId === adminDockId));
 
     return {
       id: item.id,
@@ -35,9 +47,14 @@ export default async function AdminAnnouncementsPage() {
       endsAtLabel: item.endsAt ? formatAnnouncementDateTime(item.endsAt) : null,
       createdByName: item.createdByName,
       status,
+      canClose,
     };
   });
 
+  return <AnnouncementManager docks={allowedDocks} announcements={announcements} />;
+}
+
+export default function AdminAnnouncementsPage() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6">
       <header>
@@ -51,7 +68,9 @@ export default async function AdminAnnouncementsPage() {
         </p>
       </header>
 
-      <AnnouncementManager docks={docks} announcements={announcements} />
+      <Suspense fallback={<p className="text-ink-muted text-sm">Cargando avisos...</p>}>
+        <AnnouncementsContent />
+      </Suspense>
     </main>
   );
 }

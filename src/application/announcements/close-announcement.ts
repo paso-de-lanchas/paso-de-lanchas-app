@@ -2,7 +2,7 @@ import { type Clock, systemClock } from "@/application/shared/ports";
 import { DomainError } from "@/domain/shared/domain-error";
 
 import { closeAnnouncementSchema } from "./announcement-input";
-import type { AnnouncementRecord, AnnouncementRepository } from "./ports";
+import type { AnnouncementActor, AnnouncementRecord, AnnouncementRepository } from "./ports";
 
 export interface CloseAnnouncementDeps {
   repo: AnnouncementRepository;
@@ -13,7 +13,7 @@ export function createCloseAnnouncement(deps: CloseAnnouncementDeps) {
   const clock = deps.clock ?? systemClock;
 
   return async function closeAnnouncement(
-    adminId: string,
+    actor: AnnouncementActor,
     rawInput: unknown,
   ): Promise<AnnouncementRecord> {
     const parsed = closeAnnouncementSchema.safeParse(rawInput);
@@ -23,6 +23,28 @@ export function createCloseAnnouncement(deps: CloseAnnouncementDeps) {
       throw new DomainError("INVALID_ANNOUNCEMENT_ID", firstMessage);
     }
 
-    return deps.repo.closeEarly(parsed.data.announcementId, adminId, clock.now());
+    const existing = await deps.repo.findById(parsed.data.announcementId);
+    if (!existing) {
+      throw new DomainError("ANNOUNCEMENT_NOT_FOUND", "El aviso seleccionado no existe.");
+    }
+
+    const isSameDock = actor.dockId !== null && existing.dockId === actor.dockId;
+    const isAuthor = existing.createdById === actor.adminId;
+    if (!isSameDock && !isAuthor) {
+      throw new DomainError(
+        "FORBIDDEN_ANNOUNCEMENT_CLOSE",
+        "Solo puedes finalizar avisos de tu muelle o los que tú publicaste.",
+      );
+    }
+
+    const now = clock.now();
+    if (existing.endsAt !== null && existing.endsAt.getTime() <= now.getTime()) {
+      throw new DomainError(
+        "ANNOUNCEMENT_ALREADY_ENDED",
+        "Este aviso ya había finalizado anteriormente.",
+      );
+    }
+
+    return deps.repo.closeEarly(parsed.data.announcementId, actor.adminId, now);
   };
 }

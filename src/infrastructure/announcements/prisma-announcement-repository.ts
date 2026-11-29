@@ -39,6 +39,13 @@ export class PrismaAnnouncementRepository implements AnnouncementRepository {
       orderBy: { code: "asc" },
     });
   }
+  async findById(announcementId: string): Promise<AnnouncementRecord | null> {
+    const row = await prisma.announcement.findUnique({
+      where: { id: announcementId },
+      include: announcementInclude,
+    });
+    return row ? toAnnouncementRecord(row) : null;
+  }
 
   async publish(data: CreateAnnouncementData): Promise<AnnouncementRecord> {
     const created = await prisma.$transaction(async (tx) => {

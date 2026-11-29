@@ -6,6 +6,7 @@ import { createCloseAnnouncement } from "@/application/announcements/close-annou
 import { createPublishAnnouncement } from "@/application/announcements/publish-announcement";
 import { DomainError } from "@/domain/shared/domain-error";
 import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
+import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
 
 export interface AnnouncementActionState {
@@ -20,16 +21,20 @@ export async function publishAnnouncementAction(
   const admin = await assertRole("ADMIN");
 
   try {
+    const { dockId } = await getCurrentStaffPost(admin.id);
     const repo = new PrismaAnnouncementRepository();
     const publishAnnouncement = createPublishAnnouncement({ repo });
 
-    await publishAnnouncement(admin.id, {
-      title: formData.get("title"),
-      message: formData.get("message"),
-      dockId: formData.get("dockId"),
-      startsAtRaw: formData.get("startsAt"),
-      endsAtRaw: formData.get("endsAt"),
-    });
+    await publishAnnouncement(
+      { adminId: admin.id, dockId },
+      {
+        title: formData.get("title"),
+        message: formData.get("message"),
+        dockId: formData.get("dockId"),
+        startsAtRaw: formData.get("startsAt"),
+        endsAtRaw: formData.get("endsAt"),
+      },
+    );
 
     revalidatePath("/admin/avisos");
     revalidatePath("/pasajero");
@@ -49,12 +54,16 @@ export async function closeAnnouncementAction(
   const admin = await assertRole("ADMIN");
 
   try {
+    const { dockId } = await getCurrentStaffPost(admin.id);
     const repo = new PrismaAnnouncementRepository();
     const closeAnnouncement = createCloseAnnouncement({ repo });
 
-    await closeAnnouncement(admin.id, {
-      announcementId: formData.get("announcementId"),
-    });
+    await closeAnnouncement(
+      { adminId: admin.id, dockId },
+      {
+        announcementId: formData.get("announcementId"),
+      },
+    );
 
     revalidatePath("/admin/avisos");
     revalidatePath("/pasajero");

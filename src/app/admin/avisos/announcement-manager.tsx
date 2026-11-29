@@ -20,6 +20,7 @@ export interface AdminAnnouncementItemView {
   endsAtLabel: string | null;
   createdByName: string;
   status: "ACTIVE" | "SCHEDULED" | "ENDED";
+  canClose: boolean;
 }
 
 interface AnnouncementManagerProps {
@@ -233,7 +234,7 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
                   </p>
                 </div>
 
-                {item.status === "ACTIVE" ? (
+                {item.canClose ? (
                   <div className="shrink-0">
                     <CloseAnnouncementButton announcementId={item.id} />
                   </div>
