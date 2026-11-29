@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { requireRole } from "@/lib/auth/require-role";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
@@ -5,6 +6,7 @@ import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/pris
 import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
 import { evaluateBoardingTimeout } from "@/domain/schedule/boarding-timeout";
 import { OperationClient } from "./operation-client";
+import { DockTrips } from "./dock-trips";
 
 interface OperacionPageProps {
   searchParams: Promise<{ dockId?: string }>;
@@ -46,7 +48,11 @@ export default async function OperacionPage({ searchParams }: OperacionPageProps
   const boarding = departures.find((d) => d.status === "BOARDING") ?? null;
   const queued = departures.filter((d) => d.status === "QUEUED");
   const activeDeparturesForIncident = departures.filter(
-    (d) => d.status === "QUEUED" || d.status === "BOARDING" || d.status === "BOARDING_CLOSED",
+    (d) =>
+      d.status === "QUEUED" ||
+      d.status === "BOARDING" ||
+      d.status === "BOARDING_CLOSED" ||
+      d.status === "IN_TRANSIT",
   );
 
   const serviceStatus = evaluateServiceOpen(hours, overrides, now);
@@ -60,10 +66,10 @@ export default async function OperacionPage({ searchParams }: OperacionPageProps
       };
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-6">
+    <main className="text-ink mx-auto max-w-6xl space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Operación del muelle</h1>
-        <p className="text-sm text-slate-600">
+        <h1 className="text-ink text-2xl font-bold">Operación del muelle</h1>
+        <p className="text-ink/70 text-sm">
           Gestión de fila de embarcaciones, apertura/cierre de abordaje, horario e incidentes.
         </p>
       </div>
@@ -84,7 +90,12 @@ export default async function OperacionPage({ searchParams }: OperacionPageProps
           boardingTimeout={boardingTimeout}
         />
       ) : (
-        <p className="text-sm text-slate-500">No hay muelles configurados en el sistema.</p>
+        <p className="text-ink/60 text-sm">No hay muelles configurados en el sistema.</p>
+      )}
+      {lockDock && selectedDockId && (
+        <Suspense fallback={<p className="text-ink-muted text-sm">Cargando viajes…</p>}>
+          <DockTrips dockId={selectedDockId} />
+        </Suspense>
       )}
     </main>
   );

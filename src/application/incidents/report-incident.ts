@@ -17,6 +17,7 @@ function assertIncidentCancellableStatus(status: string): void {
     );
   }
 }
+
 export const INCIDENT_REASSIGN_PRIORITY = 1;
 
 export interface ReportIncidentInput {
@@ -41,7 +42,7 @@ export interface ReportIncidentResult {
 export function createReportIncident(
   repo: IncidentRepository,
   clock: Clock,
-  auditLogger?: AuditLogger,
+  auditLogger: AuditLogger,
 ) {
   return async function reportIncident(input: ReportIncidentInput): Promise<ReportIncidentResult> {
     const vesselId = input.vesselId.trim();
@@ -71,6 +72,14 @@ export function createReportIncident(
       );
     }
 
+    if (!input.actorDockId || !input.actorDockId.trim()) {
+      throw new DomainError(
+        "DOCK_ACCESS_DENIED",
+        "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
+      );
+    }
+    const actorDockId = input.actorDockId.trim();
+
     const exists = await repo.vesselExists(vesselId);
     if (!exists) {
       throw new DomainError("VESSEL_NOT_FOUND", "No se encontró la embarcación indicada.");
@@ -93,10 +102,10 @@ export function createReportIncident(
         );
       }
 
-      if (input.actorDockId && input.actorDockId !== initialDeparture.originDockId) {
+      if (actorDockId !== initialDeparture.originDockId) {
         throw new DomainError(
           "DOCK_ACCESS_DENIED",
-          "Solo puedes registrar incidentes sobre salidas de tu muelle.",
+          "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
         );
       }
 
@@ -135,6 +144,13 @@ export function createReportIncident(
       const currentDeparture = uow.lockDepartureForIncident
         ? ((await uow.lockDepartureForIncident(tx, departureId)) ?? initialDeparture)
         : initialDeparture;
+
+      if (actorDockId !== currentDeparture.originDockId) {
+        throw new DomainError(
+          "DOCK_ACCESS_DENIED",
+          "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
+        );
+      }
 
       assertIncidentCancellableStatus(currentDeparture.status);
 
@@ -236,27 +252,25 @@ export function createReportIncident(
       };
     });
 
-    if (auditLogger) {
-      await auditLogger.log({
-        userId: input.actorUserId,
-        action: "INCIDENT_REPORTED",
-        entity: "incidents",
-        entityId: result.incident.id,
-        details: {
-          vesselId,
-          departureId,
-          type,
-          description,
-          action: input.action,
-          affectedBoardingsCount: result.affectedBoardingsCount,
-          reassignedCount: result.reassignedCount,
-          refundedBalanceCount: result.refundedBalanceCount,
-          totalRefundedBalance: result.totalRefundedBalance,
-          cashRefundsReadyCount: result.cashRefundsReadyCount,
-          reportedAt: now.toISOString(),
-        },
-      });
-    }
+    await auditLogger.log({
+      userId: input.actorUserId,
+      action: "INCIDENT_REPORTED",
+      entity: "incidents",
+      entityId: result.incident.id,
+      details: {
+        vesselId,
+        departureId,
+        type,
+        description,
+        action: input.action,
+        affectedBoardingsCount: result.affectedBoardingsCount,
+        reassignedCount: result.reassignedCount,
+        refundedBalanceCount: result.refundedBalanceCount,
+        totalRefundedBalance: result.totalRefundedBalance,
+        cashRefundsReadyCount: result.cashRefundsReadyCount,
+        reportedAt: now.toISOString(),
+      },
+    });
 
     return result;
   };

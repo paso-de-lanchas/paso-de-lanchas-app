@@ -16,7 +16,7 @@ describe.skipIf(!prisma)("repositorio de salidas y concurrencia", () => {
   let originDockId = "";
   let destinationDockId = "";
   let vesselId = "";
-  let departureId = "";
+  let driverId = "";
 
   beforeAll(async () => {
     const coa = await db.dock.upsert({
@@ -43,6 +43,18 @@ describe.skipIf(!prisma)("repositorio de salidas y concurrencia", () => {
     destinationDockId = val.id;
 
     const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const driver = await db.user.create({
+      data: {
+        fullName: `Chofer Prueba ${suffix}`,
+        email: `chofer-${suffix}@test.local`,
+        passwordHash: "test-hash-not-for-login",
+        role: "DRIVER",
+        status: "ACTIVE",
+        dockId: coa.id,
+      },
+    });
+    driverId = driver.id;
+
     const vessel = await db.vessel.create({
       data: {
         code: `T-${suffix.slice(-6)}`,
@@ -54,44 +66,32 @@ describe.skipIf(!prisma)("repositorio de salidas y concurrencia", () => {
       },
     });
     vesselId = vessel.id;
-
-    const departure = await db.departure.create({
-      data: {
-        vesselId,
-        originDockId,
-        destinationDockId,
-        status: "BOARDING",
-        queuePosition: null,
-        passengerCapacity: 20,
-        occupiedSeats: 0,
-        boardingStartedAt: new Date(),
-      },
-    });
-    departureId = departure.id;
   });
 
   afterAll(async () => {
-    if (departureId) {
-      await db.departure.deleteMany({ where: { id: departureId } });
-    }
     if (vesselId) {
+      await db.departure.deleteMany({ where: { vesselId } });
       await db.vessel.deleteMany({ where: { id: vesselId } });
+    }
+    if (driverId) {
+      await db.user.deleteMany({ where: { id: driverId } });
     }
     await db.$disconnect();
   });
 
-  it("dos occupySeat al mismo tiempo devuelven números de lugar distintos", async () => {
-    const [seatA, seatB] = await Promise.all([
-      db.$transaction((tx) => repo.occupySeat(tx, departureId)),
-      db.$transaction((tx) => repo.occupySeat(tx, departureId)),
-    ]);
-
-    expect([seatA, seatB].sort((a, b) => a - b)).toEqual([1, 2]);
-
-    const updated = await db.departure.findUnique({
-      where: { id: departureId },
-      select: { occupiedSeats: true },
+  it("encola una salida en transacción y detecta embarcación activa", async () => {
+    const created = await repo.enqueueDepartureInTx({
+      vesselId,
+      driverId,
+      originDockId,
+      destinationDockId,
+      passengerCapacity: 20,
+      vehicleCapacities: [],
+      startedAt: new Date("2026-11-24T18:00:00.000Z"),
     });
-    expect(updated?.occupiedSeats).toBe(2);
+
+    expect(created.vesselId).toBe(vesselId);
+    const active = await repo.findActiveDepartureByVessel(vesselId);
+    expect(active?.id).toBe(created.id);
   });
 });

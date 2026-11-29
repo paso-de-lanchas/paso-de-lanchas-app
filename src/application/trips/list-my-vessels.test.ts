@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+
+import { DomainError } from "@/domain/shared/domain-error";
+
+import { createListMyVessels } from "./list-my-vessels";
+import type { DriverVessel } from "./ports";
+
+function vessel(
+  status: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT" | "QUEUED" | null,
+): DriverVessel {
+  return {
+    vesselId: "v-1",
+    code: "L-01",
+    name: "Lancha 1",
+    departure: status
+      ? {
+          id: "dep-1",
+          status,
+          originDockName: "Coatzacoalcos",
+          destinationDockName: "Villa Allende",
+          occupiedSeats: 12,
+          passengerCapacity: 40,
+          departedAt: null,
+        }
+      : null,
+  };
+}
+
+const listWith = (...vessels: DriverVessel[]) =>
+  createListMyVessels({ listVesselsOfDriver: async () => vessels });
+
+describe("listMyVessels", () => {
+  it("calcula los lugares libres", async () => {
+    const [result] = await listWith(vessel("BOARDING"))("driver-1");
+    expect(result.availableSeats).toBe(28);
+  });
+
+  it("sin salida actual no hay lugares ni botones", async () => {
+    const [result] = await listWith(vessel(null))("driver-1");
+    expect(result.availableSeats).toBeNull();
+    expect(result.canStart).toBe(false);
+    expect(result.canFinish).toBe(false);
+  });
+
+  it.each([
+    ["QUEUED", false, false],
+    ["BOARDING", true, false],
+    ["BOARDING_CLOSED", true, false],
+    ["IN_TRANSIT", false, true],
+  ] as const)("%s: canStart=%s, canFinish=%s", async (status, canStart, canFinish) => {
+    const [result] = await listWith(vessel(status))("driver-1");
+    expect(result.canStart).toBe(canStart);
+    expect(result.canFinish).toBe(canFinish);
+  });
+
+  it("rechaza un chofer vacío", async () => {
+    await expect(listWith()("  ")).rejects.toThrow(DomainError);
+  });
+});

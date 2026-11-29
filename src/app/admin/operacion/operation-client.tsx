@@ -16,12 +16,6 @@ import {
   setExtraServiceAction,
 } from "./actions";
 
-interface BoardingTimeoutInfo {
-  overdue: boolean;
-  elapsedMinutes: number;
-  maxMinutes: number;
-}
-
 interface OperationClientProps {
   docks: DockSummary[];
   selectedDockId: string;
@@ -34,7 +28,11 @@ interface OperationClientProps {
   serviceOpen?: boolean;
   serviceReason?: string | null;
   extraServiceActive?: boolean;
-  boardingTimeout?: BoardingTimeoutInfo;
+  boardingTimeout?: {
+    overdue: boolean;
+    elapsedMinutes: number;
+    maxMinutes: number;
+  };
 }
 
 export function OperationClient({
@@ -56,15 +54,11 @@ export function OperationClient({
   const [destinationDockId, setDestinationDockId] = useState(defaultDest);
   const [waitlistLabel, setWaitlistLabel] = useState("");
   const [extraReason, setExtraReason] = useState("");
-  const [incidentVesselId, setIncidentVesselId] = useState(
-    boarding?.vesselId ?? vessels[0]?.id ?? "",
-  );
-  const [incidentDepartureId, setIncidentDepartureId] = useState(
-    boarding?.id ?? activeDepartures[0]?.id ?? "",
-  );
+  const [incidentVesselId, setIncidentVesselId] = useState(vessels[0]?.id ?? "");
+  const [incidentDepartureId, setIncidentDepartureId] = useState("");
   const [incidentType, setIncidentType] = useState("FALLA_MECANICA");
   const [incidentDescription, setIncidentDescription] = useState("");
-  const [incidentAction, setIncidentAction] = useState<"REASSIGN" | "REFUND">("REASSIGN");
+  const [incidentResolution, setIncidentResolution] = useState<"REASSIGN" | "REFUND">("REASSIGN");
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -121,18 +115,13 @@ export function OperationClient({
     });
   }
 
-  function handleToggleExtraService(enabled: boolean) {
-    if (!extraReason.trim()) {
-      setFeedback({
-        ok: false,
-        text: "Debes indicar el motivo del servicio extraordinario.",
-      });
-      return;
-    }
+  function handleToggleExtraService(e: React.FormEvent) {
+    e.preventDefault();
+    if (!extraReason.trim()) return;
     startTransition(async () => {
       const res = await setExtraServiceAction({
         dockId: selectedDockId,
-        enabled,
+        enabled: !extraServiceActive,
         reason: extraReason.trim(),
       });
       if (res.ok) setExtraReason("");
@@ -142,44 +131,36 @@ export function OperationClient({
 
   function handleReportIncident(e: React.FormEvent) {
     e.preventDefault();
-    if (!incidentVesselId || !incidentType.trim() || !incidentDescription.trim()) {
-      setFeedback({
-        ok: false,
-        text: "Completa embarcación, tipo y descripción del incidente.",
-      });
-      return;
-    }
+    if (!incidentVesselId || !incidentDescription.trim()) return;
     startTransition(async () => {
       const res = await reportIncidentAction({
         vesselId: incidentVesselId,
         departureId: incidentDepartureId || null,
-        type: incidentType.trim(),
+        type: incidentType,
         description: incidentDescription.trim(),
-        action: incidentAction,
+        action: incidentResolution,
       });
-      if (res.ok) setIncidentDescription("");
+      if (res.ok) {
+        setIncidentDescription("");
+        setIncidentDepartureId("");
+      }
       setFeedback({ ok: res.ok, text: res.message });
     });
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+    <div className="text-ink space-y-6">
+      <div className="border-line flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-white p-4 shadow-xs">
         <div>
-          <p className="text-xs font-medium text-slate-500">Muelle de operación</p>
-          <p className="text-base font-semibold text-slate-900">
+          <p className="text-ink/60 text-xs font-medium">Muelle de operación</p>
+          <p className="text-ink text-base font-semibold">
             {dockMap.get(selectedDockId) ?? selectedDockId}
           </p>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="text-ink/70 mt-1 text-xs">
             Estado de horario:{" "}
-            <span
-              className={
-                serviceOpen ? "font-semibold text-emerald-700" : "font-semibold text-amber-700"
-              }
-            >
-              {serviceOpen ? "Servicio abierto" : "Fuera de horario / suspendido"}
-            </span>
-            {serviceReason ? ` — ${serviceReason}` : ""}
+            <span className="font-semibold">{serviceOpen ? "Abierto" : "Fuera de horario"}</span>
+            {extraServiceActive ? " (Servicio extraordinario activo)" : ""}
+            {!serviceOpen && serviceReason ? ` — ${serviceReason}` : ""}
           </p>
         </div>
         {!lockDock && docks.length > 1 && (
@@ -190,8 +171,8 @@ export function OperationClient({
                 href={`/admin/operacion?dockId=${d.id}`}
                 className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
                   d.id === selectedDockId
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    ? "bg-brand text-white"
+                    : "bg-brand/10 text-ink hover:bg-brand/20"
                 }`}
               >
                 {d.code}
@@ -201,87 +182,66 @@ export function OperationClient({
         )}
       </div>
 
-      {boarding && boardingTimeout.overdue && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
-        >
-          <div>
-            <p className="font-semibold">
-              Aviso de tiempo máximo de abordaje superado ({boardingTimeout.elapsedMinutes} min /{" "}
-              {boardingTimeout.maxMinutes} min máx.)
-            </p>
-            <p className="text-xs text-amber-800">
-              La salida actual lleva más tiempo abordando del configurado; puedes cerrar el abordaje
-              ahora.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() => handleCloseBoarding(boarding.id)}
-            className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-800 disabled:opacity-50"
-          >
-            Cerrar abordaje ahora
-          </button>
-        </div>
-      )}
-
       {feedback && (
         <div
           className={`rounded-lg border px-4 py-3 text-sm ${
-            feedback.ok
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-rose-200 bg-rose-50 text-rose-900"
+            feedback.ok ? "border-brand/30 bg-brand/10 text-ink" : "border-line bg-ink/5 text-ink"
           }`}
         >
           {feedback.text}
         </div>
       )}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <h2 className="text-lg font-semibold text-slate-900">Salida abordando actualmente</h2>
+      <section className="border-line rounded-xl border bg-white p-5 shadow-xs">
+        <h2 className="text-ink text-lg font-semibold">Salida abordando actualmente</h2>
         {boarding ? (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-lg bg-slate-50 p-4">
+          <div className="border-line bg-ink/5 mt-3 flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4">
             <div className="space-y-1">
-              <p className="font-medium text-slate-900">
+              <p className="text-ink font-medium">
                 {vesselMap.get(boarding.vesselId)?.code ?? boarding.vesselId} —{" "}
                 {vesselMap.get(boarding.vesselId)?.name ?? "Embarcación"}
               </p>
-              <p className="text-sm text-slate-600">
+              <p className="text-ink/70 text-sm">
                 Destino: {dockMap.get(boarding.destinationDockId) ?? boarding.destinationDockId}
               </p>
-              <p className="text-sm font-medium text-slate-800">
+              <p className="text-ink/85 text-sm font-medium">
                 Ocupación: {boarding.occupiedSeats} / {boarding.passengerCapacity} lugares
               </p>
+              {boardingTimeout.overdue && (
+                <p className="text-xs font-semibold text-amber-700">
+                  Tiempo de abordaje excedido ({boardingTimeout.elapsedMinutes} /{" "}
+                  {boardingTimeout.maxMinutes} min).
+                </p>
+              )}
             </div>
             <button
               type="button"
               disabled={isPending}
               onClick={() => handleCloseBoarding(boarding.id)}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              className="bg-brand rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
               Cerrar abordaje
             </button>
           </div>
         ) : (
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="text-ink/60 mt-2 text-sm">
             No hay ninguna embarcación abordando en este muelle.
           </p>
         )}
       </section>
+
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">Formar embarcación en fila</h2>
+        <section className="border-line rounded-xl border bg-white p-5 shadow-xs">
+          <h2 className="text-ink text-lg font-semibold">Formar embarcación en fila</h2>
           <form onSubmit={handleEnqueue} className="mt-4 space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="text-ink/85 block text-sm font-medium">
                 Embarcación (activa con chofer asignado)
               </label>
               <select
                 value={vesselId}
                 onChange={(e) => setVesselId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
               >
                 {vessels.map((v) => (
                   <option key={v.id} value={v.id} disabled={!v.activeDriverId}>
@@ -293,11 +253,11 @@ export function OperationClient({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700">Muelle de destino</label>
+              <label className="text-ink/85 block text-sm font-medium">Muelle de destino</label>
               <select
                 value={destinationDockId}
                 onChange={(e) => setDestinationDockId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
               >
                 {docks
                   .filter((d) => d.id !== selectedDockId)
@@ -312,28 +272,28 @@ export function OperationClient({
             <button
               type="submit"
               disabled={isPending || !vesselId || !destinationDockId}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              className="bg-brand rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
               Agregar a la fila
             </button>
           </form>
 
-          <div className="mt-6 border-t border-slate-100 pt-4">
-            <h3 className="text-sm font-semibold text-slate-800">
+          <div className="border-line mt-6 border-t pt-4">
+            <h3 className="text-ink text-sm font-semibold">
               Fila de espera de embarcaciones ({queued.length})
             </h3>
             {queued.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-500">No hay embarcaciones en fila.</p>
+              <p className="text-ink/60 mt-2 text-sm">No hay embarcaciones en fila.</p>
             ) : (
-              <ul className="mt-3 divide-y divide-slate-100">
+              <ul className="divide-line mt-3 divide-y">
                 {queued.map((item, idx) => (
                   <li key={item.id} className="flex items-center justify-between py-2.5 text-sm">
                     <div>
-                      <span className="font-semibold text-slate-900">#{idx + 1}</span>{" "}
-                      <span className="text-slate-800">
+                      <span className="text-ink font-semibold">#{idx + 1}</span>{" "}
+                      <span className="text-ink/90">
                         {vesselMap.get(item.vesselId)?.code ?? item.vesselId}
                       </span>{" "}
-                      <span className="text-slate-500">
+                      <span className="text-ink/60">
                         → {dockMap.get(item.destinationDockId) ?? item.destinationDockId}
                       </span>
                     </div>
@@ -342,7 +302,7 @@ export function OperationClient({
                         type="button"
                         disabled={isPending || idx === 0}
                         onClick={() => handleMove(idx, -1)}
-                        className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-40"
+                        className="border-line text-ink hover:bg-ink/5 rounded border px-2 py-1 text-xs disabled:opacity-40"
                       >
                         Subir
                       </button>
@@ -350,7 +310,7 @@ export function OperationClient({
                         type="button"
                         disabled={isPending || idx === queued.length - 1}
                         onClick={() => handleMove(idx, 1)}
-                        className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-40"
+                        className="border-line text-ink hover:bg-ink/5 rounded border px-2 py-1 text-xs disabled:opacity-40"
                       >
                         Bajar
                       </button>
@@ -362,9 +322,9 @@ export function OperationClient({
           </div>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">Lista de espera (sin cobro)</h2>
-          <p className="mt-1 text-xs text-slate-500">
+        <section className="border-line rounded-xl border bg-white p-5 shadow-xs">
+          <h2 className="text-ink text-lg font-semibold">Lista de espera (sin cobro)</h2>
+          <p className="text-ink/60 mt-1 text-xs">
             Registra pasajeros por referencia de nombre sin realizar cobros.
           </p>
           <form onSubmit={handleAddWaitlist} className="mt-4 flex gap-2">
@@ -374,28 +334,27 @@ export function OperationClient({
               onChange={(e) => setWaitlistLabel(e.target.value)}
               placeholder="Nombre del pasajero"
               maxLength={80}
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="border-line text-ink flex-1 rounded-lg border bg-white px-3 py-2 text-sm"
             />
             <button
               type="submit"
               disabled={isPending || !waitlistLabel.trim()}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              className="bg-brand rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
               Registrar
             </button>
           </form>
 
-          <ul className="mt-5 divide-y divide-slate-100">
+          <ul className="divide-line mt-5 divide-y">
             {waitlist.length === 0 ? (
-              <li className="py-3 text-sm text-slate-500">No hay pasajeros en lista de espera.</li>
+              <li className="text-ink/60 py-3 text-sm">No hay pasajeros en lista de espera.</li>
             ) : (
               waitlist.map((entry) => (
                 <li key={entry.id} className="flex items-center justify-between py-2.5 text-sm">
-                  <span className="font-medium text-slate-800">
+                  <span className="text-ink/90 font-medium">
                     {entry.label ?? entry.passengerId ?? "Pasajero"}
-                    {entry.priority > 0 ? ` (Prioridad ${entry.priority})` : ""}
                   </span>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                  <span className="bg-ink/5 text-ink/70 rounded px-2 py-0.5 text-xs">
                     {entry.status}
                   </span>
                 </li>
@@ -406,55 +365,47 @@ export function OperationClient({
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">
-            Servicio extraordinario del muelle
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Estado actual: {extraServiceActive ? "Habilitado" : "Deshabilitado"}. Requiere motivo
-            obligatorio.
+        <section className="border-line rounded-xl border bg-white p-5 shadow-xs">
+          <h2 className="text-ink text-lg font-semibold">Servicio extraordinario</h2>
+          <p className="text-ink/60 mt-1 text-xs">
+            Permite abrir o cerrar operación fuera del horario regular indicando el motivo.
           </p>
-          <div className="mt-4 space-y-3">
-            <input
-              type="text"
-              value={extraReason}
-              onChange={(e) => setExtraReason(e.target.value)}
-              placeholder="Motivo del servicio extraordinario"
-              maxLength={300}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={isPending || !extraReason.trim()}
-                onClick={() => handleToggleExtraService(true)}
-                className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
-              >
-                Habilitar servicio extraordinario
-              </button>
-              <button
-                type="button"
-                disabled={isPending || !extraReason.trim()}
-                onClick={() => handleToggleExtraService(false)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-              >
-                Quitar servicio extraordinario
-              </button>
+          <form onSubmit={handleToggleExtraService} className="mt-4 space-y-3">
+            <div>
+              <label className="text-ink/85 block text-sm font-medium">Motivo</label>
+              <input
+                type="text"
+                value={extraReason}
+                onChange={(e) => setExtraReason(e.target.value)}
+                placeholder="Ej. Demanda extraordinaria por evento"
+                maxLength={300}
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
+              />
             </div>
-          </div>
+            <button
+              type="submit"
+              disabled={isPending || !extraReason.trim()}
+              className="bg-brand rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {extraServiceActive
+                ? "Deshabilitar servicio extraordinario"
+                : "Habilitar servicio extraordinario"}
+            </button>
+          </form>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">
-            Registrar incidente de embarcación
-          </h2>
+        <section className="border-line rounded-xl border bg-white p-5 shadow-xs">
+          <h2 className="text-ink text-lg font-semibold">Registrar incidente</h2>
+          <p className="text-ink/60 mt-1 text-xs">
+            Reporta fallas o incidencias en embarcaciones o salidas (en fila, abordando o en cruce).
+          </p>
           <form onSubmit={handleReportIncident} className="mt-4 space-y-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700">Embarcación</label>
+              <label className="text-ink/85 block text-sm font-medium">Embarcación</label>
               <select
                 value={incidentVesselId}
                 onChange={(e) => setIncidentVesselId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
               >
                 {vessels.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -465,18 +416,18 @@ export function OperationClient({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Salida afectada (opcional si es solo aviso)
+              <label className="text-ink/85 block text-sm font-medium">
+                Salida afectada (opcional)
               </label>
               <select
                 value={incidentDepartureId}
                 onChange={(e) => setIncidentDepartureId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
               >
-                <option value="">Sin salida afectada</option>
-                {activeDepartures.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {vesselMap.get(d.vesselId)?.code ?? d.vesselId} ({d.status})
+                <option value="">Sin salida asociada (solo informativo)</option>
+                {activeDepartures.map((dep) => (
+                  <option key={dep.id} value={dep.id}>
+                    {vesselMap.get(dep.vesselId)?.code ?? dep.vesselId} ({dep.status})
                   </option>
                 ))}
               </select>
@@ -484,46 +435,44 @@ export function OperationClient({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-medium text-slate-700">Tipo</label>
+                <label className="text-ink/85 block text-sm font-medium">Tipo</label>
                 <input
                   type="text"
                   value={incidentType}
                   onChange={(e) => setIncidentType(e.target.value)}
                   maxLength={40}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">
-                  Resolución para abordados
-                </label>
+                <label className="text-ink/85 block text-sm font-medium">Resolución</label>
                 <select
-                  value={incidentAction}
-                  onChange={(e) => setIncidentAction(e.target.value as "REASSIGN" | "REFUND")}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={incidentResolution}
+                  onChange={(e) => setIncidentResolution(e.target.value as "REASSIGN" | "REFUND")}
+                  className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
                 >
-                  <option value="REASSIGN">Reasignar a lista de espera (prioridad)</option>
-                  <option value="REFUND">Reembolsar / devolver en caja</option>
+                  <option value="REASSIGN">Reasignar a lista de espera</option>
+                  <option value="REFUND">Reembolsar pasajes</option>
                 </select>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700">Descripción</label>
-              <input
-                type="text"
+              <label className="text-ink/85 block text-sm font-medium">Descripción</label>
+              <textarea
                 value={incidentDescription}
                 onChange={(e) => setIncidentDescription(e.target.value)}
-                placeholder="Detalle del incidente"
+                rows={2}
                 maxLength={500}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                placeholder="Describe el incidente ocurrido"
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
               />
             </div>
 
             <button
               type="submit"
-              disabled={isPending}
-              className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-medium text-white hover:bg-rose-800 disabled:opacity-50"
+              disabled={isPending || !incidentVesselId || !incidentDescription.trim()}
+              className="bg-brand rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
               Registrar incidente
             </button>

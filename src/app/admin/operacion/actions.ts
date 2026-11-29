@@ -4,26 +4,26 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { assertRole } from "@/lib/auth/require-role";
 import { prisma } from "@/infrastructure/db/prisma";
+import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
-import { createEnqueueDeparture } from "@/application/departures/enqueue-departure";
+import { systemClock } from "@/application/shared/ports";
+import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
+import {
+  createEnqueueDeparture,
+  type ScheduleAvailabilityChecker,
+} from "@/application/departures/enqueue-departure";
 import { createReorderQueue } from "@/application/departures/reorder-queue";
 import { createCloseBoarding } from "@/application/departures/close-boarding";
 import { createAddToWaitlist } from "@/application/departures/add-to-waitlist";
 import { createSetExtraService } from "@/application/schedule/set-extra-service";
 import { createReportIncident } from "@/application/incidents/report-incident";
-import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { DomainError } from "@/domain/shared/domain-error";
 
 export interface OperationActionState {
   ok: boolean;
   message: string;
 }
-
-const systemClock = {
-  now: () => new Date(),
-};
-const auditLogger = prismaAuditLogger(prisma);
 
 const enqueueSchema = z.object({
   vesselId: z.string().uuid(),
@@ -74,6 +74,21 @@ async function getUserDockId(userId: string): Promise<string | null> {
   return row?.dockId ?? null;
 }
 
+function createDockScheduleChecker(dockId: string): ScheduleAvailabilityChecker {
+  const scheduleRepo = new PrismaScheduleIncidentRepository(prisma);
+  return {
+    async isServiceOpenAt(targetDockId: string, at: Date) {
+      const effectiveDockId = targetDockId || dockId;
+      const [hours, overrides] = await Promise.all([
+        scheduleRepo.listServiceHoursByDock(effectiveDockId),
+        scheduleRepo.listActiveOverridesByDock(effectiveDockId, at),
+      ]);
+      const status = evaluateServiceOpen(hours, overrides, at);
+      return { open: status.open, reason: status.reason ?? null };
+    },
+  };
+}
+
 export async function enqueueDepartureAction(
   input: z.infer<typeof enqueueSchema>,
 ): Promise<OperationActionState> {
@@ -82,7 +97,13 @@ export async function enqueueDepartureAction(
     const parsed = enqueueSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
-    const enqueue = createEnqueueDeparture(repo, systemClock, auditLogger);
+    const auditLogger = prismaAuditLogger(prisma);
+    const enqueue = createEnqueueDeparture(
+      repo,
+      systemClock,
+      auditLogger,
+      createDockScheduleChecker(parsed.originDockId),
+    );
     await enqueue({
       vesselId: parsed.vesselId,
       originDockId: parsed.originDockId,
@@ -105,7 +126,8 @@ export async function reorderQueueAction(
     const parsed = reorderSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
-    const reorder = createReorderQueue(repo);
+    const auditLogger = prismaAuditLogger(prisma);
+    const reorder = createReorderQueue(repo, auditLogger);
     await reorder({
       dockId: parsed.dockId,
       orderedDepartureIds: parsed.orderedDepartureIds,
@@ -127,6 +149,7 @@ export async function closeBoardingAction(
     const parsed = closeBoardingSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
+    const auditLogger = prismaAuditLogger(prisma);
     const closeBoarding = createCloseBoarding(repo, systemClock, auditLogger);
     const result = await closeBoarding({
       departureId: parsed.departureId,
@@ -153,7 +176,8 @@ export async function addToWaitlistAction(
     const parsed = waitlistSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
-    const addWaitlist = createAddToWaitlist(repo, systemClock);
+    const auditLogger = prismaAuditLogger(prisma);
+    const addWaitlist = createAddToWaitlist(repo, systemClock, auditLogger);
     await addWaitlist({
       dockId: parsed.dockId,
       passengerId: parsed.passengerId ?? null,
@@ -176,6 +200,7 @@ export async function setExtraServiceAction(
     const parsed = extraServiceSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaScheduleIncidentRepository(prisma);
+    const auditLogger = prismaAuditLogger(prisma);
     const setExtra = createSetExtraService(repo, systemClock, auditLogger);
     const res = await setExtra({
       dockId: parsed.dockId,
@@ -204,6 +229,7 @@ export async function reportIncidentAction(
     const parsed = incidentSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaScheduleIncidentRepository(prisma);
+    const auditLogger = prismaAuditLogger(prisma);
     const report = createReportIncident(repo, systemClock, auditLogger);
     const res = await report({
       vesselId: parsed.vesselId,

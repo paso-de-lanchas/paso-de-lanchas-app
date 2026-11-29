@@ -242,8 +242,10 @@ async function main() {
     session_timeout_minutes_staff: 30,
     max_failed_logins: 5,
     lockout_minutes: 15, // bloqueo temporal del personal tras los intentos fallidos
-    crossing_minutes: 10, // duración típica del cruce entre muelles (minutos)
+    crossing_minutes: 10,
+    max_trip_minutes: 60, // más de esto en tránsito dispara el aviso al admin (RF-076)
   };
+
   for (const [key, value] of Object.entries(settings)) {
     await prisma.systemSetting.upsert({
       where: { key },

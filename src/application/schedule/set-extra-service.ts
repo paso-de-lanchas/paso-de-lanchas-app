@@ -20,7 +20,7 @@ export interface SetExtraServiceResult {
 export function createSetExtraService(
   repo: ScheduleRepository,
   clock: Clock,
-  auditLogger?: AuditLogger,
+  auditLogger: AuditLogger,
 ) {
   return async function setExtraService(
     input: SetExtraServiceInput,
@@ -32,10 +32,10 @@ export function createSetExtraService(
       throw new DomainError("INVALID_DOCK_ID", "El identificador del muelle es obligatorio.");
     }
 
-    if (input.actorDockId && input.actorDockId !== dockId) {
+    if (!input.actorDockId || !input.actorDockId.trim() || input.actorDockId.trim() !== dockId) {
       throw new DomainError(
         "DOCK_ACCESS_DENIED",
-        "Solo puedes modificar el servicio extraordinario de tu muelle.",
+        "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
       );
     }
 
@@ -72,20 +72,18 @@ export function createSetExtraService(
         createdById: input.actorUserId,
       });
 
-      if (auditLogger) {
-        await auditLogger.log({
-          userId: input.actorUserId,
-          action: "EXTRA_SERVICE_ENABLED",
-          entity: "dock_service_overrides",
-          entityId: override.id,
-          details: {
-            dockId,
-            reason,
-            startsAt: now.toISOString(),
-            endsAt: endsAt ? endsAt.toISOString() : null,
-          },
-        });
-      }
+      await auditLogger.log({
+        userId: input.actorUserId,
+        action: "EXTRA_SERVICE_ENABLED",
+        entity: "dock_service_overrides",
+        entityId: override.id,
+        details: {
+          dockId,
+          reason,
+          startsAt: now.toISOString(),
+          endsAt: endsAt ? endsAt.toISOString() : null,
+        },
+      });
 
       return {
         enabled: true,
@@ -100,20 +98,18 @@ export function createSetExtraService(
       endedAt: now,
     });
 
-    if (auditLogger) {
-      await auditLogger.log({
-        userId: input.actorUserId,
-        action: "EXTRA_SERVICE_DISABLED",
-        entity: "dock_service_overrides",
-        entityId: dockId,
-        details: {
-          dockId,
-          reason,
-          closedCount,
-          endedAt: now.toISOString(),
-        },
-      });
-    }
+    await auditLogger.log({
+      userId: input.actorUserId,
+      action: "EXTRA_SERVICE_DISABLED",
+      entity: "dock_service_overrides",
+      entityId: dockId,
+      details: {
+        dockId,
+        reason,
+        closedCount,
+        endedAt: now.toISOString(),
+      },
+    });
 
     return {
       enabled: false,

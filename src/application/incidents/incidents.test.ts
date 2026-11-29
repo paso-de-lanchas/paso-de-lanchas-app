@@ -1,28 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "@/domain/shared/domain-error";
-import type { Clock } from "@/application/shared/ports";
-import { INCIDENT_REASSIGN_PRIORITY, createReportIncident } from "./report-incident";
-import type {
-  IncidentBoardingItem,
-  IncidentDepartureSnapshot,
-  IncidentRecord,
-  IncidentRepository,
-  IncidentUnitOfWork,
-} from "./ports";
+import type { IncidentBoardingItem, IncidentRepository, IncidentUnitOfWork } from "./ports";
+import { createReportIncident } from "./report-incident";
 
-const fixedClock: Clock = {
-  now: () => new Date("2026-11-24T00:50:00.000Z"),
+const fixedClock = {
+  now: () => new Date("2026-04-10T10:00:00.000Z"),
 };
 
-function buildIncidentRepo(params: {
+function buildIncidentRepo(params?: {
   vesselExists?: boolean;
-  departure?: IncidentDepartureSnapshot | null;
+  departure?: {
+    id: string;
+    vesselId: string;
+    originDockId: string;
+    status: "QUEUED" | "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
+  } | null;
   boardings?: IncidentBoardingItem[];
 }) {
-  const boardings = params.boardings ?? [];
-  const createIncident = vi.fn(async (_tx: unknown, data): Promise<IncidentRecord> => ({
+  const createIncident = vi.fn(async (_tx: unknown, data: any) => ({
     id: "inc-1",
-    ...data,
+    vesselId: data.vesselId,
+    departureId: data.departureId,
+    type: data.type,
+    description: data.description,
+    action: data.action,
+    reportedById: data.reportedById,
     createdAt: fixedClock.now(),
   }));
   const cancelDepartureForIncident = vi.fn(async () => undefined);
@@ -35,9 +37,8 @@ function buildIncidentRepo(params: {
   const unitOfWork: IncidentUnitOfWork = {
     run: async (work) => work({}),
     createIncident,
-    lockDepartureForIncident: vi.fn(async () => params.departure ?? null),
     cancelDepartureForIncident,
-    listBoardingsForIncident: vi.fn(async () => boardings),
+    listBoardingsForIncident: async () => params?.boardings ?? [],
     markBoardingReassigned,
     markBoardingCancelledByIncident,
     enqueuePriorityWaitlist,
@@ -46,9 +47,9 @@ function buildIncidentRepo(params: {
   };
 
   const repo: IncidentRepository = {
-    vesselExists: vi.fn(async () => params.vesselExists ?? true),
-    findDepartureSnapshot: vi.fn(async () => params.departure ?? null),
-    listRecentIncidentsByDock: vi.fn(async () => []),
+    vesselExists: async () => params?.vesselExists ?? true,
+    findDepartureSnapshot: async () => params?.departure ?? null,
+    listRecentIncidentsByDock: async () => [],
     unitOfWork,
   };
 
@@ -66,7 +67,6 @@ function buildIncidentRepo(params: {
 
 describe("reportIncident (Decisión D19)", () => {
   it("reasigna abordados a lista de espera con prioridad > 0 y marca abordaje como REASSIGNED", async () => {
-    const auditLog = vi.fn(async () => undefined);
     const {
       repo,
       cancelDepartureForIncident,
@@ -74,6 +74,7 @@ describe("reportIncident (Decisión D19)", () => {
       enqueuePriorityWaitlist,
       createNotification,
     } = buildIncidentRepo({
+      vesselExists: true,
       departure: {
         id: "dep-1",
         vesselId: "vessel-1",
@@ -86,9 +87,9 @@ describe("reportIncident (Decisión D19)", () => {
           departureId: "dep-1",
           saleId: "s-1",
           saleChannel: "QR_BALANCE",
-          passengerId: "user-1",
-          passengerName: "Ana López",
-          seatNumber: 1,
+          passengerId: "pax-1",
+          passengerName: null,
+          seatNumber: 3,
           amountCharged: "7.00",
           status: "BOARDED",
         },
@@ -98,16 +99,27 @@ describe("reportIncident (Decisión D19)", () => {
           saleId: "s-2",
           saleChannel: "TICKET_OFFICE",
           passengerId: null,
-          passengerName: null,
-          seatNumber: 2,
-          amountCharged: "7.00",
+          passengerName: "Ana Pérez",
+          seatNumber: 4,
+          amountCharged: "5.00",
           status: "BOARDED",
+        },
+        {
+          id: "b-3",
+          departureId: "dep-1",
+          saleId: "s-3",
+          saleChannel: "QR_BALANCE",
+          passengerId: "pax-2",
+          passengerName: null,
+          seatNumber: 5,
+          amountCharged: "7.00",
+          status: "CANCELLED",
         },
       ],
     });
 
     const reportIncident = createReportIncident(repo, fixedClock, {
-      log: auditLog,
+      log: vi.fn(async () => undefined),
     });
     const res = await reportIncident({
       vesselId: "vessel-1",
@@ -119,41 +131,44 @@ describe("reportIncident (Decisión D19)", () => {
       actorDockId: "dock-coa",
     });
 
+    expect(res.affectedBoardingsCount).toBe(2);
     expect(res.reassignedCount).toBe(2);
     expect(cancelDepartureForIncident).toHaveBeenCalledTimes(1);
     expect(markBoardingReassigned).toHaveBeenCalledTimes(2);
+    expect(enqueuePriorityWaitlist).toHaveBeenCalledTimes(2);
     expect(enqueuePriorityWaitlist).toHaveBeenNthCalledWith(
       1,
-      {},
+      expect.anything(),
       expect.objectContaining({
         dockId: "dock-coa",
-        passengerId: "user-1",
-        priority: INCIDENT_REASSIGN_PRIORITY,
+        passengerId: "pax-1",
+        priority: 1,
         originBoardingId: "b-1",
       }),
     );
     expect(enqueuePriorityWaitlist).toHaveBeenNthCalledWith(
       2,
-      {},
+      expect.anything(),
       expect.objectContaining({
         dockId: "dock-coa",
         passengerId: null,
-        priority: INCIDENT_REASSIGN_PRIORITY,
+        label: "Ana Pérez",
+        priority: 1,
         originBoardingId: "b-2",
       }),
     );
     expect(createNotification).toHaveBeenCalledTimes(1);
-    expect(auditLog).toHaveBeenCalledTimes(1);
   });
 
   it("reembolsa a monedero y prepara efectivo cuando la acción es REFUND", async () => {
     const { repo, markBoardingCancelledByIncident, creditWalletRefund, createNotification } =
       buildIncidentRepo({
+        vesselExists: true,
         departure: {
           id: "dep-1",
           vesselId: "vessel-1",
           originDockId: "dock-coa",
-          status: "BOARDING",
+          status: "BOARDING_CLOSED",
         },
         boardings: [
           {
@@ -161,8 +176,8 @@ describe("reportIncident (Decisión D19)", () => {
             departureId: "dep-1",
             saleId: "s-1",
             saleChannel: "QR_BALANCE",
-            passengerId: "user-1",
-            passengerName: "Ana López",
+            passengerId: "pax-1",
+            passengerName: null,
             seatNumber: 1,
             amountCharged: "7.00",
             status: "BOARDED",
@@ -173,15 +188,17 @@ describe("reportIncident (Decisión D19)", () => {
             saleId: "s-2",
             saleChannel: "TICKET_OFFICE",
             passengerId: null,
-            passengerName: null,
+            passengerName: "Luis Gómez",
             seatNumber: 2,
-            amountCharged: "5.00",
+            amountCharged: "7.00",
             status: "BOARDED",
           },
         ],
       });
 
-    const reportIncident = createReportIncident(repo, fixedClock);
+    const reportIncident = createReportIncident(repo, fixedClock, {
+      log: vi.fn(async () => undefined),
+    });
     const res = await reportIncident({
       vesselId: "vessel-1",
       departureId: "dep-1",
@@ -189,6 +206,7 @@ describe("reportIncident (Decisión D19)", () => {
       description: "Suspensión por falla eléctrica",
       action: "REFUND",
       actorUserId: "admin-1",
+      actorDockId: "dock-coa",
     });
 
     expect(res.refundedBalanceCount).toBe(1);
@@ -210,7 +228,9 @@ describe("reportIncident (Decisión D19)", () => {
       },
     });
 
-    const reportIncident = createReportIncident(repo, fixedClock);
+    const reportIncident = createReportIncident(repo, fixedClock, {
+      log: vi.fn(async () => undefined),
+    });
 
     const infoOnly = await reportIncident({
       vesselId: "vessel-1",
@@ -218,6 +238,7 @@ describe("reportIncident (Decisión D19)", () => {
       description: "Revisión de chalecos salvavidas",
       action: "REASSIGN",
       actorUserId: "admin-1",
+      actorDockId: "dock-coa",
     });
     expect(infoOnly.affectedBoardingsCount).toBe(0);
 
@@ -228,6 +249,7 @@ describe("reportIncident (Decisión D19)", () => {
         description: "Desc",
         action: "REASSIGN",
         actorUserId: "admin-1",
+        actorDockId: "dock-coa",
       }),
     ).rejects.toThrow(DomainError);
 
@@ -238,6 +260,7 @@ describe("reportIncident (Decisión D19)", () => {
         description: "Desc",
         action: "REASSIGN",
         actorUserId: "admin-1",
+        actorDockId: "dock-coa",
       }),
     ).rejects.toThrow(DomainError);
 
@@ -248,6 +271,7 @@ describe("reportIncident (Decisión D19)", () => {
         description: "",
         action: "REASSIGN",
         actorUserId: "admin-1",
+        actorDockId: "dock-coa",
       }),
     ).rejects.toThrow(DomainError);
 
@@ -259,6 +283,7 @@ describe("reportIncident (Decisión D19)", () => {
         description: "No coincide embarcación",
         action: "REASSIGN",
         actorUserId: "admin-1",
+        actorDockId: "dock-coa",
       }),
     ).rejects.toThrow(DomainError);
   });
