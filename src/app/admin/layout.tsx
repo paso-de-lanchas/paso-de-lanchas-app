@@ -1,6 +1,7 @@
 import {
   Anchor,
   BadgePercent,
+  Bell,
   DollarSign,
   House,
   Map as MapIcon,
@@ -8,10 +9,10 @@ import {
   Ticket,
   Wallet,
 } from "lucide-react";
-
-import { SidebarNav } from "@/components/navigation/sidebar-nav";
-import type { NavItem } from "@/components/navigation/bottom-nav";
 import { Suspense } from "react";
+
+import type { NavItem } from "@/components/navigation/bottom-nav";
+import { SidebarNav } from "@/components/navigation/sidebar-nav";
 
 const icon = "size-4";
 
@@ -24,6 +25,7 @@ const items: NavItem[] = [
   { href: "/admin/flota", label: "Flota", icon: <Ship className={icon} /> },
   { href: "/admin/tarifas", label: "Tarifas", icon: <DollarSign className={icon} /> },
   { href: "/admin/descuentos", label: "Descuentos", icon: <BadgePercent className={icon} /> },
+  { href: "/admin/avisos", label: "Avisos", icon: <Bell className={icon} /> },
 ];
 
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {

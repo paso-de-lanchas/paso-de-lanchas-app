@@ -1,0 +1,101 @@
+import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { ChangeAudit } from "@/application/shared/ports";
+
+export interface TripDeparture {
+  id: string;
+  vesselId: string;
+  driverId: string | null;
+  originDockId: string;
+  destinationDockId: string;
+  status: DepartureStatus;
+  occupiedSeats: number;
+  passengerCapacity: number;
+  departedAt: Date | null;
+  arrivedAt: Date | null;
+}
+
+export interface TripRepository {
+  findDeparture(departureId: string): Promise<TripDeparture | null>;
+  /** true si el chofer tiene una asignación activa (unassigned_at nulo) a esa embarcación. */
+  isDriverAssignedToVessel(driverId: string, vesselId: string): Promise<boolean>;
+  /**
+   * En UNA transacción: pasa la salida a IN_TRANSIT (cerrando el abordaje si seguía abierto)
+   * solo si todavía está en `fromStatus`, y guarda la bitácora. Lanza DomainError si otro
+   * cambio se adelantó o si el chofer ya tiene un viaje en tránsito.
+   */
+  startTripInTx(params: {
+    departureId: string;
+    fromStatus: DepartureStatus;
+    closedBoardingAt: Date | null;
+    departedAt: Date;
+    startedById: string;
+    audit: ChangeAudit;
+  }): Promise<TripDeparture>;
+}
+
+export interface DriverVesselDeparture {
+  id: string;
+  status: DepartureStatus;
+  originDockName: string;
+  destinationDockName: string;
+  occupiedSeats: number;
+  passengerCapacity: number;
+  departedAt: Date | null;
+}
+
+export interface DriverVessel {
+  vesselId: string;
+  code: string;
+  name: string;
+  /** La salida activa (en fila, abordando, cerrada o en tránsito). La base permite una por embarcación. */
+  departure: DriverVesselDeparture | null;
+}
+
+export interface DriverVesselsReader {
+  listVesselsOfDriver(driverId: string): Promise<DriverVessel[]>;
+}
+
+export interface LocationRow {
+  latitude: number;
+  longitude: number;
+  accuracyM?: number;
+  speedKmh?: number;
+  heading?: number;
+  recordedAt: Date;
+}
+
+export interface LocationStore {
+  countPoints(departureId: string): Promise<number>;
+  insertPoints(departureId: string, points: LocationRow[]): Promise<number>;
+}
+
+export interface DockTrip {
+  id: string;
+  vesselCode: string;
+  vesselName: string;
+  status: DepartureStatus;
+  originDockName: string;
+  destinationDockName: string;
+  occupiedSeats: number;
+  passengerCapacity: number;
+  departedAt: Date | null;
+}
+
+export interface DockTripsReader {
+  /** Salidas del muelle de origen que están abordando, cerradas o en tránsito. */
+  listActiveTripsByDock(dockId: string): Promise<DockTrip[]>;
+}
+
+export interface QueueReturnInput {
+  departureId: string;
+  actorUserId: string;
+  actorDockId: string;
+}
+
+export interface QueueReturnResult {
+  finishedDeparture: { id: string };
+  returnDeparture: { id: string; queuePosition: number | null };
+}
+
+/** Cierra el viaje y encola la salida de regreso en una sola transacción (módulo de Pamela, #46). */
+export type QueueReturnDeparture = (input: QueueReturnInput) => Promise<QueueReturnResult>;
