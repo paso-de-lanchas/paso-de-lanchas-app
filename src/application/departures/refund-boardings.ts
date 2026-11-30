@@ -1,4 +1,5 @@
-import { Money } from "@/domain/shared/money";
+﻿import { Money } from "@/domain/shared/money";
+import { processBoardingRefund } from "./refund-boarding";
 import type {
   CashRefundRecordInput,
   CreateNotificationInput,
@@ -63,32 +64,64 @@ export async function processBoardingRefunds(
   const notifiedUsers = new Set<string>();
 
   for (const boarding of activeBoardings) {
-    await ops.markBoardingCancelled(tx, {
-      boardingId: boarding.id,
-      cancelReason: params.reason,
-    });
+    const refundReason = `${params.reasonPrefix}: ${params.reason}`;
+    let recordedCash = false;
 
-    const amountMoney = Money.fromPesos(boarding.amountCharged);
-    const exactAmount = amountMoney.toDecimalString();
+    const outcome = await processBoardingRefund(
+      {
+        markCancelled: (p) => ops.markBoardingCancelled(tx, p),
+        creditWallet: async (p) => {
+          if (!p.passengerId) return;
+          await ops.creditWalletRefund(tx, {
+            passengerId: p.passengerId,
+            boardingId: boarding.id,
+            saleId: p.saleId,
+            departureId: params.departureId ?? "",
+            amountPesos: p.amountPesos,
+            reason: p.reason,
+            performedById: params.actorUserId,
+          });
+        },
+        notify: async (n) => {
+          await ops.createNotification(tx, {
+            userId: n.userId,
+            type: params.notificationType,
+            title: n.title,
+            body: n.body,
+          });
+        },
+      },
+      {
+        boarding: {
+          id: boarding.id,
+          saleId: boarding.saleId,
+          saleChannel: boarding.saleChannel,
+          passengerId: boarding.passengerId,
+          seatNumber: boarding.seatNumber,
+          amountCharged: boarding.amountCharged,
+        },
+        cancelReason: params.reason,
+        refundReason,
+        notificationTitle: params.notificationTitle,
+        buildNotificationBody: ({ seatNumber, amountFormatted, isWalletRefund }) => {
+          const refundText = isWalletRefund
+            ? `Se reembolsaron ${amountFormatted} a tu monedero.`
+            : `Tu boleto #${seatNumber} (${amountFormatted}) está listo para devolución en caja.`;
+          return `${params.notificationTitle} (${params.reason}). ${refundText}`;
+        },
+        notifiedUsers,
+      },
+    );
 
-    if (boarding.saleChannel === "QR_BALANCE" && boarding.passengerId) {
-      await ops.creditWalletRefund(tx, {
-        passengerId: boarding.passengerId,
-        boardingId: boarding.id,
-        saleId: boarding.saleId,
-        departureId: params.departureId ?? "",
-        amountPesos: exactAmount,
-        reason: `${params.reasonPrefix}: ${params.reason}`,
-        performedById: params.actorUserId,
-      });
+    if (outcome.refundedToWallet) {
       refundedBalanceCount += 1;
-      refundSum = refundSum.add(amountMoney);
+      refundSum = refundSum.add(outcome.amountMoney);
       refundsByBoarding.push({
         boardingId: boarding.id,
         passengerId: boarding.passengerId,
         seatNumber: boarding.seatNumber,
         channel: boarding.saleChannel,
-        refundedAmount: exactAmount,
+        refundedAmount: outcome.amountDecimal,
         refundMethod: "WALLET",
       });
     } else {
@@ -98,33 +131,30 @@ export async function processBoardingRefunds(
         departureId: params.departureId,
         passengerId: boarding.passengerId,
         seatNumber: boarding.seatNumber,
-        amountPesos: exactAmount,
-        reason: `${params.reasonPrefix}: ${params.reason}`,
+        amountPesos: outcome.amountDecimal,
+        reason: refundReason,
         performedById: params.actorUserId,
       });
+      recordedCash = true;
       cashRefundsReady.push({
         boardingId: boarding.id,
         saleId: boarding.saleId,
         seatNumber: boarding.seatNumber,
-        amount: exactAmount,
+        amount: outcome.amountDecimal,
       });
       refundsByBoarding.push({
         boardingId: boarding.id,
         passengerId: boarding.passengerId,
         seatNumber: boarding.seatNumber,
         channel: boarding.saleChannel,
-        refundedAmount: exactAmount,
+        refundedAmount: outcome.amountDecimal,
         refundMethod: "CASH_BOX",
       });
     }
 
-    if (boarding.passengerId && !notifiedUsers.has(boarding.passengerId)) {
+    if (recordedCash && boarding.passengerId && !notifiedUsers.has(boarding.passengerId)) {
       notifiedUsers.add(boarding.passengerId);
-      const refundText =
-        boarding.saleChannel === "QR_BALANCE"
-          ? `Se reembolsaron ${amountMoney.format()} a tu monedero.`
-          : `Tu boleto #${boarding.seatNumber} (${amountMoney.format()}) está listo para devolución en caja.`;
-
+      const refundText = `Tu boleto #${boarding.seatNumber} (${outcome.amountMoney.format()}) está listo para devolución en caja.`;
       await ops.createNotification(tx, {
         userId: boarding.passengerId,
         type: params.notificationType,

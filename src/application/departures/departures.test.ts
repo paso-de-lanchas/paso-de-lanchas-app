@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+﻿import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import { createAddToWaitlist } from "./add-to-waitlist";
@@ -242,10 +242,28 @@ describe("departures use cases", () => {
     expect(dep.passengerCapacity).toBe(120);
     expect(dep.vehicleCapacities).toEqual([{ vehicleTypeId: 1, capacity: 12, occupied: 0 }]);
     expect(dep.boardingStartedAt).toEqual(fixedClock.now());
-    expect(audit.log).toHaveBeenCalled();
+    expect(audit.log).toHaveBeenCalledTimes(2);
+    expect(audit.log).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        action: "DEPARTURE_ENQUEUED",
+        entity: "departures",
+        entityId: dep.id,
+        details: expect.objectContaining({ status: "BOARDING" }),
+      }),
+    );
+    expect(audit.log).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        action: "DEPARTURE_BOARDING_STARTED",
+        entity: "departures",
+        entityId: dep.id,
+        details: expect.objectContaining({ status: "BOARDING" }),
+      }),
+    );
   });
 
-  it("impide encolar embarcación sin chofer asignado o con muelle de otro admin", async () => {
+  it("impide encolar embarcaciÃ³n sin chofer asignado o con muelle de otro admin", async () => {
     const repoSinChofer = createFakeRepo({
       vessel: {
         id: "vessel-2",
@@ -318,6 +336,41 @@ describe("departures use cases", () => {
     expect(res.nextBoarding?.status).toBe("BOARDING");
   });
 
+  it("no abre abordaje de la siguiente salida si el horario está cerrado", async () => {
+    const repo = createFakeRepo({
+      departures: [
+        makeDeparture({
+          id: "dep-1",
+          status: "BOARDING",
+          queuePosition: null,
+        }),
+        makeDeparture({
+          id: "dep-2",
+          status: "QUEUED",
+          queuePosition: 1,
+        }),
+      ],
+    });
+    const closedSchedule = {
+      isServiceOpenAt: async () => ({ open: false, reason: "Fuera de horario" }),
+    };
+    const closeBoarding = createCloseBoarding(
+      repo,
+      fixedClock,
+      createFakeAuditLogger(),
+      closedSchedule,
+    );
+
+    const res = await closeBoarding({
+      departureId: "dep-1",
+      actorUserId: "admin-1",
+      actorDockId: "dock-coa",
+    });
+
+    expect(res.closed.status).toBe("BOARDING_CLOSED");
+    expect(res.nextBoarding).toBeNull();
+  });
+
   it("reordena la fila y agrega entradas a la lista de espera sin cobro cuando no hay abordando", async () => {
     const repo = createFakeRepo({
       departures: [
@@ -340,15 +393,15 @@ describe("departures use cases", () => {
     const addWaitlist = createAddToWaitlist(repo, fixedClock, createFakeAuditLogger());
     const entry = await addWaitlist({
       dockId: "dock-coa",
-      label: "Juan Pérez",
+      label: "Juan PÃ©rez",
       actorUserId: "admin-1",
       actorDockId: "dock-coa",
     });
-    expect(entry.label).toBe("Juan Pérez");
+    expect(entry.label).toBe("Juan PÃ©rez");
     expect(entry.status).toBe("WAITING");
   });
 
-  it("impide registrar en lista de espera si ya hay una embarcación abordando", async () => {
+  it("impide registrar en lista de espera si ya hay una embarcaciÃ³n abordando", async () => {
     const repoConAbordaje = createFakeRepo({
       departures: [makeDeparture({ id: "dep-1", status: "BOARDING", queuePosition: null })],
     });
@@ -357,7 +410,7 @@ describe("departures use cases", () => {
     await expect(
       addWaitlist({
         dockId: "dock-coa",
-        label: "Ana López",
+        label: "Ana LÃ³pez",
         actorUserId: "admin-1",
         actorDockId: "dock-coa",
       }),

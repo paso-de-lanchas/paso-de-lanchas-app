@@ -1,4 +1,4 @@
-import { DomainError } from "@/domain/shared/domain-error";
+﻿import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import { processBoardingRefund } from "@/application/departures/refund-boarding";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
@@ -51,7 +51,7 @@ export function createReportIncident(
     const description = input.description.trim();
 
     if (!vesselId) {
-      throw new DomainError("INVALID_VESSEL_ID", "La embarcación afectada es obligatoria.");
+      throw new DomainError("INVALID_VESSEL_ID", "La embarcaciÃ³n afectada es obligatoria.");
     }
 
     if (!type) {
@@ -61,28 +61,28 @@ export function createReportIncident(
     if (!description) {
       throw new DomainError(
         "INCIDENT_DESCRIPTION_REQUIRED",
-        "La descripción del incidente es obligatoria.",
+        "La descripciÃ³n del incidente es obligatoria.",
       );
     }
 
     if (input.action !== "REASSIGN" && input.action !== "REFUND") {
       throw new DomainError(
         "INVALID_INCIDENT_ACTION",
-        "La acción del incidente debe ser REASSIGN o REFUND.",
+        "La acciÃ³n del incidente debe ser REASSIGN o REFUND.",
       );
     }
 
     if (!input.actorDockId || !input.actorDockId.trim()) {
       throw new DomainError(
         "DOCK_ACCESS_DENIED",
-        "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
+        "Debes tener un muelle asignado y operar Ãºnicamente desde tu muelle.",
       );
     }
     const actorDockId = input.actorDockId.trim();
 
     const exists = await repo.vesselExists(vesselId);
     if (!exists) {
-      throw new DomainError("VESSEL_NOT_FOUND", "No se encontró la embarcación indicada.");
+      throw new DomainError("VESSEL_NOT_FOUND", "No se encontrÃ³ la embarcaciÃ³n indicada.");
     }
 
     const initialDeparture = departureId ? await repo.findDepartureSnapshot(departureId) : null;
@@ -90,7 +90,7 @@ export function createReportIncident(
     if (departureId && !initialDeparture) {
       throw new DomainError(
         "DEPARTURE_NOT_FOUND",
-        "No se encontró la salida asociada al incidente.",
+        "No se encontrÃ³ la salida asociada al incidente.",
       );
     }
 
@@ -98,14 +98,14 @@ export function createReportIncident(
       if (initialDeparture.vesselId !== vesselId) {
         throw new DomainError(
           "DEPARTURE_VESSEL_MISMATCH",
-          "La salida seleccionada no corresponde a la embarcación del incidente.",
+          "La salida seleccionada no corresponde a la embarcaciÃ³n del incidente.",
         );
       }
 
       if (actorDockId !== initialDeparture.originDockId) {
         throw new DomainError(
           "DOCK_ACCESS_DENIED",
-          "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
+          "Debes tener un muelle asignado y operar Ãºnicamente desde tu muelle.",
         );
       }
 
@@ -148,7 +148,7 @@ export function createReportIncident(
       if (actorDockId !== currentDeparture.originDockId) {
         throw new DomainError(
           "DOCK_ACCESS_DENIED",
-          "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
+          "Debes tener un muelle asignado y operar Ãºnicamente desde tu muelle.",
         );
       }
 
@@ -194,8 +194,8 @@ export function createReportIncident(
             await uow.createNotification(tx, {
               userId: boarding.passengerId,
               type: "INCIDENT_REASSIGNED",
-              title: "Reasignación prioritaria por incidente",
-              body: `Se reportó un incidente (${type}). Tu lugar #${boarding.seatNumber} fue reasignado con prioridad en la lista de espera.`,
+              title: "ReasignaciÃ³n prioritaria por incidente",
+              body: `Se reportÃ³ un incidente (${type}). Tu lugar #${boarding.seatNumber} fue reasignado con prioridad en la lista de espera.`,
             });
           }
         } else {
@@ -227,8 +227,8 @@ export function createReportIncident(
               buildNotificationBody: ({ seatNumber, amountFormatted, isWalletRefund }) => {
                 const refundText = isWalletRefund
                   ? `Se reembolsaron ${amountFormatted} a tu monedero.`
-                  : `Tu boleto #${seatNumber} (${amountFormatted}) está listo para devolución en caja.`;
-                return `Se reportó un incidente (${type}). ${refundText}`;
+                  : `Tu boleto #${seatNumber} (${amountFormatted}) estÃ¡ listo para devoluciÃ³n en caja.`;
+                return `Se reportÃ³ un incidente (${type}). ${refundText}`;
               },
             },
           );
@@ -242,6 +242,26 @@ export function createReportIncident(
         }
       }
 
+      await auditLogger.log({
+        userId: input.actorUserId,
+        action: "INCIDENT_REPORTED",
+        entity: "incidents",
+        entityId: incident.id,
+        details: {
+          vesselId,
+          departureId,
+          type,
+          description,
+          action: input.action,
+          affectedBoardingsCount: activeBoardings.length,
+          reassignedCount,
+          refundedBalanceCount,
+          totalRefundedBalance: refundSum.toDecimalString(),
+          cashRefundsReadyCount,
+          reportedAt: now.toISOString(),
+        },
+      });
+
       return {
         incident,
         affectedBoardingsCount: activeBoardings.length,
@@ -250,26 +270,6 @@ export function createReportIncident(
         totalRefundedBalance: refundSum.toDecimalString(),
         cashRefundsReadyCount,
       };
-    });
-
-    await auditLogger.log({
-      userId: input.actorUserId,
-      action: "INCIDENT_REPORTED",
-      entity: "incidents",
-      entityId: result.incident.id,
-      details: {
-        vesselId,
-        departureId,
-        type,
-        description,
-        action: input.action,
-        affectedBoardingsCount: result.affectedBoardingsCount,
-        reassignedCount: result.reassignedCount,
-        refundedBalanceCount: result.refundedBalanceCount,
-        totalRefundedBalance: result.totalRefundedBalance,
-        cashRefundsReadyCount: result.cashRefundsReadyCount,
-        reportedAt: now.toISOString(),
-      },
     });
 
     return result;

@@ -1,4 +1,4 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import type { DepartureRecord, DepartureRepository } from "./ports";
@@ -116,10 +116,29 @@ export function createEnqueueDeparture(
         originDockId: parsed.originDockId,
         destinationDockId: parsed.destinationDockId,
         queuePosition: created.queuePosition,
+        status: created.status,
         passengerCapacity: vessel.passengerCapacity,
         timestamp: now.toISOString(),
       },
     });
+
+    if (created.status === "BOARDING") {
+      await auditLogger.log({
+        userId: parsed.actorUserId,
+        action: "DEPARTURE_BOARDING_STARTED",
+        entity: "departures",
+        entityId: created.id,
+        details: {
+          vesselId: vessel.id,
+          driverId: vessel.activeDriverId,
+          originDockId: parsed.originDockId,
+          destinationDockId: parsed.destinationDockId,
+          queuePosition: created.queuePosition,
+          status: created.status,
+          timestamp: now.toISOString(),
+        },
+      });
+    }
 
     return created;
   };

@@ -1,9 +1,10 @@
-import { assertDepartureTransition } from "@/domain/departures/departure-state";
+﻿import { assertDepartureTransition } from "@/domain/departures/departure-state";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import type { CashRefundItem, PassengerRefundDetail } from "./refund-boardings";
 import { processBoardingRefunds } from "./refund-boardings";
 import { createStartNextBoarding } from "./start-next-boarding";
+import type { ScheduleAvailabilityChecker } from "./enqueue-departure";
 import type { DepartureRecord, DepartureRepository } from "./ports";
 
 export type { PassengerRefundDetail, CashRefundItem };
@@ -30,8 +31,9 @@ export function createCancelDeparture(
   repo: DepartureRepository,
   clock: Clock,
   auditLogger: AuditLogger,
+  scheduleChecker?: ScheduleAvailabilityChecker,
 ) {
-  const startNextBoarding = createStartNextBoarding(repo, clock, auditLogger);
+  const startNextBoarding = createStartNextBoarding(repo, clock, auditLogger, scheduleChecker);
 
   return async function cancelDeparture(
     input: CancelDepartureInput,

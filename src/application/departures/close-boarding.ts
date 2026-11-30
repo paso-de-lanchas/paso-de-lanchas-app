@@ -1,9 +1,10 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { DomainError } from "@/domain/shared/domain-error";
 import { assertDepartureTransition } from "@/domain/departures/departure-state";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import type { DepartureRecord, DepartureRepository } from "./ports";
 import { createStartNextBoarding } from "./start-next-boarding";
+import type { ScheduleAvailabilityChecker } from "./enqueue-departure";
 
 const closeBoardingSchema = z.object({
   departureId: z.string().trim().min(1),
@@ -17,8 +18,9 @@ export function createCloseBoarding(
   repo: DepartureRepository,
   clock: Clock,
   auditLogger: AuditLogger,
+  scheduleChecker?: ScheduleAvailabilityChecker,
 ) {
-  const startNextBoarding = createStartNextBoarding(repo, clock, auditLogger);
+  const startNextBoarding = createStartNextBoarding(repo, clock, auditLogger, scheduleChecker);
 
   return async function closeBoarding(
     input: CloseBoardingInput,
@@ -54,18 +56,24 @@ export function createCloseBoarding(
 
     await auditLogger.log({
       userId: parsed.actorUserId,
-      action: "DEPARTURE_BOARDING_CLOSED",
+      action: "BOARDING_CLOSED",
       entity: "departures",
       entityId: closed.id,
       details: {
-        dockId: departure.originDockId,
-        occupiedSeats: closed.occupiedSeats,
-        passengerCapacity: closed.passengerCapacity,
+        dockId: closed.originDockId,
+        vesselId: closed.vesselId,
         closedAt: now.toISOString(),
       },
     });
 
-    const nextBoarding = await startNextBoarding(departure.originDockId, parsed.actorUserId);
+    const nextBoarding = await startNextBoarding(departure.originDockId, parsed.actorUserId).catch(
+      async (err: unknown) => {
+        if (err instanceof DomainError && err.code === "SERVICE_CLOSED") {
+          return null;
+        }
+        throw err;
+      },
+    );
 
     return { closed, nextBoarding };
   };

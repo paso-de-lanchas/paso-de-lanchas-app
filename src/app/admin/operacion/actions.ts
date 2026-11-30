@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -56,14 +56,14 @@ const incidentSchema = z.object({
   vesselId: z.string().uuid(),
   departureId: z.string().uuid().optional().nullable(),
   type: z.string().trim().min(1, "El tipo es obligatorio.").max(40),
-  description: z.string().trim().min(1, "La descripción es obligatoria.").max(500),
+  description: z.string().trim().min(1, "La descripciÃ³n es obligatoria.").max(500),
   action: z.enum(["REASSIGN", "REFUND"]),
 });
 
 function formatError(err: unknown): string {
   if (err instanceof DomainError) return err.message;
-  if (err instanceof z.ZodError) return "Datos inválidos en la solicitud.";
-  return "Ocurrió un error al procesar la operación.";
+  if (err instanceof z.ZodError) return "Datos invÃ¡lidos en la solicitud.";
+  return "OcurriÃ³ un error al procesar la operaciÃ³n.";
 }
 
 async function getUserDockId(userId: string): Promise<string | null> {
@@ -112,7 +112,7 @@ export async function enqueueDepartureAction(
       actorDockId,
     });
     revalidatePath("/admin/operacion");
-    return { ok: true, message: "Embarcación agregada a la operación." };
+    return { ok: true, message: "EmbarcaciÃ³n agregada a la operaciÃ³n." };
   } catch (err) {
     return { ok: false, message: formatError(err) };
   }
@@ -150,7 +150,8 @@ export async function closeBoardingAction(
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
     const auditLogger = prismaAuditLogger(prisma);
-    const closeBoarding = createCloseBoarding(repo, systemClock, auditLogger);
+    const scheduleChecker = actorDockId ? createDockScheduleChecker(actorDockId) : undefined;
+    const closeBoarding = createCloseBoarding(repo, systemClock, auditLogger, scheduleChecker);
     const result = await closeBoarding({
       departureId: parsed.departureId,
       actorUserId: user.id,
@@ -160,7 +161,7 @@ export async function closeBoardingAction(
     return {
       ok: true,
       message: result.nextBoarding
-        ? "Abordaje cerrado; la siguiente embarcación ya está abordando."
+        ? "Abordaje cerrado; la siguiente embarcaciÃ³n ya estÃ¡ abordando."
         : "Abordaje cerrado.",
     };
   } catch (err) {
