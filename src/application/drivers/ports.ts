@@ -1,4 +1,4 @@
-﻿import type { DriverAssignment } from "../../domain/drivers/driver-assignment";
+import type { DriverAssignment } from "../../domain/drivers/driver-assignment";
 
 export interface DriverAccount {
   id: string;
@@ -59,7 +59,11 @@ export interface DriverAssignmentRepository {
   findActiveAssignment(driverId: string, vesselId: string): Promise<DriverAssignmentRecord | null>;
   createAssignment(assignment: DriverAssignment): Promise<DriverAssignmentRecord>;
   findAssignmentById(assignmentId: string): Promise<DriverAssignmentRecord | null>;
-  updateUnassignedAt(assignmentId: string, unassignedAt: Date): Promise<DriverAssignmentRecord>;
+  updateUnassignedAt(
+    assignmentId: string,
+    unassignedAt: Date,
+    driverId?: string,
+  ): Promise<DriverAssignmentRecord | null>;
   listByVessel(vesselId: string): Promise<DriverAssignmentRecord[]>;
 }
 

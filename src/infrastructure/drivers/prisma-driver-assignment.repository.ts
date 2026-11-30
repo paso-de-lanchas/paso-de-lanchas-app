@@ -87,13 +87,26 @@ export class PrismaDriverAssignmentRepository implements DriverAssignmentReposit
   async updateUnassignedAt(
     assignmentId: string,
     unassignedAt: Date,
-  ): Promise<DriverAssignmentRecord> {
-    const updated = await prisma.vesselDriver.update({
-      where: { id: assignmentId },
+    driverId?: string,
+  ): Promise<DriverAssignmentRecord | null> {
+    const result = await prisma.vesselDriver.updateMany({
+      where: {
+        id: assignmentId,
+        unassignedAt: null,
+        ...(driverId ? { driverId } : {}),
+      },
       data: { unassignedAt },
     });
 
-    return toAssignmentRecord(updated);
+    if (result.count === 0) {
+      return null;
+    }
+
+    const updated = await prisma.vesselDriver.findUnique({
+      where: { id: assignmentId },
+    });
+
+    return updated ? toAssignmentRecord(updated) : null;
   }
 
   async listByVessel(vesselId: string): Promise<DriverAssignmentRecord[]> {

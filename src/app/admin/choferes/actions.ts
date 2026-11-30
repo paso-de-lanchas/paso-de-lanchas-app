@@ -1,6 +1,7 @@
-﻿"use server";
+"use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { DomainError } from "@/domain/shared/domain-error";
 import { InputError } from "@/application/shared/input-error";
 import { createAssignDriverToVessel } from "@/application/drivers/assign-driver-to-vessel";
@@ -15,6 +16,11 @@ export interface DriverActionState {
   error: string | null;
   success: string | null;
 }
+
+const unassignInputSchema = z.object({
+  driverId: z.string().trim().min(1, "Identificador de chofer inválido."),
+  assignmentId: z.string().trim().min(1, "Identificador de asignación inválido."),
+});
 
 export async function updateDriverAction(
   driverId: string,
@@ -96,26 +102,44 @@ export async function assignDriverAction(
 
 export async function unassignDriverAction(driverId: string, assignmentId: string): Promise<void> {
   const actor = await assertRole("ADMIN", "SUPERADMIN");
-  const repo = new PrismaDriverRepository();
-  const audit = prismaAuditLogger(prisma);
-  const unassign = createUnassignDriver(repo);
 
-  const record = await unassign({ assignmentId });
+  const parsed = unassignInputSchema.safeParse({ driverId, assignmentId });
+  if (!parsed.success) {
+    return;
+  }
 
-  await audit.log({
-    userId: actor.id,
-    action: "DRIVER_UNASSIGNED_FROM_VESSEL",
-    entity: "vessel_driver",
-    entityId: record.id,
-    details: {
-      driverId,
-      vesselId: record.vesselId,
-      unassignedAt: record.unassignedAt,
-    },
-  });
+  try {
+    const repo = new PrismaDriverRepository();
+    const audit = prismaAuditLogger(prisma);
+    const unassign = createUnassignDriver(repo);
 
-  revalidatePath("/admin/choferes");
-  revalidatePath(`/admin/choferes/${driverId}`);
-  revalidatePath(`/admin/flota/${record.vesselId}`);
-  revalidatePath("/admin/operacion");
+    const record = await unassign({
+      driverId: parsed.data.driverId,
+      assignmentId: parsed.data.assignmentId,
+    });
+
+    await audit.log({
+      userId: actor.id,
+      action: "DRIVER_UNASSIGNED_FROM_VESSEL",
+      entity: "vessel_driver",
+      entityId: record.id,
+      details: {
+        driverId: parsed.data.driverId,
+        vesselId: record.vesselId,
+        unassignedAt: record.unassignedAt,
+      },
+    });
+
+    revalidatePath("/admin/choferes");
+    revalidatePath(`/admin/choferes/${parsed.data.driverId}`);
+    revalidatePath(`/admin/flota/${record.vesselId}`);
+    revalidatePath("/admin/operacion");
+  } catch (err) {
+    if (err instanceof DomainError) {
+      revalidatePath("/admin/choferes");
+      revalidatePath(`/admin/choferes/${parsed.data.driverId}`);
+      return;
+    }
+    throw err;
+  }
 }
