@@ -8,8 +8,12 @@ import { type OnlinePayment, type OnlinePaymentStatus } from "@/domain/payments/
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 
+type StoredOnlinePayment = Omit<OnlinePayment, "status"> & {
+  status: OnlinePaymentStatus | "REFUNDED";
+};
+
 export class InMemoryPaymentRepository implements PaymentRepository {
-  private readonly payments = new Map<string, OnlinePayment>();
+  private readonly payments = new Map<string, StoredOnlinePayment>();
   private readonly balances = new Map<string, Money>();
   private readonly audits: ChangeAudit[] = [];
 
@@ -36,9 +40,24 @@ export class InMemoryPaymentRepository implements PaymentRepository {
     return payment;
   }
 
+  markRefunded(paymentId: string, providerPaymentId: string): void {
+    const payment = this.payments.get(paymentId);
+    if (!payment) {
+      throw new DomainError("PAYMENT_NOT_FOUND", "No se encontró la recarga.");
+    }
+
+    this.payments.set(paymentId, {
+      ...payment,
+      status: "REFUNDED",
+      providerPaymentId,
+      confirmedAt: new Date(),
+    });
+  }
+
   async getPaymentStatus(paymentId: string, userId: string): Promise<OnlinePaymentStatus | null> {
     const payment = this.payments.get(paymentId);
-    return payment?.userId === userId ? payment.status : null;
+    if (payment?.userId !== userId) return null;
+    return payment.status === "REFUNDED" ? "REJECTED" : payment.status;
   }
 
   async processProviderPayment(
@@ -104,6 +123,16 @@ export class InMemoryPaymentRepository implements PaymentRepository {
       });
       return "REJECTED";
     }
+
+    if (payment.status === "REFUNDED") {
+      await this.recordRejectedWebhook({
+        userId: null,
+        action: "WEBHOOK_REJECTED",
+        details: { reason: "PAYMENT_ALREADY_REFUNDED", paymentId: payment.id },
+      });
+      return "REJECTED";
+    }
+
     if (providerPayment.status === "PENDING") {
       this.payments.set(payment.id, {
         ...payment,
@@ -167,6 +196,8 @@ export class InMemoryPaymentRepository implements PaymentRepository {
 
   getPayment(paymentId: string): OnlinePayment | null {
     const payment = this.payments.get(paymentId);
-    return payment ? { ...payment } : null;
+    return payment
+      ? { ...payment, status: payment.status === "REFUNDED" ? "REJECTED" : payment.status }
+      : null;
   }
 }

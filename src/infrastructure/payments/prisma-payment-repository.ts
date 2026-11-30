@@ -213,6 +213,17 @@ export class PrismaPaymentRepository implements PaymentRepository {
             return "REJECTED";
           }
 
+          if (payment.status === "REFUNDED") {
+            await tx.auditLog.create({
+              data: auditData({
+                userId: null,
+                action: "WEBHOOK_REJECTED",
+                details: { reason: "PAYMENT_ALREADY_REFUNDED", paymentId: payment.id },
+              }),
+            });
+            return "REJECTED";
+          }
+
           if (providerPayment.status === "PENDING") {
             await tx.payment.update({
               where: { id: payment.id },

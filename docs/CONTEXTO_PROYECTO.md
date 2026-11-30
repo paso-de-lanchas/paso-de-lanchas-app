@@ -304,3 +304,7 @@ Este proyecto es **ingeniería de software**: todo código debe:
   `WEBHOOK_REJECTED` con motivo `DOUBLE_PAYMENT_REFUND_NEEDED` para que se gestione el reembolso.
 - Se integró `develop` (incluye las dependencias de componentes del #79), se conservaron todas las dependencias en
   `package.json` y se regeneró `package-lock.json` con `npm install`.
+
+### 2026-11-30 — Revisión del PR #81: reenvíos de pagos devueltos
+- Si la recarga local está `REFUNDED`, un webhook aprobado se rechaza y registra `WEBHOOK_REJECTED` con motivo
+  `PAYMENT_ALREADY_REFUNDED`; nunca vuelve a acreditar el monedero. Se cubre con pruebas unitarias y de integración.

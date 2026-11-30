@@ -191,4 +191,38 @@ describe("InMemoryPaymentRepository", () => {
       },
     ]);
   });
+
+  it("does not credit a payment that was already refunded", async () => {
+    const repository = createRepository();
+    await createPendingPayment(repository);
+    const providerPaymentId = "refunded-provider-payment-id";
+    repository.markRefunded("payment-id", providerPaymentId);
+
+    await expect(
+      repository.processProviderPayment(
+        {
+          providerPaymentId,
+          externalReference: "payment-id",
+          status: "APPROVED",
+          amount: Money.fromPesos("50.00"),
+        },
+        new Date(),
+      ),
+    ).resolves.toBe("REJECTED");
+
+    expect(repository.getBalance("passenger-id")).toEqual(Money.zero());
+    expect(repository.getPayment("payment-id")).toMatchObject({
+      status: "REJECTED",
+      providerPaymentId,
+    });
+    expect(repository.auditEntries).toMatchObject([
+      {
+        action: "WEBHOOK_REJECTED",
+        details: {
+          reason: "PAYMENT_ALREADY_REFUNDED",
+          paymentId: "payment-id",
+        },
+      },
+    ]);
+  });
 });

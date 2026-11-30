@@ -252,6 +252,43 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
     });
   });
 
+  it("does not credit an already refunded payment when an approved webhook is retried", async () => {
+    const payment = await createPendingPayment();
+    const providerPaymentId = randomUUID();
+    await db.payment.update({
+      where: { id: payment.id },
+      data: { status: "REFUNDED", providerPaymentId },
+    });
+
+    const balanceBefore = await db.wallet.findUniqueOrThrow({ where: { userId: passengerId } });
+    const result = await repository.processProviderPayment(
+      {
+        providerPaymentId,
+        externalReference: payment.id,
+        status: "APPROVED",
+        amount: payment.amount,
+      },
+      new Date(),
+    );
+    const balanceAfter = await db.wallet.findUniqueOrThrow({ where: { userId: passengerId } });
+    const savedPayment = await db.payment.findUniqueOrThrow({ where: { id: payment.id } });
+    const refundedAudit = await db.auditLog.findFirst({
+      where: {
+        action: "WEBHOOK_REJECTED",
+        AND: [
+          { details: { path: ["reason"], equals: "PAYMENT_ALREADY_REFUNDED" } },
+          { details: { path: ["paymentId"], equals: payment.id } },
+        ],
+      },
+    });
+
+    expect(result).toBe("REJECTED");
+    expect(savedPayment.status).toBe("REFUNDED");
+    expect(Number(balanceAfter.balance)).toBe(Number(balanceBefore.balance));
+    expect(await db.walletTransaction.count({ where: { paymentId: payment.id } })).toBe(0);
+    expect(refundedAudit).not.toBeNull();
+  });
+
   it("rolls back approval if the passenger cannot receive a wallet credit", async () => {
     const payment = await createPendingPayment();
     const approved = {
