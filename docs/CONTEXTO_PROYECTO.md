@@ -296,6 +296,14 @@ equireRole("ADMIN", "SUPERADMIN").
   - `/pasajero`: componente `NotificationsCenter` con contador de sin leer, listas separadas de no leídas y leídas, botones de lectura y actualización cada 10 s.
   - `/pasajero/cuenta`: interruptor `NotificationPreferencesForm` (RF-109) que actualiza `users.notifications_enabled` y guarda `NOTIFICATION_PREFERENCES_UPDATED` en `audit_logs` en la misma transacción.
 - **Pruebas:** unitarias en dominio y casos de uso (>86 % cobertura), integración en PostgreSQL (`tests/integration/notifications-repository.test.ts`) y E2E en Playwright (`tests/e2e/notificaciones.spec.ts`).
+### 2026-11-27 — Recarga en línea con Mercado Pago (#38, implementación lista)
+- Se fijó `mercadopago` 3.6.2 y se documentaron las credenciales de prueba (`MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`).
+- El pasajero inicia Checkout Pro con un pago `PENDING` e idempotencia; el webhook valida `x-signature`, consulta el
+  pago por ID y, dentro de una transacción, confirma el estado, acredita `TOPUP_ONLINE` y registra
+  `TOPUP_ONLINE_CONFIRMED`. Las notificaciones inválidas o inconsistentes se registran como `WEBHOOK_REJECTED`.
+- `/pasajero/saldo/recargar` valida el rol, consulta límites configurados, muestra el estado de ese pasajero y actualiza
+  automáticamente los pagos pendientes. La prueba de integración verifica que notificaciones aprobadas concurrentes
+  acreditan una sola vez. Implementación en `feature/38-recarga-en-linea`, pendiente PR y revisión.
 
 ### 2026-11-27 — Mapa en vivo (#72)
 - `/pasajero/mapa` (enlace "Ver el mapa en vivo" en el inicio) y `/admin/mapa` (el admin ve además la ocupación,
@@ -317,3 +325,16 @@ equireRole("ADMIN", "SUPERADMIN").
   `public/vendor/` antes de `dev` y `build`; esa carpeta va en `.gitignore` y fuera del lint.
 - **Hallazgo:** las coordenadas de los muelles del seed caen en el centro de Coatzacoalcos, sobre tierra. Hay que
   tomarlas reales en la visita de campo.
+
+### 2026-11-29 — Revisión del PR #81: reintentos de pago y dependencias
+- Un mismo `external_reference` puede tener distintos intentos de pago: mientras el registro local no esté `APPROVED`,
+  cada notificación verificada actualiza el `providerPaymentId` y el estado. Así un intento rechazado o pendiente no
+  impide acreditar un reintento aprobado.
+- Si llega otra aprobación con un ID distinto después de acreditar, no se vuelve a abonar; se registra
+  `WEBHOOK_REJECTED` con motivo `DOUBLE_PAYMENT_REFUND_NEEDED` para que se gestione el reembolso.
+- Se integró `develop` (incluye las dependencias de componentes del #79), se conservaron todas las dependencias en
+  `package.json` y se regeneró `package-lock.json` con `npm install`.
+
+### 2026-11-30 — Revisión del PR #81: reenvíos de pagos devueltos
+- Si la recarga local está `REFUNDED`, un webhook aprobado se rechaza y registra `WEBHOOK_REJECTED` con motivo
+  `PAYMENT_ALREADY_REFUNDED`; nunca vuelve a acreditar el monedero. Se cubre con pruebas unitarias y de integración.
