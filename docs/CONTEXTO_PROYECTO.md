@@ -296,6 +296,27 @@ Este proyecto es **ingeniería de software**: todo código debe:
   automáticamente los pagos pendientes. La prueba de integración verifica que notificaciones aprobadas concurrentes
   acreditan una sola vez. Implementación en `feature/38-recarga-en-linea`, pendiente PR y revisión.
 
+### 2026-11-27 — Mapa en vivo (#72)
+- `/pasajero/mapa` (enlace "Ver el mapa en vivo" en el inicio) y `/admin/mapa` (el admin ve además la ocupación,
+  RF-081). Muelles y embarcaciones en tránsito sobre un mapa de **OpenStreetMap** con **MapLibre 6.18.0** (versión fija,
+  gratuito y sin llave; se muestra el crédito que pide su licencia).
+- Se actualiza cada 7 s sin recargar (RF-078) desde `GET /api/mapa`, que exige sesión y no trae datos personales (ni
+  chofer ni pasajeros).
+- **Llegada estimada (RF-079):** con ubicación reciente y en movimiento (≥ 2 km/h), distancia que falta al muelle entre
+  la velocidad; si no, hora de salida más `crossing_minutes`.
+- **Sin señal (RF-080):** una ubicación con más de 60 s se marca "Sin señal reciente · última ubicación hace X min".
+- Coordenadas basura del celular se descartan.
+- Debajo del mapa hay una **lista accesible** con la misma información; si el equipo no soporta WebGL, la lista
+  sigue funcionando.
+- La consulta toma la **última** ubicación de cada salida en tránsito con un `LEFT JOIN LATERAL` sobre el índice
+  `trip_locations(departure_id, recorded_at)`.
+- **El GPS del chofer (#49) todavía no existe:** `npm run dev:simular-viaje` simula una lancha que cruza en 2 minutos
+  (también sirve para la demo). El #49 solo tiene que insertar en `trip_locations` y el mapa ya lo muestra.
+- MapLibre 6 no encuentra su worker con el empaquetado de Next.js. `scripts/copy-maplibre-worker.mjs` lo copia a
+  `public/vendor/` antes de `dev` y `build`; esa carpeta va en `.gitignore` y fuera del lint.
+- **Hallazgo:** las coordenadas de los muelles del seed caen en el centro de Coatzacoalcos, sobre tierra. Hay que
+  tomarlas reales en la visita de campo.
+
 ### 2026-11-29 — Revisión del PR #81: reintentos de pago y dependencias
 - Un mismo `external_reference` puede tener distintos intentos de pago: mientras el registro local no esté `APPROVED`,
   cada notificación verificada actualiza el `providerPaymentId` y el estado. Así un intento rechazado o pendiente no

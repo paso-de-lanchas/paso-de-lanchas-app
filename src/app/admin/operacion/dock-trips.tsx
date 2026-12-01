@@ -1,11 +1,11 @@
 import { systemClock } from "@/application/shared/ports";
 import { createListDockTrips } from "@/application/trips/list-dock-trips";
+import { TripActionButton } from "@/app/chofer/trip-action-button";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDockTripsReader } from "@/infrastructure/trips/prisma-dock-trips-reader";
 import { getMaxTripMinutes } from "@/infrastructure/trips/trip-settings";
-import { StartTripButton } from "@/app/chofer/start-trip-button";
 
-import { startTripAsAdminAction } from "./trip-actions";
+import { finishTripAsAdminAction, startTripAsAdminAction } from "./trip-actions";
 
 const STATUS_LABEL: Record<string, string> = {
   BOARDING: "Abordando",
@@ -40,7 +40,22 @@ export async function DockTrips({ dockId }: { dockId: string }) {
             </p>
           )}
           {trip.canStart && (
-            <StartTripButton departureId={trip.id} action={startTripAsAdminAction} />
+            <TripActionButton
+              departureId={trip.id}
+              action={startTripAsAdminAction}
+              label="Iniciar viaje"
+              pendingLabel="Iniciando…"
+            />
+          )}
+          {trip.canFinish && (
+            <TripActionButton
+              departureId={trip.id}
+              action={finishTripAsAdminAction}
+              label="Terminar viaje"
+              pendingLabel="Terminando…"
+              variant="outline"
+              confirmMessage="¿Terminar el viaje? Se creará la salida de regreso."
+            />
           )}
         </article>
       ))}

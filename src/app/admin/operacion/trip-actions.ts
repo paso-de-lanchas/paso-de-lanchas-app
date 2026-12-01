@@ -27,3 +27,20 @@ export async function startTripAsAdminAction(departureId: string): Promise<Admin
     throw error;
   }
 }
+
+import { composeFinishTrip } from "@/infrastructure/trips/compose-finish-trip";
+
+export async function finishTripAsAdminAction(departureId: string): Promise<AdminTripActionResult> {
+  const user = await assertRole("ADMIN");
+  const dbUser = await prisma.user.findUnique({ where: { id: user.id }, select: { dockId: true } });
+  try {
+    await composeFinishTrip()({
+      departureId,
+      actor: { userId: user.id, role: "ADMIN", dockId: dbUser?.dockId ?? null },
+    });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false, message: error.message };
+    throw error;
+  }
+}
