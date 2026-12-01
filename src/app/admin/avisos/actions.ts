@@ -4,8 +4,11 @@ import { revalidatePath } from "next/cache";
 
 import { createCloseAnnouncement } from "@/application/announcements/close-announcement";
 import { createPublishAnnouncement } from "@/application/announcements/publish-announcement";
+import { createNotifyServiceAnnouncement } from "@/application/notifications/notify-service-announcement";
+import { systemClock } from "@/application/shared/ports";
 import { DomainError } from "@/domain/shared/domain-error";
 import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
+import { PrismaNotificationRepository } from "@/infrastructure/notifications/prisma-notification-repository";
 import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
 
@@ -21,11 +24,13 @@ export async function publishAnnouncementAction(
   const admin = await assertRole("ADMIN");
 
   try {
+    const now = systemClock.now();
+    const fixedClock = { now: () => now };
     const { dockId } = await getCurrentStaffPost(admin.id);
     const repo = new PrismaAnnouncementRepository();
-    const publishAnnouncement = createPublishAnnouncement({ repo });
+    const publishAnnouncement = createPublishAnnouncement({ repo, clock: fixedClock });
 
-    await publishAnnouncement(
+    const published = await publishAnnouncement(
       { adminId: admin.id, dockId },
       {
         title: formData.get("title"),
@@ -36,9 +41,28 @@ export async function publishAnnouncementAction(
       },
     );
 
+    const isScheduledForFuture = published.startsAt.getTime() > now.getTime();
+    if (!isScheduledForFuture) {
+      const notificationRepo = new PrismaNotificationRepository();
+      const notifyServiceAnnouncement = createNotifyServiceAnnouncement({
+        repo: notificationRepo,
+        clock: fixedClock,
+      });
+      await notifyServiceAnnouncement({
+        title: published.title,
+        message: published.message,
+        dockName: published.dockName ?? undefined,
+      });
+    }
+
     revalidatePath("/admin/avisos");
     revalidatePath("/pasajero");
-    return { status: "success", message: "Aviso publicado correctamente." };
+    return {
+      status: "success",
+      message: isScheduledForFuture
+        ? "Aviso programado correctamente. Los pasajeros recibirán la notificación cuando inicie su vigencia."
+        : "Aviso publicado correctamente.",
+    };
   } catch (error) {
     if (error instanceof DomainError) {
       return { status: "error", message: error.message };
