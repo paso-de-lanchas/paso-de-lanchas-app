@@ -78,6 +78,11 @@ function makeRepo(overrides: Partial<DepartureRepository> = {}): DepartureReposi
       ...baseDeparture,
       status: "IN_TRANSIT",
     }),
+    lockDockQueue: vi
+      .fn()
+      .mockResolvedValue({ hasBoarding: true, queuedCount: 0, maxQueuePosition: 0 }),
+    startQueueHead: vi.fn().mockResolvedValue(null),
+    recordAudit: vi.fn().mockResolvedValue(undefined),
     createReturnQueuedDeparture: vi.fn().mockResolvedValue(
       makeDeparture({
         id: "dep-return-1",
@@ -167,7 +172,7 @@ describe("cancelDeparture, createReturnDeparture y listDepartureBoardings (#46)"
     const repo = makeRepo();
     const audit = { log: vi.fn().mockResolvedValue(undefined) };
     const cancelDeparture = createCancelDeparture(repo, clock, audit);
-    const returnDeparture = createReturnDeparture(repo, clock, audit);
+    const returnDeparture = createReturnDeparture(repo, clock);
     const listBoardings = createListDepartureBoardings(repo);
 
     await expect(
@@ -204,8 +209,7 @@ describe("cancelDeparture, createReturnDeparture y listDepartureBoardings (#46)"
         }),
       ),
     });
-    const audit = { log: vi.fn().mockResolvedValue(undefined) };
-    const returnDeparture = createReturnDeparture(repo, clock, audit);
+    const returnDeparture = createReturnDeparture(repo, clock);
 
     const res = await returnDeparture({
       departureId: "dep-1",
@@ -218,6 +222,6 @@ describe("cancelDeparture, createReturnDeparture y listDepartureBoardings (#46)"
     expect(res.returnDeparture.originDockId).toBe("dock-val");
     expect(res.returnDeparture.destinationDockId).toBe("dock-coa");
     expect(res.returnDeparture.status).toBe("QUEUED");
-    expect(audit.log).toHaveBeenCalledTimes(1);
+    expect(repo.unitOfWork.recordAudit).toHaveBeenCalledTimes(1);
   });
 });

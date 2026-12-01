@@ -4,7 +4,7 @@
  * Requieren `docker compose up -d` y `npm run db:test:prepare`.
  */
 import { PrismaPg } from "@prisma/adapter-pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createReturnDeparture } from "@/application/departures/create-return-departure";
 import { systemClock } from "@/application/shared/ports";
@@ -20,13 +20,11 @@ const prisma = url ? new PrismaClient({ adapter: new PrismaPg({ connectionString
 describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
   const db = prisma!;
   const suffix = Date.now().toString(36);
-  const audit = { log: vi.fn(async () => {}) };
   const finishTrip = createFinishTrip(
     new PrismaTripRepository(db),
-    createReturnDeparture(new PrismaDepartureRepository(db), systemClock, audit),
+    createReturnDeparture(new PrismaDepartureRepository(db), systemClock),
   );
 
-  let driverId: string;
   let originDockId: string;
   let destinationDockId: string;
   const vesselIds: string[] = [];
@@ -44,11 +42,20 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
       },
     });
     vesselIds.push(vessel.id);
-    await db.vesselDriver.create({ data: { driverId, vesselId: vessel.id } });
+    // Un chofer por viaje: la base permite un solo viaje en tránsito por chofer.
+    const driver = await db.user.create({
+      data: {
+        email: `fin-chofer-${suffix}-${counter}@pasolanchas.test`,
+        fullName: "Chofer de prueba",
+        passwordHash: "x",
+        role: "DRIVER",
+      },
+    });
+    await db.vesselDriver.create({ data: { driverId: driver.id, vesselId: vessel.id } });
     const departure = await db.departure.create({
       data: {
         vesselId: vessel.id,
-        driverId,
+        driverId: driver.id,
         originDockId,
         destinationDockId,
         status: "IN_TRANSIT",
@@ -61,14 +68,6 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
   }
 
   beforeAll(async () => {
-    const driver = await db.user.create({
-      data: {
-        email: `fin-chofer-${suffix}@pasolanchas.test`,
-        fullName: "Chofer de prueba",
-        passwordHash: "x",
-        role: "DRIVER",
-      },
-    });
     const origin = await db.dock.create({
       data: {
         code: `FO${suffix}`.slice(0, 10),
@@ -85,7 +84,6 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
         longitude: "-94.1",
       },
     });
-    driverId = driver.id;
     originDockId = origin.id;
     destinationDockId = destination.id;
   });
@@ -99,36 +97,77 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
     await db.vesselDriver.deleteMany({ where: { vesselId: { in: vesselIds } } });
     await db.vessel.deleteMany({ where: { id: { in: vesselIds } } });
     await db.dock.deleteMany({ where: { id: { in: [originDockId, destinationDockId] } } });
-    await db.user.deleteMany({ where: { id: driverId } });
+    // Los choferes de prueba se quedan: la bitácora (de solo inserción) los referencia.
     await db.$disconnect();
   });
 
-  it("cierra el viaje y encola el regreso con los muelles invertidos", async () => {
+  it("con el muelle de destino libre, el regreso abre su abordaje (#88)", async () => {
     const departure = await createInTransitDeparture();
 
     const result = await finishTrip({
       departureId: departure.id,
-      actor: { userId: driverId, role: "DRIVER" },
+      actor: { userId: departure.driverId!, role: "DRIVER" },
     });
 
     const finished = await db.departure.findUniqueOrThrow({ where: { id: departure.id } });
     expect(finished.status).toBe("FINISHED");
     expect(finished.arrivedAt).not.toBeNull();
-    expect(finished.finishedById).toBe(driverId);
+    expect(finished.finishedById).toBe(departure.driverId);
 
     const back = await db.departure.findUniqueOrThrow({ where: { id: result.returnDepartureId } });
-    expect(back.status).toBe("QUEUED");
+    expect(back.status).toBe("BOARDING");
+    expect(back.queuePosition).toBeNull();
+    expect(back.boardingStartedAt).not.toBeNull();
     expect(back.returnOfId).toBe(departure.id);
     expect(back.originDockId).toBe(destinationDockId);
     expect(back.destinationDockId).toBe(originDockId);
     expect(back.vesselId).toBe(departure.vesselId);
+
+    const actions = await db.auditLog.findMany({
+      where: { entityId: back.id },
+      select: { action: true },
+    });
+    expect(actions.map((x) => x.action).sort()).toEqual([
+      "DEPARTURE_BOARDING_STARTED",
+      "TRIP_FINISHED_RETURN_QUEUED",
+    ]);
+  });
+
+  it("con otra embarcación abordando, el regreso queda en la fila", async () => {
+    const departure = await createInTransitDeparture();
+    const result = await finishTrip({
+      departureId: departure.id,
+      actor: { userId: departure.driverId!, role: "DRIVER" },
+    });
+    const back = await db.departure.findUniqueOrThrow({ where: { id: result.returnDepartureId } });
+    expect(back.status).toBe("QUEUED");
+    expect(back.queuePosition).toBe(1);
+  });
+
+  it("dos viajes que terminan al mismo tiempo quedan en posiciones distintas", async () => {
+    const first = await createInTransitDeparture();
+    const second = await createInTransitDeparture();
+    const results = await Promise.all(
+      [first, second].map((d) =>
+        finishTrip({ departureId: d.id, actor: { userId: d.driverId!, role: "DRIVER" } }),
+      ),
+    );
+    const backs = await db.departure.findMany({
+      where: { id: { in: results.map((r) => r.returnDepartureId) } },
+      select: { status: true, queuePosition: true },
+    });
+    const positions = backs.map((d) => d.queuePosition).filter((q) => q !== null);
+    expect(new Set(positions).size).toBe(positions.length);
+    expect(
+      await db.departure.count({ where: { originDockId: destinationDockId, status: "BOARDING" } }),
+    ).toBe(1);
   });
 
   it("rechaza un segundo cierre y no crea otro regreso", async () => {
     const departure = await createInTransitDeparture();
     const input = {
       departureId: departure.id,
-      actor: { userId: driverId, role: "DRIVER" as const },
+      actor: { userId: departure.driverId!, role: "DRIVER" as const },
     };
 
     await finishTrip(input);
