@@ -3,6 +3,10 @@ import { DomainError } from "@/domain/shared/domain-error";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import type { DepartureRecord, DepartureRepository } from "./ports";
 
+export interface ScheduleAvailabilityChecker {
+  isServiceOpenAt(dockId: string, at: Date): Promise<{ open: boolean; reason?: string | null }>;
+}
+
 const enqueueDepartureSchema = z.object({
   vesselId: z.string().trim().min(1),
   originDockId: z.string().trim().min(1),
@@ -17,6 +21,7 @@ export function createEnqueueDeparture(
   repo: DepartureRepository,
   clock: Clock,
   auditLogger: AuditLogger,
+  scheduleChecker?: ScheduleAvailabilityChecker,
 ) {
   return async function enqueueDeparture(input: EnqueueDepartureInput): Promise<DepartureRecord> {
     const parsedResult = enqueueDepartureSchema.safeParse(input);
@@ -40,6 +45,18 @@ export function createEnqueueDeparture(
         "SAME_ORIGIN_DESTINATION_DOCK",
         "El muelle de origen y el muelle de destino deben ser distintos.",
       );
+    }
+
+    const now = clock.now();
+    if (scheduleChecker) {
+      const availability = await scheduleChecker.isServiceOpenAt(parsed.originDockId, now);
+      if (!availability.open) {
+        throw new DomainError(
+          "SERVICE_CLOSED",
+          availability.reason ??
+            "No se puede formar fila fuera del horario de servicio del muelle.",
+        );
+      }
     }
 
     const [originDock, destDock] = await Promise.all([
@@ -78,8 +95,6 @@ export function createEnqueueDeparture(
       );
     }
 
-    const now = clock.now();
-
     const created = await repo.enqueueDepartureInTx({
       vesselId: vessel.id,
       driverId: vessel.activeDriverId,
@@ -100,8 +115,8 @@ export function createEnqueueDeparture(
         driverId: vessel.activeDriverId,
         originDockId: parsed.originDockId,
         destinationDockId: parsed.destinationDockId,
-        status: created.status,
         queuePosition: created.queuePosition,
+        status: created.status,
         passengerCapacity: vessel.passengerCapacity,
         timestamp: now.toISOString(),
       },
@@ -114,9 +129,13 @@ export function createEnqueueDeparture(
         entity: "departures",
         entityId: created.id,
         details: {
-          dockId: parsed.originDockId,
-          vesselId: created.vesselId,
-          startedAt: now.toISOString(),
+          vesselId: vessel.id,
+          driverId: vessel.activeDriverId,
+          originDockId: parsed.originDockId,
+          destinationDockId: parsed.destinationDockId,
+          queuePosition: created.queuePosition,
+          status: created.status,
+          timestamp: now.toISOString(),
         },
       });
     }

@@ -12,6 +12,8 @@ import {
   closeBoardingAction,
   enqueueDepartureAction,
   reorderQueueAction,
+  reportIncidentAction,
+  setExtraServiceAction,
 } from "./actions";
 
 interface OperationClientProps {
@@ -22,6 +24,15 @@ interface OperationClientProps {
   boarding: DepartureRecord | null;
   queued: DepartureRecord[];
   waitlist: WaitlistEntryRecord[];
+  activeDepartures?: DepartureRecord[];
+  serviceOpen?: boolean;
+  serviceReason?: string | null;
+  extraServiceActive?: boolean;
+  boardingTimeout?: {
+    overdue: boolean;
+    elapsedMinutes: number;
+    maxMinutes: number;
+  };
 }
 
 export function OperationClient({
@@ -32,11 +43,22 @@ export function OperationClient({
   boarding,
   queued,
   waitlist,
+  activeDepartures = [],
+  serviceOpen = true,
+  serviceReason = null,
+  extraServiceActive = false,
+  boardingTimeout = { overdue: false, elapsedMinutes: 0, maxMinutes: 20 },
 }: OperationClientProps) {
   const [vesselId, setVesselId] = useState(vessels[0]?.id ?? "");
   const defaultDest = docks.find((d) => d.id !== selectedDockId)?.id ?? docks[0]?.id ?? "";
   const [destinationDockId, setDestinationDockId] = useState(defaultDest);
   const [waitlistLabel, setWaitlistLabel] = useState("");
+  const [extraReason, setExtraReason] = useState("");
+  const [incidentVesselId, setIncidentVesselId] = useState(vessels[0]?.id ?? "");
+  const [incidentDepartureId, setIncidentDepartureId] = useState("");
+  const [incidentType, setIncidentType] = useState("FALLA_MECANICA");
+  const [incidentDescription, setIncidentDescription] = useState("");
+  const [incidentResolution, setIncidentResolution] = useState<"REASSIGN" | "REFUND">("REASSIGN");
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -93,6 +115,39 @@ export function OperationClient({
     });
   }
 
+  function handleToggleExtraService(e: React.FormEvent) {
+    e.preventDefault();
+    if (!extraReason.trim()) return;
+    startTransition(async () => {
+      const res = await setExtraServiceAction({
+        dockId: selectedDockId,
+        enabled: !extraServiceActive,
+        reason: extraReason.trim(),
+      });
+      if (res.ok) setExtraReason("");
+      setFeedback({ ok: res.ok, text: res.message });
+    });
+  }
+
+  function handleReportIncident(e: React.FormEvent) {
+    e.preventDefault();
+    if (!incidentVesselId || !incidentDescription.trim()) return;
+    startTransition(async () => {
+      const res = await reportIncidentAction({
+        vesselId: incidentVesselId,
+        departureId: incidentDepartureId || null,
+        type: incidentType,
+        description: incidentDescription.trim(),
+        action: incidentResolution,
+      });
+      if (res.ok) {
+        setIncidentDescription("");
+        setIncidentDepartureId("");
+      }
+      setFeedback({ ok: res.ok, text: res.message });
+    });
+  }
+
   return (
     <div className="text-ink space-y-6">
       <div className="border-line flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-white p-4 shadow-xs">
@@ -100,6 +155,12 @@ export function OperationClient({
           <p className="text-ink/60 text-xs font-medium">Muelle de operación</p>
           <p className="text-ink text-base font-semibold">
             {dockMap.get(selectedDockId) ?? selectedDockId}
+          </p>
+          <p className="text-ink/70 mt-1 text-xs">
+            Estado de horario:{" "}
+            <span className="font-semibold">{serviceOpen ? "Abierto" : "Fuera de horario"}</span>
+            {extraServiceActive ? " (Servicio extraordinario activo)" : ""}
+            {!serviceOpen && serviceReason ? ` — ${serviceReason}` : ""}
           </p>
         </div>
         {!lockDock && docks.length > 1 && (
@@ -146,6 +207,12 @@ export function OperationClient({
               <p className="text-ink/85 text-sm font-medium">
                 Ocupación: {boarding.occupiedSeats} / {boarding.passengerCapacity} lugares
               </p>
+              {boardingTimeout.overdue && (
+                <p className="text-xs font-semibold text-amber-700">
+                  Tiempo de abordaje excedido ({boardingTimeout.elapsedMinutes} /{" "}
+                  {boardingTimeout.maxMinutes} min).
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -294,6 +361,122 @@ export function OperationClient({
               ))
             )}
           </ul>
+        </section>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="border-line rounded-xl border bg-white p-5 shadow-xs">
+          <h2 className="text-ink text-lg font-semibold">Servicio extraordinario</h2>
+          <p className="text-ink/60 mt-1 text-xs">
+            Permite abrir o cerrar operación fuera del horario regular indicando el motivo.
+          </p>
+          <form onSubmit={handleToggleExtraService} className="mt-4 space-y-3">
+            <div>
+              <label className="text-ink/85 block text-sm font-medium">Motivo</label>
+              <input
+                type="text"
+                value={extraReason}
+                onChange={(e) => setExtraReason(e.target.value)}
+                placeholder="Ej. Demanda extraordinaria por evento"
+                maxLength={300}
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isPending || !extraReason.trim()}
+              className="bg-brand rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {extraServiceActive
+                ? "Deshabilitar servicio extraordinario"
+                : "Habilitar servicio extraordinario"}
+            </button>
+          </form>
+        </section>
+
+        <section className="border-line rounded-xl border bg-white p-5 shadow-xs">
+          <h2 className="text-ink text-lg font-semibold">Registrar incidente</h2>
+          <p className="text-ink/60 mt-1 text-xs">
+            Reporta fallas o incidencias en embarcaciones o salidas (en fila, abordando o en cruce).
+          </p>
+          <form onSubmit={handleReportIncident} className="mt-4 space-y-3">
+            <div>
+              <label className="text-ink/85 block text-sm font-medium">Embarcación</label>
+              <select
+                value={incidentVesselId}
+                onChange={(e) => setIncidentVesselId(e.target.value)}
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
+              >
+                {vessels.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.code} — {v.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-ink/85 block text-sm font-medium">
+                Salida afectada (opcional)
+              </label>
+              <select
+                value={incidentDepartureId}
+                onChange={(e) => setIncidentDepartureId(e.target.value)}
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Sin salida asociada (solo informativo)</option>
+                {activeDepartures.map((dep) => (
+                  <option key={dep.id} value={dep.id}>
+                    {vesselMap.get(dep.vesselId)?.code ?? dep.vesselId} ({dep.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-ink/85 block text-sm font-medium">Tipo</label>
+                <input
+                  type="text"
+                  value={incidentType}
+                  onChange={(e) => setIncidentType(e.target.value)}
+                  maxLength={40}
+                  className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-ink/85 block text-sm font-medium">Resolución</label>
+                <select
+                  value={incidentResolution}
+                  onChange={(e) => setIncidentResolution(e.target.value as "REASSIGN" | "REFUND")}
+                  className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
+                >
+                  <option value="REASSIGN">Reasignar a lista de espera</option>
+                  <option value="REFUND">Reembolsar pasajes</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-ink/85 block text-sm font-medium">Descripción</label>
+              <textarea
+                value={incidentDescription}
+                onChange={(e) => setIncidentDescription(e.target.value)}
+                rows={2}
+                maxLength={500}
+                placeholder="Describe el incidente ocurrido"
+                className="border-line text-ink mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isPending || !incidentVesselId || !incidentDescription.trim()}
+              className="bg-brand rounded-lg px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+            >
+              Registrar incidente
+            </button>
+          </form>
         </section>
       </div>
     </div>
