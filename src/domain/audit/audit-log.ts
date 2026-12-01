@@ -87,6 +87,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   DEVICE_RENAMED: "Computadora renombrada",
   DEVICE_REVOKED: "Computadora revocada",
   WALLET_TOPUP_CASH: "Recarga en efectivo",
+  TOPUP_ONLINE_CONFIRMED: "Recarga en línea confirmada",
+  WEBHOOK_REJECTED: "Notificación de pago rechazada",
   WALLET_REFUND: "Reembolso al saldo",
   WALLET_ADJUSTED: "Ajuste de saldo",
   WALLET_FARE_CHARGE: "Cobro del cruce",
@@ -101,6 +103,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   DEPARTURE_BOARDING_CLOSED: "Abordaje cerrado",
   DEPARTURE_QUEUE_REORDERED: "Fila reordenada",
   WAITLIST_ENTRY_ADDED: "Lista de espera",
+  ANNOUNCEMENT_PUBLISHED: "Aviso publicado",
+  ANNOUNCEMENT_CLOSED: "Aviso finalizado",
 };
 
 export function auditActionLabel(action: string): string {
