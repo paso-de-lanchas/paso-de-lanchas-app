@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { createListPassengerNotices } from "@/application/announcements/list-passenger-notices";
 import { createListPassengerNotifications } from "@/application/notifications/list-passenger-notifications";
 import { createGetDocksStatus } from "@/application/passenger-info/get-docks-status";
 import { systemClock } from "@/application/shared/ports";
 import { LogoutButton } from "@/components/logout-button";
 import { serializeNotifications } from "@/domain/notifications/notification";
+import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
 import { createPrismaBoardingQueries } from "@/infrastructure/boarding/prisma-boarding-queries";
 import { PrismaNotificationRepository } from "@/infrastructure/notifications/prisma-notification-repository";
 import { PrismaPassengerInfoRepository } from "@/infrastructure/passenger-info/prisma-passenger-info-repository";
@@ -14,19 +16,26 @@ import { requireRole } from "@/lib/auth/require-role";
 import { BoardingNotice } from "./boarding-notice";
 import { DocksLiveBoard } from "./docks-live-board";
 import { NotificationsCenter } from "./notifications-center";
+import { ServiceAnnouncements } from "./service-announcements";
 
 export const metadata: Metadata = { title: "Pasajero" };
 
 export default async function PassengerPage() {
   const user = await requireRole("PASSENGER");
   const infoRepo = new PrismaPassengerInfoRepository();
+  const announcementRepo = new PrismaAnnouncementRepository();
   const notifRepo = new PrismaNotificationRepository();
   const getDocksStatus = createGetDocksStatus({ repo: infoRepo, clock: systemClock });
+  const listPassengerNotices = createListPassengerNotices({
+    repo: announcementRepo,
+    clock: systemClock,
+  });
   const listNotifications = createListPassengerNotifications({ repo: notifRepo });
 
-  const [initialStatus, currentBoarding, notifications] = await Promise.all([
+  const [initialStatus, currentBoarding, notices, notifications] = await Promise.all([
     getDocksStatus(),
     createPrismaBoardingQueries().findCurrentPassengerBoarding(user.id),
+    listPassengerNotices(),
     listNotifications(user.id),
   ]);
 
@@ -55,7 +64,14 @@ export default async function PassengerPage() {
       >
         Mostrar mi QR
       </Link>
+      <ServiceAnnouncements notices={notices} />
       <BoardingNotice initial={currentBoarding} />
+      <Link
+        href="/pasajero/mapa"
+        className="border-brand text-brand flex min-h-12 w-full items-center justify-center rounded-xl border-2 px-4 font-semibold"
+      >
+        Ver el mapa en vivo
+      </Link>
 
       <NotificationsCenter initial={serializeNotifications(notifications)} />
 

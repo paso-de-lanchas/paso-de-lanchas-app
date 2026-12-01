@@ -115,4 +115,11 @@ describe("recordLocation", () => {
     await expect(record(command([{ ...at(0), latitude: 91 }]))).rejects.toThrow(DomainError);
     await expect(record(command([]))).rejects.toThrow(DomainError);
   });
+
+  it("descarta un punto con más de 30 s de adelanto sobre la hora del servidor", async () => {
+    const { store, record } = setup();
+    const result = await record(command([at(45_000)]));
+    expect(result).toEqual({ accepted: 0, discarded: 1 });
+    expect(store.insertPoints).not.toHaveBeenCalled();
+  });
 });
