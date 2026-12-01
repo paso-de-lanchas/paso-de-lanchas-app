@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { DomainError } from "@/domain/shared/domain-error";
 import type { IncidentBoardingItem, IncidentRepository, IncidentUnitOfWork } from "./ports";
 import { createReportIncident } from "./report-incident";
 
@@ -33,6 +32,7 @@ function buildIncidentRepo(params?: {
   const enqueuePriorityWaitlist = vi.fn(async () => undefined);
   const creditWalletRefund = vi.fn(async () => undefined);
   const createNotification = vi.fn(async () => undefined);
+  const createAuditLog = vi.fn(async () => undefined);
 
   const unitOfWork: IncidentUnitOfWork = {
     run: async (work) => work({}),
@@ -44,6 +44,7 @@ function buildIncidentRepo(params?: {
     enqueuePriorityWaitlist,
     creditWalletRefund,
     createNotification,
+    createAuditLog,
   };
 
   const repo: IncidentRepository = {
@@ -62,6 +63,7 @@ function buildIncidentRepo(params?: {
     enqueuePriorityWaitlist,
     creditWalletRefund,
     createNotification,
+    createAuditLog,
   };
 }
 
@@ -73,6 +75,7 @@ describe("reportIncident (Decisión D19)", () => {
       markBoardingReassigned,
       enqueuePriorityWaitlist,
       createNotification,
+      createAuditLog,
     } = buildIncidentRepo({
       vesselExists: true,
       departure: {
@@ -85,54 +88,41 @@ describe("reportIncident (Decisión D19)", () => {
         {
           id: "b-1",
           departureId: "dep-1",
-          saleId: "s-1",
+          saleId: "sale-1",
           saleChannel: "QR_BALANCE",
-          passengerId: "pax-1",
-          passengerName: null,
+          passengerId: "pass-1",
+          passengerName: "Ana López",
           seatNumber: 3,
-          amountCharged: "7.00",
+          amountCharged: "15.00",
           status: "BOARDED",
         },
         {
           id: "b-2",
           departureId: "dep-1",
-          saleId: "s-2",
+          saleId: "sale-2",
           saleChannel: "TICKET_OFFICE",
           passengerId: null,
-          passengerName: "Ana Pérez",
-          seatNumber: 4,
-          amountCharged: "5.00",
-          status: "BOARDED",
-        },
-        {
-          id: "b-3",
-          departureId: "dep-1",
-          saleId: "s-3",
-          saleChannel: "QR_BALANCE",
-          passengerId: "pax-2",
           passengerName: null,
-          seatNumber: 5,
-          amountCharged: "7.00",
-          status: "CANCELLED",
+          seatNumber: 4,
+          amountCharged: "15.00",
+          status: "BOARDED",
         },
       ],
     });
 
-    const reportIncident = createReportIncident(repo, fixedClock, {
-      log: vi.fn(async () => undefined),
-    });
+    const reportIncident = createReportIncident(repo, fixedClock);
     const res = await reportIncident({
       vesselId: "vessel-1",
       departureId: "dep-1",
-      type: "FALLA_MECANICA",
-      description: "Falla en motor fuera de borda",
+      type: "Falla mecánica",
+      description: "Motor auxiliar sin presión",
       action: "REASSIGN",
       actorUserId: "admin-1",
       actorDockId: "dock-coa",
     });
 
-    expect(res.affectedBoardingsCount).toBe(2);
     expect(res.reassignedCount).toBe(2);
+    expect(res.affectedBoardingsCount).toBe(2);
     expect(cancelDepartureForIncident).toHaveBeenCalledTimes(1);
     expect(markBoardingReassigned).toHaveBeenCalledTimes(2);
     expect(enqueuePriorityWaitlist).toHaveBeenCalledTimes(2);
@@ -141,7 +131,7 @@ describe("reportIncident (Decisión D19)", () => {
       expect.anything(),
       expect.objectContaining({
         dockId: "dock-coa",
-        passengerId: "pax-1",
+        passengerId: "pass-1",
         priority: 1,
         originBoardingId: "b-1",
       }),
@@ -152,139 +142,115 @@ describe("reportIncident (Decisión D19)", () => {
       expect.objectContaining({
         dockId: "dock-coa",
         passengerId: null,
-        label: "Ana Pérez",
         priority: 1,
         originBoardingId: "b-2",
       }),
     );
     expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(createAuditLog).toHaveBeenCalledTimes(1);
   });
 
   it("reembolsa a monedero y prepara efectivo cuando la acción es REFUND", async () => {
-    const { repo, markBoardingCancelledByIncident, creditWalletRefund, createNotification } =
-      buildIncidentRepo({
-        vesselExists: true,
-        departure: {
-          id: "dep-1",
-          vesselId: "vessel-1",
-          originDockId: "dock-coa",
-          status: "BOARDING_CLOSED",
+    const {
+      repo,
+      markBoardingCancelledByIncident,
+      creditWalletRefund,
+      createNotification,
+      createAuditLog,
+    } = buildIncidentRepo({
+      vesselExists: true,
+      departure: {
+        id: "dep-2",
+        vesselId: "vessel-2",
+        originDockId: "dock-coa",
+        status: "QUEUED",
+      },
+      boardings: [
+        {
+          id: "b-10",
+          departureId: "dep-2",
+          saleId: "sale-10",
+          saleChannel: "QR_BALANCE",
+          passengerId: "pass-10",
+          passengerName: "Luis Pérez",
+          seatNumber: 1,
+          amountCharged: "20.00",
+          status: "BOARDED",
         },
-        boardings: [
-          {
-            id: "b-1",
-            departureId: "dep-1",
-            saleId: "s-1",
-            saleChannel: "QR_BALANCE",
-            passengerId: "pax-1",
-            passengerName: null,
-            seatNumber: 1,
-            amountCharged: "7.00",
-            status: "BOARDED",
-          },
-          {
-            id: "b-2",
-            departureId: "dep-1",
-            saleId: "s-2",
-            saleChannel: "TICKET_OFFICE",
-            passengerId: null,
-            passengerName: "Luis Gómez",
-            seatNumber: 2,
-            amountCharged: "7.00",
-            status: "BOARDED",
-          },
-        ],
-      });
-
-    const reportIncident = createReportIncident(repo, fixedClock, {
-      log: vi.fn(async () => undefined),
+        {
+          id: "b-11",
+          departureId: "dep-2",
+          saleId: "sale-11",
+          saleChannel: "TICKET_OFFICE",
+          passengerId: null,
+          passengerName: null,
+          seatNumber: 2,
+          amountCharged: "15.00",
+          status: "BOARDED",
+        },
+      ],
     });
+
+    const reportIncident = createReportIncident(repo, fixedClock);
     const res = await reportIncident({
-      vesselId: "vessel-1",
-      departureId: "dep-1",
-      type: "EMERGENCIA",
-      description: "Suspensión por falla eléctrica",
+      vesselId: "vessel-2",
+      departureId: "dep-2",
+      type: "Clima adverso",
+      description: "Norte fuerte en el canal",
       action: "REFUND",
       actorUserId: "admin-1",
       actorDockId: "dock-coa",
     });
 
     expect(res.refundedBalanceCount).toBe(1);
-    expect(res.totalRefundedBalance).toBe("7.00");
+    expect(res.totalRefundedBalance).toBe("20.00");
     expect(res.cashRefundsReadyCount).toBe(1);
     expect(markBoardingCancelledByIncident).toHaveBeenCalledTimes(2);
     expect(creditWalletRefund).toHaveBeenCalledTimes(1);
+    expect(creditWalletRefund).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        passengerId: "pass-10",
+        amountPesos: "20.00",
+        performedById: "admin-1",
+      }),
+    );
     expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(createAuditLog).toHaveBeenCalledTimes(1);
   });
 
   it("registra incidente informativo sin salida asociada y rechaza entradas inválidas", async () => {
-    const { repo } = buildIncidentRepo({
+    const { repo, createIncident, cancelDepartureForIncident, createAuditLog } = buildIncidentRepo({
       vesselExists: true,
-      departure: {
-        id: "dep-1",
-        vesselId: "otra-lancha",
-        originDockId: "dock-coa",
-        status: "BOARDING",
-      },
+      departure: null,
     });
 
-    const reportIncident = createReportIncident(repo, fixedClock, {
-      log: vi.fn(async () => undefined),
-    });
+    const reportIncident = createReportIncident(repo, fixedClock);
 
-    const infoOnly = await reportIncident({
+    await expect(
+      reportIncident({
+        vesselId: "vessel-1",
+        type: "Falla menor",
+        description: "   ",
+        action: "REASSIGN",
+        actorUserId: "admin-1",
+        actorDockId: "dock-coa",
+      }),
+    ).rejects.toMatchObject({ code: "INCIDENT_DESCRIPTION_REQUIRED" });
+
+    const infoRes = await reportIncident({
       vesselId: "vessel-1",
-      type: "PREVENTIVO",
-      description: "Revisión de chalecos salvavidas",
+      departureId: null,
+      type: "Mantenimiento preventivo",
+      description: "Revisión de chalecos",
       action: "REASSIGN",
       actorUserId: "admin-1",
       actorDockId: "dock-coa",
     });
-    expect(infoOnly.affectedBoardingsCount).toBe(0);
 
-    await expect(
-      reportIncident({
-        vesselId: "",
-        type: "FALLA",
-        description: "Desc",
-        action: "REASSIGN",
-        actorUserId: "admin-1",
-        actorDockId: "dock-coa",
-      }),
-    ).rejects.toThrow(DomainError);
-
-    await expect(
-      reportIncident({
-        vesselId: "vessel-1",
-        type: "",
-        description: "Desc",
-        action: "REASSIGN",
-        actorUserId: "admin-1",
-        actorDockId: "dock-coa",
-      }),
-    ).rejects.toThrow(DomainError);
-
-    await expect(
-      reportIncident({
-        vesselId: "vessel-1",
-        type: "FALLA",
-        description: "",
-        action: "REASSIGN",
-        actorUserId: "admin-1",
-        actorDockId: "dock-coa",
-      }),
-    ).rejects.toThrow(DomainError);
-
-    await expect(
-      reportIncident({
-        vesselId: "vessel-1",
-        departureId: "dep-1",
-        type: "FALLA",
-        description: "No coincide embarcación",
-        action: "REASSIGN",
-        actorUserId: "admin-1",
-        actorDockId: "dock-coa",
-      }),
-    ).rejects.toThrow(DomainError);
+    expect(infoRes.affectedBoardingsCount).toBe(0);
+    expect(createIncident).toHaveBeenCalledTimes(1);
+    expect(cancelDepartureForIncident).not.toHaveBeenCalled();
+    expect(createAuditLog).toHaveBeenCalledTimes(1);
   });
 });

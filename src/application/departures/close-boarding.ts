@@ -1,4 +1,4 @@
-﻿import { z } from "zod";
+import { z } from "zod";
 import { DomainError } from "@/domain/shared/domain-error";
 import { assertDepartureTransition } from "@/domain/departures/departure-state";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
@@ -56,12 +56,14 @@ export function createCloseBoarding(
 
     await auditLogger.log({
       userId: parsed.actorUserId,
-      action: "BOARDING_CLOSED",
+      action: "DEPARTURE_BOARDING_CLOSED",
       entity: "departures",
       entityId: closed.id,
       details: {
         dockId: closed.originDockId,
         vesselId: closed.vesselId,
+        occupiedSeats: closed.occupiedSeats,
+        passengerCapacity: closed.passengerCapacity,
         closedAt: now.toISOString(),
       },
     });

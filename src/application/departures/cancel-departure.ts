@@ -1,4 +1,4 @@
-﻿import { assertDepartureTransition } from "@/domain/departures/departure-state";
+import { assertDepartureTransition } from "@/domain/departures/departure-state";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import type { CashRefundItem, PassengerRefundDetail } from "./refund-boardings";

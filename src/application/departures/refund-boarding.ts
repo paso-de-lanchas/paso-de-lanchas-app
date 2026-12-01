@@ -1,5 +1,7 @@
 import { Money } from "@/domain/shared/money";
 
+// Núcleo por abordaje: cancela el boleto, reembolsa al monedero si aplica y notifica.
+// `refund-boardings.ts` lo reutiliza para lotes completos agregando devolución en caja y resumen.
 export interface RefundableBoardingTarget {
   id: string;
   saleId: string;

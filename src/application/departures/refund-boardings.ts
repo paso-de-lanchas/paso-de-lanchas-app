@@ -1,4 +1,4 @@
-﻿import { Money } from "@/domain/shared/money";
+import { Money } from "@/domain/shared/money";
 import { processBoardingRefund } from "./refund-boarding";
 import type {
   CashRefundRecordInput,

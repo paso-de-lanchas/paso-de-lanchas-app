@@ -1,4 +1,5 @@
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { AuditEntry } from "@/application/shared/ports";
 
 export type IncidentActionType = "REASSIGN" | "REFUND";
 
@@ -94,6 +95,7 @@ export interface IncidentUnitOfWork {
       body: string;
     },
   ): Promise<void>;
+  createAuditLog(tx: unknown, entry: AuditEntry): Promise<void>;
 }
 
 export interface IncidentRepository {

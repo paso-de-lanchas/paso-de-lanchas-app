@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -56,14 +56,14 @@ const incidentSchema = z.object({
   vesselId: z.string().uuid(),
   departureId: z.string().uuid().optional().nullable(),
   type: z.string().trim().min(1, "El tipo es obligatorio.").max(40),
-  description: z.string().trim().min(1, "La descripciÃ³n es obligatoria.").max(500),
+  description: z.string().trim().min(1, "La descripción es obligatoria.").max(500),
   action: z.enum(["REASSIGN", "REFUND"]),
 });
 
 function formatError(err: unknown): string {
   if (err instanceof DomainError) return err.message;
-  if (err instanceof z.ZodError) return "Datos invÃ¡lidos en la solicitud.";
-  return "OcurriÃ³ un error al procesar la operaciÃ³n.";
+  if (err instanceof z.ZodError) return "Datos inválidos en la solicitud.";
+  return "Ocurrió un error al procesar la operación.";
 }
 
 async function getUserDockId(userId: string): Promise<string | null> {
@@ -89,6 +89,8 @@ function createDockScheduleChecker(dockId: string): ScheduleAvailabilityChecker 
   };
 }
 
+const auditLogger = prismaAuditLogger(prisma);
+
 export async function enqueueDepartureAction(
   input: z.infer<typeof enqueueSchema>,
 ): Promise<OperationActionState> {
@@ -97,7 +99,6 @@ export async function enqueueDepartureAction(
     const parsed = enqueueSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
-    const auditLogger = prismaAuditLogger(prisma);
     const enqueue = createEnqueueDeparture(
       repo,
       systemClock,
@@ -112,7 +113,7 @@ export async function enqueueDepartureAction(
       actorDockId,
     });
     revalidatePath("/admin/operacion");
-    return { ok: true, message: "EmbarcaciÃ³n agregada a la operaciÃ³n." };
+    return { ok: true, message: "Embarcación agregada a la operación." };
   } catch (err) {
     return { ok: false, message: formatError(err) };
   }
@@ -126,7 +127,6 @@ export async function reorderQueueAction(
     const parsed = reorderSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
-    const auditLogger = prismaAuditLogger(prisma);
     const reorder = createReorderQueue(repo, auditLogger);
     await reorder({
       dockId: parsed.dockId,
@@ -149,7 +149,6 @@ export async function closeBoardingAction(
     const parsed = closeBoardingSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
-    const auditLogger = prismaAuditLogger(prisma);
     const scheduleChecker = actorDockId ? createDockScheduleChecker(actorDockId) : undefined;
     const closeBoarding = createCloseBoarding(repo, systemClock, auditLogger, scheduleChecker);
     const result = await closeBoarding({
@@ -161,7 +160,7 @@ export async function closeBoardingAction(
     return {
       ok: true,
       message: result.nextBoarding
-        ? "Abordaje cerrado; la siguiente embarcaciÃ³n ya estÃ¡ abordando."
+        ? "Abordaje cerrado; la siguiente embarcación ya está abordando."
         : "Abordaje cerrado.",
     };
   } catch (err) {
@@ -177,7 +176,6 @@ export async function addToWaitlistAction(
     const parsed = waitlistSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaDepartureRepository(prisma);
-    const auditLogger = prismaAuditLogger(prisma);
     const addWaitlist = createAddToWaitlist(repo, systemClock, auditLogger);
     await addWaitlist({
       dockId: parsed.dockId,
@@ -201,7 +199,6 @@ export async function setExtraServiceAction(
     const parsed = extraServiceSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaScheduleIncidentRepository(prisma);
-    const auditLogger = prismaAuditLogger(prisma);
     const setExtra = createSetExtraService(repo, systemClock, auditLogger);
     const res = await setExtra({
       dockId: parsed.dockId,
@@ -230,8 +227,7 @@ export async function reportIncidentAction(
     const parsed = incidentSchema.parse(input);
     const actorDockId = await getUserDockId(user.id);
     const repo = new PrismaScheduleIncidentRepository(prisma);
-    const auditLogger = prismaAuditLogger(prisma);
-    const report = createReportIncident(repo, systemClock, auditLogger);
+    const report = createReportIncident(repo, systemClock);
     const res = await report({
       vesselId: parsed.vesselId,
       departureId: parsed.departureId || null,

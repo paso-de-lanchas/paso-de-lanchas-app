@@ -2,6 +2,8 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { AuditEntry } from "@/application/shared/ports";
+import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { DEFAULT_MAX_BOARDING_MINUTES } from "@/domain/schedule/boarding-timeout";
 import type { ServiceHourWindow, ServiceOverrideType } from "@/domain/schedule/service-hours";
 import type {
@@ -294,6 +296,11 @@ export class PrismaScheduleIncidentRepository implements ScheduleRepository, Inc
             reason: params.reason,
           },
         });
+      },
+
+      createAuditLog: async (tx: unknown, entry: AuditEntry): Promise<void> => {
+        const client = asTx(tx, this.prisma);
+        await client.auditLog.create({ data: auditLogData(entry) });
       },
 
       createNotification: async (

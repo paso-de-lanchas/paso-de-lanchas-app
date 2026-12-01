@@ -1,4 +1,4 @@
-﻿import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import { createAddToWaitlist } from "./add-to-waitlist";
@@ -263,7 +263,7 @@ describe("departures use cases", () => {
     );
   });
 
-  it("impide encolar embarcaciÃ³n sin chofer asignado o con muelle de otro admin", async () => {
+  it("impide encolar embarcación sin chofer asignado o con muelle de otro admin", async () => {
     const repoSinChofer = createFakeRepo({
       vessel: {
         id: "vessel-2",
@@ -336,7 +336,7 @@ describe("departures use cases", () => {
     expect(res.nextBoarding?.status).toBe("BOARDING");
   });
 
-  it("no abre abordaje de la siguiente salida si el horario está cerrado", async () => {
+  it("no abre abordaje de la siguiente salida si el horario est� cerrado", async () => {
     const repo = createFakeRepo({
       departures: [
         makeDeparture({
@@ -393,15 +393,15 @@ describe("departures use cases", () => {
     const addWaitlist = createAddToWaitlist(repo, fixedClock, createFakeAuditLogger());
     const entry = await addWaitlist({
       dockId: "dock-coa",
-      label: "Juan PÃ©rez",
+      label: "Juan Pérez",
       actorUserId: "admin-1",
       actorDockId: "dock-coa",
     });
-    expect(entry.label).toBe("Juan PÃ©rez");
+    expect(entry.label).toBe("Juan Pérez");
     expect(entry.status).toBe("WAITING");
   });
 
-  it("impide registrar en lista de espera si ya hay una embarcaciÃ³n abordando", async () => {
+  it("impide registrar en lista de espera si ya hay una embarcación abordando", async () => {
     const repoConAbordaje = createFakeRepo({
       departures: [makeDeparture({ id: "dep-1", status: "BOARDING", queuePosition: null })],
     });
@@ -410,7 +410,7 @@ describe("departures use cases", () => {
     await expect(
       addWaitlist({
         dockId: "dock-coa",
-        label: "Ana LÃ³pez",
+        label: "Ana López",
         actorUserId: "admin-1",
         actorDockId: "dock-coa",
       }),
