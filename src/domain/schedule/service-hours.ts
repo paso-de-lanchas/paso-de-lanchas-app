@@ -88,8 +88,8 @@ function isOverrideActive(override: ServiceOverrideWindow, now: Date): boolean {
 /**
  * Evalúa si el servicio de un muelle está abierto en `now` (zona America/Mexico_City):
  * 1. Una suspensión activa (`SUSPENSION`) bloquea siempre el servicio.
- * 2. Un servicio extraordinario activo (`EXTRA_SERVICE`) habilita el servicio aunque sea fuera de horario[cite: 2].
- * 3. En otro caso, se valida la ventana del día de la semana en `service_hours`[cite: 2].
+ * 2. Un servicio extraordinario activo (`EXTRA_SERVICE`) habilita el servicio aunque sea fuera de horario.
+ * 3. En otro caso, se valida la ventana del día de la semana en `service_hours`.
  */
 export function evaluateServiceOpen(
   hours: readonly ServiceHourWindow[],

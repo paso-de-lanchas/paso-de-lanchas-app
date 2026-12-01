@@ -111,6 +111,24 @@ async function main() {
     },
   });
 
+  // Las pruebas no deben depender de la hora: se abre un servicio extraordinario en los dos
+  // muelles mientras corre Playwright (el horario del seed es de 6:00 a 22:00).
+  const E2E_EXTRA_SERVICE = "Servicio extraordinario de pruebas E2E";
+  const superadmin = await prisma.user.findFirstOrThrow({ where: { role: "SUPERADMIN" } });
+  await prisma.dockServiceOverride.deleteMany({ where: { reason: E2E_EXTRA_SERVICE } });
+  for (const dock of await prisma.dock.findMany({ select: { id: true } })) {
+    await prisma.dockServiceOverride.create({
+      data: {
+        dockId: dock.id,
+        type: "EXTRA_SERVICE",
+        reason: E2E_EXTRA_SERVICE,
+        startsAt: new Date(Date.now() - 60_000),
+        endsAt: new Date(Date.now() + 3 * 60 * 60_000),
+        createdById: superadmin.id,
+      },
+    });
+  }
+
   console.log(`Cuentas de prueba listas: ${Object.keys(E2E_ACCOUNTS).length}`);
 }
 
