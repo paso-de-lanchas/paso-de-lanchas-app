@@ -20,7 +20,14 @@ export default defineConfig({
   },
   projects: [
     // El pasajero usa celular: probamos en tamaño de teléfono.
-    { name: "celular", use: { ...devices["Pixel 7"] } },
+    { name: "celular", use: { ...devices["Pixel 7"] }, testIgnore: /flujo-completo/ },
+    // El recorrido completo (#71) usa el abordaje de Coatzacoalcos: corre solo, al final.
+    {
+      name: "flujo",
+      use: { ...devices["Pixel 7"] },
+      testMatch: /flujo-completo/,
+      dependencies: ["celular"],
+    },
   ],
   webServer: {
     command: "npm run dev",

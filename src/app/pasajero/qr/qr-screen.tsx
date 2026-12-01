@@ -153,7 +153,8 @@ export function QrScreen({ userId }: { userId: string }) {
 
       {status === "ready" && payload && (
         <>
-          <div className="border-line w-full rounded-xl border bg-white p-4">
+          {/* data-qr: el mismo texto que dibuja el QR; lo usan las pruebas de punta a punta. */}
+          <div className="border-line w-full rounded-xl border bg-white p-4" data-qr={payload}>
             <QRCodeSVG value={payload} size={320} level="M" className="h-auto w-full" />
           </div>
           <p className="text-ink-muted" aria-live="off">
