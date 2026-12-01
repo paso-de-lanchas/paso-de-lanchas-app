@@ -22,6 +22,8 @@ test("el admin navega desde el menú lateral, publica para su muelle y otro muel
 
   // 2. Verificar que solo puede elegir "Todos los muelles" o su muelle (Coatzacoalcos)
   const scopeSelect = page.getByLabel("Alcance");
+  // Con varias pruebas en paralelo el formulario tarda: se espera a que tenga sus opciones.
+  await expect(scopeSelect.locator("option", { hasText: "Todos los muelles" })).toHaveCount(1);
   const optionsText = await scopeSelect.locator("option").allTextContents();
   expect(optionsText).toContain("Todos los muelles");
   expect(optionsText.some((text) => text.includes("Coatzacoalcos"))).toBe(true);

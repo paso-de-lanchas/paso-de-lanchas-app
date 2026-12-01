@@ -1,0 +1,115 @@
+/**
+ * Recorrido completo del MVP (#71): registro → recarga → QR → fila y abordaje → escaneo con cobro
+ * y lugar → el chofer inicia y termina el viaje (con salida de regreso) → el pasajero ve su viaje
+ * y su saldo. Corre al final y sola (proyecto "flujo" en playwright.config.ts) porque usa el
+ * abordaje de Coatzacoalcos. Requiere `docker compose up -d` (Mailpit).
+ */
+import { execSync } from "node:child_process";
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { login, loginFromAuthorizedComputer } from "./auth-helpers";
+import { readLatestEmail } from "./support";
+
+const DRIVER = { email: "chofer.flujo@pasolanchas.test", password: "Flujo-2026-lancha" };
+
+async function adminPage(page: Page) {
+  await page.goto("/login");
+  await loginFromAuthorizedComputer(page, "admin.coa@pasolanchas.test");
+  await expect(page).toHaveURL(/\/admin/);
+}
+
+test("recorrido completo: del registro al viaje terminado", async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  execSync("npx tsx scripts/dev-e2e-flujo.ts", { encoding: "utf8" });
+
+  const email = `flujo-${Date.now()}@pasolanchas.test`;
+  const password = "lancha2026";
+  const passengerContext = await browser.newContext();
+  const passenger = await passengerContext.newPage();
+  const staffContext = await browser.newContext();
+  const admin = await staffContext.newPage();
+
+  // 1. El pasajero se registra y confirma su correo.
+  await passenger.goto("/registro");
+  await passenger.getByLabel("Nombre completo").fill("Pasajera de punta a punta");
+  await passenger.getByLabel("Correo electrónico").fill(email);
+  await passenger.getByLabel("Celular").fill("921 555 0199");
+  await passenger.getByLabel("Contraseña").fill(password);
+  await passenger.getByLabel("Leí y acepto el aviso de privacidad").check();
+  await passenger.getByRole("button", { name: "Crear cuenta" }).click();
+  await expect(passenger.getByText("Revisa tu correo")).toBeVisible();
+  const mail = await readLatestEmail(request, email);
+  const link = mail.match(/https?:\/\/\S+\/verificar-correo\?token=\S+/)?.[0];
+  expect(link).toBeTruthy();
+  await passenger.goto(link!);
+  await passenger.getByRole("button", { name: "Confirmar mi correo" }).click();
+  await expect(passenger.getByText("¡Listo! Tu cuenta está activa.")).toBeVisible();
+
+  // 2. El admin le recarga $50 en efectivo.
+  await adminPage(admin);
+  await admin.goto("/admin/recargas");
+  await admin.getByLabel("Correo o celular del pasajero").fill(email);
+  await admin.getByRole("button", { name: "Buscar pasajero" }).click();
+  await expect(admin.getByRole("heading", { name: "Pasajera de punta a punta" })).toBeVisible();
+  await admin.locator("#cash-top-up-amount").fill("50");
+  await admin.getByRole("button", { name: "Registrar recarga" }).click();
+  await expect(admin.getByRole("status")).toContainText("Recarga");
+
+  // 3. El admin forma la lancha FLUJO-01 en Coatzacoalcos: abre su abordaje.
+  await admin.goto("/admin/operacion");
+  const form = admin.locator("form").first();
+  await form
+    .locator("select")
+    .first()
+    .selectOption({ label: "FLUJO-01 — Lancha de punta a punta (12 pax)" });
+  await form.locator("select").nth(1).selectOption({ label: "VAL — Villa Allende" });
+  await admin.getByRole("button", { name: /agregar a la fila/i }).click();
+  await expect(admin.getByRole("button", { name: /cerrar abordaje/i })).toBeVisible();
+
+  // 4. El pasajero entra y abre su QR (se genera en el celular).
+  await passenger.goto("/login");
+  await login(passenger, email, password);
+  await expect(passenger).toHaveURL(/\/pasajero/);
+  await passenger.goto("/pasajero/qr");
+  const qrBox = passenger.locator("[data-qr]");
+  await expect(qrBox).toBeVisible({ timeout: 20_000 });
+  const qr = (await qrBox.getAttribute("data-qr"))!;
+  expect(qr).toMatch(/^PL1\./);
+
+  // 5. El admin escanea el QR: cobra $10 y asigna el lugar 1.
+  await admin.goto("/admin/taquilla");
+  await expect(
+    admin
+      .getByRole("region", { name: "Embarcación abordando" })
+      .getByText("Lancha de punta a punta"),
+  ).toBeVisible();
+  const qrField = admin.getByRole("textbox", { name: /código qr/i });
+  await qrField.fill(qr);
+  await qrField.press("Enter");
+  const boarded = admin.getByRole("status", { name: "Abordaje registrado" });
+  await expect(boarded).toContainText("Pasajera de punta a punta");
+  await expect(boarded).toContainText("Lugar 1");
+
+  // 6. El chofer inicia y termina el viaje; queda la salida de regreso.
+  const driverContext = await browser.newContext();
+  const driver = await driverContext.newPage();
+  await driver.goto("/login");
+  await login(driver, DRIVER.email, DRIVER.password);
+  await expect(driver).toHaveURL(/\/chofer/);
+  await driver.getByRole("button", { name: "Iniciar viaje" }).click();
+  await expect(driver.getByRole("button", { name: "Terminar viaje" })).toBeVisible();
+  driver.on("dialog", (dialog) => dialog.accept());
+  await driver.getByRole("button", { name: "Terminar viaje" }).click();
+  await expect(driver.getByRole("button", { name: "Terminar viaje" })).toHaveCount(0);
+  await expect(driver.getByText("Villa Allende → Coatzacoalcos")).toBeVisible();
+
+  // 7. El pasajero ve su viaje y su saldo descontado.
+  await passenger.goto("/pasajero/viajes");
+  await expect(passenger.getByRole("heading", { name: "Mis viajes" })).toBeVisible();
+  await expect(passenger.getByText("Lugar #1")).toBeVisible();
+  await passenger.goto("/pasajero/saldo");
+  await expect(passenger.getByText("$40.00")).toBeVisible();
+
+  await Promise.all([passengerContext.close(), staffContext.close(), driverContext.close()]);
+});
