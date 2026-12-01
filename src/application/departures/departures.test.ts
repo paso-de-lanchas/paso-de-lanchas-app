@@ -219,6 +219,11 @@ function createFakeRepo(params?: {
       recordCashRefund: vi.fn(),
       createNotification: vi.fn(),
       markDepartureFinished: vi.fn(),
+      lockDockQueue: vi
+        .fn()
+        .mockResolvedValue({ hasBoarding: true, queuedCount: 0, maxQueuePosition: 0 }),
+      startQueueHead: vi.fn().mockResolvedValue(null),
+      recordAudit: vi.fn().mockResolvedValue(undefined),
       createReturnQueuedDeparture: vi.fn(),
     },
   };

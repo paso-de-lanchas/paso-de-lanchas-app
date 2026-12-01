@@ -1,4 +1,6 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import type { AuditEntry } from "@/application/shared/ports";
+import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
@@ -361,6 +363,56 @@ export class PrismaDepartureRepository implements DepartureRepository {
           include: departureInclude,
         });
         return toDepartureRecord(created);
+      },
+
+      lockDockQueue: async (tx: unknown, dockId: string) => {
+        const client = asTx(tx, this.prisma) as Prisma.TransactionClient;
+        await lockDock(client, dockId);
+        const [boarding, queued] = await Promise.all([
+          client.departure.count({ where: { originDockId: dockId, status: "BOARDING" } }),
+          client.departure.aggregate({
+            where: { originDockId: dockId, status: "QUEUED" },
+            _count: { _all: true },
+            _max: { queuePosition: true },
+          }),
+        ]);
+        return {
+          hasBoarding: boarding > 0,
+          queuedCount: queued._count._all,
+          maxQueuePosition: queued._max.queuePosition ?? 0,
+        };
+      },
+
+      startQueueHead: async (tx: unknown, dockId: string, startedAt: Date) => {
+        const client = asTx(tx, this.prisma);
+        const queued = await client.departure.findMany({
+          where: { originDockId: dockId, status: "QUEUED" },
+          orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+          select: { id: true },
+        });
+        const [head, ...rest] = queued;
+        if (!head) return null;
+        await client.departure.update({
+          where: { id: head.id },
+          data: {
+            status: "BOARDING",
+            queuePosition: null,
+            boardingStartedAt: startedAt,
+            version: { increment: 1 },
+          },
+        });
+        for (const [index, item] of rest.entries()) {
+          await client.departure.update({
+            where: { id: item.id },
+            data: { queuePosition: index + 1 },
+          });
+        }
+        return this.findDepartureByIdWithClient(client, head.id);
+      },
+
+      recordAudit: async (tx: unknown, entry: AuditEntry) => {
+        const client = asTx(tx, this.prisma);
+        await client.auditLog.create({ data: auditLogData(entry) });
       },
     };
   }

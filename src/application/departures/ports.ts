@@ -1,3 +1,4 @@
+import type { AuditEntry } from "@/application/shared/ports";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
 import type { VesselKind } from "@/domain/fleet/vessel";
 
@@ -161,6 +162,15 @@ export interface DepartureUnitOfWork {
     params: { departureId: string; finishedAt: Date; actorUserId: string },
   ): Promise<DepartureRecord>;
   createReturnQueuedDeparture(tx: unknown, data: CreateDepartureData): Promise<DepartureRecord>;
+  /** Bloquea el muelle (FOR UPDATE) y devuelve el estado de su fila con la misma transacción. */
+  lockDockQueue(
+    tx: unknown,
+    dockId: string,
+  ): Promise<{ hasBoarding: boolean; queuedCount: number; maxQueuePosition: number }>;
+  /** Pasa a abordar la primera de la fila del muelle y recorre las demás; null si no hay fila. */
+  startQueueHead(tx: unknown, dockId: string, startedAt: Date): Promise<DepartureRecord | null>;
+  /** Escribe la bitácora con la misma transacción. */
+  recordAudit(tx: unknown, entry: AuditEntry): Promise<void>;
 }
 
 export interface DepartureRepository {
