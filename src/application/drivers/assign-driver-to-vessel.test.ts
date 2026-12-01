@@ -20,6 +20,7 @@ describe("assign driver to vessel", () => {
 
       findVesselById: vi.fn(async () => ({
         id: "vessel-1",
+        status: "ACTIVE",
       })),
 
       findActiveAssignment: vi.fn(async () => null),
@@ -157,6 +158,26 @@ describe("assign driver to vessel", () => {
       }),
     ).rejects.toMatchObject({
       code: "VESSEL_NOT_FOUND",
+    });
+  });
+
+  it("rechaza una embarcación que no está activa", async () => {
+    const repository = createRepository();
+
+    vi.mocked(repository.findVesselById).mockResolvedValue({
+      id: "vessel-1",
+      status: "SEIZED",
+    });
+
+    const execute = createAssignDriverToVessel(repository, clock);
+
+    await expect(
+      execute({
+        driverId: "driver-1",
+        vesselId: "vessel-1",
+      }),
+    ).rejects.toMatchObject({
+      code: "VESSEL_NOT_ACTIVE",
     });
   });
 
