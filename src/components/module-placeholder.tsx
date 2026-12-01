@@ -2,8 +2,6 @@ import Link from "next/link";
 
 import { CHANGE_PASSWORD_PATH } from "@/domain/auth/roles";
 
-import { LogoutButton } from "./logout-button";
-
 interface ModuleItem {
   name: string;
   owner: string;
@@ -33,7 +31,6 @@ export function ModulePlaceholder({ role, userName, modules }: ModulePlaceholder
           >
             Cambiar contraseña
           </Link>
-          <LogoutButton />
         </div>
       </div>
       <h1 className="font-heading text-brand text-3xl font-bold">{role}</h1>

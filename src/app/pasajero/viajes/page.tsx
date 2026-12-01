@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { createListMyTrips } from "@/application/passenger-info/list-my-trips";
 import { PrismaPassengerInfoRepository } from "@/infrastructure/passenger-info/prisma-passenger-info-repository";
@@ -19,7 +20,7 @@ function formatTripStatus(status: "BOARDED" | "CANCELLED" | "REASSIGNED"): strin
   return "Cancelado";
 }
 
-export default async function MyTripsPage({ searchParams }: MyTripsPageProps) {
+async function MyTripsContent({ searchParams }: MyTripsPageProps) {
   const sessionUser = await requireRole("PASSENGER");
   const resolvedParams = await searchParams;
   const rawPage = Array.isArray(resolvedParams.page) ? resolvedParams.page[0] : resolvedParams.page;
@@ -119,5 +120,14 @@ export default async function MyTripsPage({ searchParams }: MyTripsPageProps) {
         </div>
       )}
     </main>
+  );
+}
+
+// La sesión se lee dentro de <Suspense> (cacheComponents de Next.js 16).
+export default function MyTripsPage({ searchParams }: MyTripsPageProps) {
+  return (
+    <Suspense fallback={<p className="text-ink-muted px-4 py-6 text-sm">Cargando viajes…</p>}>
+      <MyTripsContent searchParams={searchParams} />
+    </Suspense>
   );
 }
