@@ -21,4 +21,11 @@ export const E2E_ACCOUNTS = {
     role: "PASSENGER",
     mustChangePassword: false,
   },
+  // Pasajero con las notificaciones apagadas de notificaciones.spec.ts (RF-107/RF-109).
+  muted: {
+    email: "e2e.silencio@pasolanchas.test",
+    password: "silencio-2026",
+    role: "PASSENGER",
+    mustChangePassword: false,
+  },
 } as const;

@@ -4,6 +4,9 @@ import { expect, test } from "@playwright/test";
 import { E2E_ACCOUNTS } from "./accounts";
 import { login, loginFromAuthorizedComputer } from "./auth-helpers";
 
+// Las dos pruebas usan pasajero@pasolanchas.test y una apaga y prende sus notificaciones: en serie.
+test.describe.configure({ mode: "serial" });
+
 test("el pasajero recibe notificación al acreditarse una recarga, la marca como leída y gestiona preferencias", async ({
   browser,
   page,
@@ -77,7 +80,7 @@ test("el admin publica un aviso y solo los pasajeros con notificaciones activas 
   const mutedContext = await browser.newContext();
   const mutedPage = await mutedContext.newPage();
   await mutedPage.goto("/login");
-  await login(mutedPage, E2E_ACCOUNTS.change.email, E2E_ACCOUNTS.change.password);
+  await login(mutedPage, E2E_ACCOUNTS.muted.email, E2E_ACCOUNTS.muted.password);
   await expect(mutedPage).toHaveURL(/\/pasajero/);
 
   await mutedPage.goto("/pasajero/cuenta");
@@ -122,7 +125,7 @@ test("el admin publica un aviso y solo los pasajeros con notificaciones activas 
   const verifyMutedContext = await browser.newContext();
   const verifyMutedPage = await verifyMutedContext.newPage();
   await verifyMutedPage.goto("/login");
-  await login(verifyMutedPage, E2E_ACCOUNTS.change.email, E2E_ACCOUNTS.change.password);
+  await login(verifyMutedPage, E2E_ACCOUNTS.muted.email, E2E_ACCOUNTS.muted.password);
   await expect(verifyMutedPage).toHaveURL(/\/pasajero/);
 
   const mutedNotifSection = verifyMutedPage.locator("section", {

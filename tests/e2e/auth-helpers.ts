@@ -26,6 +26,15 @@ export async function loginFromAuthorizedComputer(page: Page, email: string) {
   await login(page, email);
   await expect(page.getByText(DEVICE_PENDING)).toBeVisible();
   // Solo las de esta cuenta: las pruebas corren en paralelo y otra puede tener una pendiente.
-  execSync(`npm run dev:aprobar-computadoras -- ${email}`, { stdio: "ignore" });
-  await login(page, email);
+  // Con mucha carga la aprobación puede no alcanzar a verse: si la página sigue en /login, se
+  // aprueba y se entra otra vez (hasta 3 intentos).
+  for (let attempt = 0; attempt < 3; attempt++) {
+    execSync(`npm run dev:aprobar-computadoras -- ${email}`, { stdio: "ignore" });
+    await login(page, email);
+    const leftLogin = await page
+      .waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 15_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (leftLogin) return;
+  }
 }

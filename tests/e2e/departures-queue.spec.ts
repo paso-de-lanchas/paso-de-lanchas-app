@@ -9,8 +9,12 @@ test("forma una embarcacion en el muelle, aborda y cierra abordaje", async ({ pa
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/operacion");
 
-  const vesselSelect = page.locator("form").first().locator("select").first();
-  const destSelect = page.locator("form").first().locator("select").nth(1);
+  // El menú lateral también tiene un form (Cerrar sesión): se busca el de "Formar embarcación".
+  const enqueueForm = page
+    .locator("section", { has: page.getByRole("heading", { name: "Formar embarcación en fila" }) })
+    .locator("form");
+  const vesselSelect = enqueueForm.locator("select").first();
+  const destSelect = enqueueForm.locator("select").nth(1);
   const addButton = page.getByRole("button", { name: /agregar a la fila/i });
 
   const destOption = destSelect.locator("option").first();
