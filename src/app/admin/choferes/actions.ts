@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -31,7 +31,7 @@ export async function updateDriverAction(
 
   try {
     await prisma.$transaction(async (tx) => {
-      const repo = new PrismaDriverRepository();
+      const repo = new PrismaDriverRepository(tx);
       const updateDriver = createUpdateDriver(repo);
 
       const driverUpdated = await updateDriver({
@@ -77,7 +77,7 @@ export async function assignDriverAction(
 
   try {
     await prisma.$transaction(async (tx) => {
-      const repo = new PrismaDriverRepository();
+      const repo = new PrismaDriverRepository(tx);
       const assignDriver = createAssignDriverToVessel(repo);
 
       const assignment = await assignDriver({ driverId, vesselId });
@@ -148,7 +148,7 @@ export async function unassignDriverAction(
         );
       }
 
-      const repo = new PrismaDriverRepository();
+      const repo = new PrismaDriverRepository(tx);
       const unassign = createUnassignDriver(repo);
 
       const unassigned = await unassign({

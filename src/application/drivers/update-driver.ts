@@ -1,4 +1,4 @@
-﻿import { z } from "zod";
+import { z } from "zod";
 import { DomainError } from "@/domain/shared/domain-error";
 import { InputError } from "@/application/shared/input-error";
 import type { DriverRepository, DriverSummary } from "./ports";

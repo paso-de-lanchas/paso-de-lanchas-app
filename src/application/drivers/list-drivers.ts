@@ -1,4 +1,4 @@
-﻿import type { AssignableVessel, DriverRepository, DriverSummary } from "./ports";
+import type { AssignableVessel, DriverRepository, DriverSummary } from "./ports";
 
 export function createListDrivers(repository: DriverRepository) {
   return async function execute(search?: string): Promise<DriverSummary[]> {

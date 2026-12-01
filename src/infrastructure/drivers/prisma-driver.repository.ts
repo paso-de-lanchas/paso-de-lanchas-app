@@ -1,4 +1,5 @@
-﻿import { prisma } from "@/infrastructure/db/prisma";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { prisma } from "@/infrastructure/db/prisma";
 import type {
   AssignableVessel,
   DriverAccount,
@@ -26,9 +27,14 @@ function toAssignmentRecord(record: {
   };
 }
 
+/** Cliente de Prisma o transacción: dentro de `$transaction` se pasa `tx` para que el cambio y la bitácora sean atómicos. */
+type Db = PrismaClient | Prisma.TransactionClient;
+
 export class PrismaDriverRepository implements DriverRepository {
+  constructor(private readonly db: Db = prisma) {}
+
   async findDriverById(driverId: string): Promise<DriverAccount | null> {
-    return prisma.user.findUnique({
+    return this.db.user.findUnique({
       where: { id: driverId },
       select: {
         id: true,
@@ -40,7 +46,7 @@ export class PrismaDriverRepository implements DriverRepository {
   }
 
   async findVesselById(vesselId: string): Promise<VesselRecord | null> {
-    return prisma.vessel.findUnique({
+    return this.db.vessel.findUnique({
       where: { id: vesselId },
       select: { id: true, status: true },
     });
@@ -50,7 +56,7 @@ export class PrismaDriverRepository implements DriverRepository {
     driverId: string,
     vesselId: string,
   ): Promise<DriverAssignmentRecord | null> {
-    const assignment = await prisma.vesselDriver.findFirst({
+    const assignment = await this.db.vesselDriver.findFirst({
       where: {
         driverId,
         vesselId,
@@ -62,7 +68,7 @@ export class PrismaDriverRepository implements DriverRepository {
   }
 
   async createAssignment(assignment: DriverAssignment): Promise<DriverAssignmentRecord> {
-    const created = await prisma.vesselDriver.create({
+    const created = await this.db.vesselDriver.create({
       data: {
         driverId: assignment.driverId,
         vesselId: assignment.vesselId,
@@ -75,7 +81,7 @@ export class PrismaDriverRepository implements DriverRepository {
   }
 
   async findAssignmentById(assignmentId: string): Promise<DriverAssignmentRecord | null> {
-    const assignment = await prisma.vesselDriver.findUnique({
+    const assignment = await this.db.vesselDriver.findUnique({
       where: { id: assignmentId },
     });
 
@@ -87,7 +93,7 @@ export class PrismaDriverRepository implements DriverRepository {
     unassignedAt: Date,
     driverId?: string,
   ): Promise<DriverAssignmentRecord | null> {
-    const result = await prisma.vesselDriver.updateMany({
+    const result = await this.db.vesselDriver.updateMany({
       where: {
         id: assignmentId,
         unassignedAt: null,
@@ -100,7 +106,7 @@ export class PrismaDriverRepository implements DriverRepository {
       return null;
     }
 
-    const updated = await prisma.vesselDriver.findUnique({
+    const updated = await this.db.vesselDriver.findUnique({
       where: { id: assignmentId },
     });
 
@@ -108,7 +114,7 @@ export class PrismaDriverRepository implements DriverRepository {
   }
 
   async listByVessel(vesselId: string): Promise<DriverAssignmentRecord[]> {
-    const assignments = await prisma.vesselDriver.findMany({
+    const assignments = await this.db.vesselDriver.findMany({
       where: { vesselId },
       orderBy: { assignedAt: "desc" },
     });
@@ -130,11 +136,11 @@ export class PrismaDriverRepository implements DriverRepository {
 
     const driverIds = users.map((u) => u.id);
     const [assignments, vessels] = await Promise.all([
-      prisma.vesselDriver.findMany({
+      this.db.vesselDriver.findMany({
         where: { driverId: { in: driverIds } },
         orderBy: { assignedAt: "desc" },
       }),
-      prisma.vessel.findMany({
+      this.db.vessel.findMany({
         select: { id: true, code: true, name: true },
       }),
     ]);
@@ -183,7 +189,7 @@ export class PrismaDriverRepository implements DriverRepository {
 
   async listDrivers(search?: string): Promise<DriverSummary[]> {
     const trimmed = search?.trim();
-    const rows = await prisma.user.findMany({
+    const rows = await this.db.user.findMany({
       where: {
         role: "DRIVER",
         deletedAt: null,
@@ -212,7 +218,7 @@ export class PrismaDriverRepository implements DriverRepository {
   }
 
   async getDriverById(driverId: string): Promise<DriverSummary | null> {
-    const row = await prisma.user.findFirst({
+    const row = await this.db.user.findFirst({
       where: {
         id: driverId,
         role: "DRIVER",
@@ -234,7 +240,7 @@ export class PrismaDriverRepository implements DriverRepository {
   }
 
   async updateDriverProfile(driverId: string, data: DriverUpdateData): Promise<DriverSummary> {
-    const updated = await prisma.user.update({
+    const updated = await this.db.user.update({
       where: { id: driverId },
       data: {
         fullName: data.fullName,
@@ -256,7 +262,7 @@ export class PrismaDriverRepository implements DriverRepository {
   }
 
   async listAssignableVessels(): Promise<AssignableVessel[]> {
-    return prisma.vessel.findMany({
+    return this.db.vessel.findMany({
       orderBy: { code: "asc" },
       select: {
         id: true,

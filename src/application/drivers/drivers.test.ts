@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { DomainError } from "@/domain/shared/domain-error";
 import { InputError } from "@/application/shared/input-error";
 import { createGetDriverDetail, createListDrivers } from "./list-drivers";

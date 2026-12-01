@@ -1,4 +1,4 @@
-﻿import { prisma } from "@/infrastructure/db/prisma";
+import { prisma } from "@/infrastructure/db/prisma";
 
 import type {
   DriverAssignmentRepository,

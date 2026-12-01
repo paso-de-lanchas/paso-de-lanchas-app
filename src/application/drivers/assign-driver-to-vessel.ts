@@ -1,4 +1,4 @@
-﻿import { DomainError } from "@/domain/shared/domain-error";
+import { DomainError } from "@/domain/shared/domain-error";
 
 import { createDriverAssignment, ensureCanAssignDriver } from "@/domain/drivers/driver-assignment";
 

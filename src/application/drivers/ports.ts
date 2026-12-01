@@ -1,4 +1,4 @@
-﻿import type { DriverAssignment } from "../../domain/drivers/driver-assignment";
+import type { DriverAssignment } from "../../domain/drivers/driver-assignment";
 
 export interface DriverAccount {
   id: string;
