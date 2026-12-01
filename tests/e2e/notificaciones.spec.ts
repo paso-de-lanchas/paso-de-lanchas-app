@@ -36,17 +36,19 @@ test("el pasajero recibe notificación al acreditarse una recarga, la marca como
     has: page.getByRole("heading", { name: "Notificaciones", exact: true }),
   });
   await expect(notifSection).toBeVisible();
+  // La cuenta semilla puede traer notificaciones de corridas anteriores y de avisos que otras
+  // pruebas publican en paralelo: se cuentan solo las recargas de $50 sin leer (las crea esta prueba).
+  const unreadRecharges = notifSection
+    .locator("li", { hasText: "$50.00 MXN" })
+    .filter({ has: page.getByRole("button", { name: "Marcar como leída" }) });
+  await expect(unreadRecharges.first()).toBeVisible();
   await expect(notifSection.getByLabel("Contador de notificaciones sin leer")).toContainText(
-    "1 sin leer",
+    "sin leer",
   );
+  const before = await unreadRecharges.count();
 
-  const rechargeItem = notifSection.locator("li", { hasText: "$50.00 MXN" }).first();
-  await expect(rechargeItem).toBeVisible();
-  await rechargeItem.getByRole("button", { name: "Marcar como leída" }).click();
-
-  await expect(notifSection.getByLabel("Contador de notificaciones sin leer")).toContainText(
-    "0 sin leer",
-  );
+  await unreadRecharges.first().getByRole("button", { name: "Marcar como leída" }).click();
+  await expect(unreadRecharges).toHaveCount(before - 1);
 
   // 3. El pasajero abre Mi cuenta y desactiva/reactiva las notificaciones (RF-109)
   await page.getByRole("link", { name: /Mi cuenta/i }).click();

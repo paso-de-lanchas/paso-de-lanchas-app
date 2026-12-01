@@ -42,17 +42,23 @@ export async function publishAnnouncementAction(
     );
 
     const isScheduledForFuture = published.startsAt.getTime() > now.getTime();
+    let notified = true;
     if (!isScheduledForFuture) {
-      const notificationRepo = new PrismaNotificationRepository();
-      const notifyServiceAnnouncement = createNotifyServiceAnnouncement({
-        repo: notificationRepo,
-        clock: fixedClock,
-      });
-      await notifyServiceAnnouncement({
-        title: published.title,
-        message: published.message,
-        dockName: published.dockName ?? undefined,
-      });
+      try {
+        const notificationRepo = new PrismaNotificationRepository();
+        const notifyServiceAnnouncement = createNotifyServiceAnnouncement({
+          repo: notificationRepo,
+          clock: fixedClock,
+        });
+        await notifyServiceAnnouncement({
+          title: published.title,
+          message: published.message,
+          dockName: published.dockName ?? undefined,
+        });
+      } catch {
+        // El aviso ya quedó publicado; solo falló el envío de notificaciones.
+        notified = false;
+      }
     }
 
     revalidatePath("/admin/avisos");
@@ -60,8 +66,10 @@ export async function publishAnnouncementAction(
     return {
       status: "success",
       message: isScheduledForFuture
-        ? "Aviso programado correctamente. Los pasajeros recibirán la notificación cuando inicie su vigencia."
-        : "Aviso publicado correctamente.",
+        ? "Aviso programado. Se mostrará a los pasajeros cuando inicie su vigencia (sin notificación)."
+        : notified
+          ? "Aviso publicado correctamente."
+          : "Aviso publicado, pero no se pudo notificar a los pasajeros.",
     };
   } catch (error) {
     if (error instanceof DomainError) {
