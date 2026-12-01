@@ -1,7 +1,7 @@
 /**
- * SOLO PARA PRUEBAS DE NAVEGADOR (tests/e2e/taquilla.spec.ts): deja en la base local una
- * lancha abordando en Villa Allende y un pasajero con $100 y una credencial QR, y escribe en
- * la salida el texto del QR vigente (lo que el lector USB "teclearía").
+ * SOLO PARA PRUEBAS DE NAVEGADOR (taquilla.spec.ts y taquilla-venta.spec.ts): deja en la base
+ * local una lancha abordando en Villa Allende y un pasajero con $100 y una credencial QR, y
+ * escribe en la salida el texto del QR vigente (lo que el lector USB "teclearía").
  *
  *   npx tsx scripts/dev-e2e-boarding.ts            → prepara todo y escribe {"qr": "PL1…"}
  *   npx tsx scripts/dev-e2e-boarding.ts --qr-only  → solo el QR de la credencial ya creada

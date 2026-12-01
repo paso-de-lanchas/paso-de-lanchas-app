@@ -244,6 +244,13 @@ Este proyecto es **ingeniería de software**: todo código debe:
 equireRole("ADMIN", "SUPERADMIN").
   (lo usan las pruebas de navegador, que corren en paralelo).
 
+### 2026-11-27 — Cancelación de salida, retorno y administración de choferes (#46, #13)
+- Cancelación de salida y retorno (#46): validación estricta de muelle (`actorDockId`) en cancelación, salida de retorno
+  y consulta de abordajes, auditoría obligatoria con `auditLogger` y uso de `prismaAuditLogger` compartido en la acción
+  del detalle.
+- Choferes (#13): casos de uso (`list-drivers`, `update-driver`, `assign-driver-to-vessel`, `unassign-driver`),
+  repositorio Prisma y vistas `/admin/choferes` y `/admin/choferes/[id]` protegidas con
+  `requireRole("ADMIN", "SUPERADMIN")`.
 ### 2026-11-26 — Fila y salidas (#43) y choferes (#13)
 - Fila y salidas (#43): se incorporaron la validación de muelle en `enqueueDeparture`, el bloqueo de muelle con `FOR UPDATE` dentro de transacciones, el registro en bitácora de auditoría (`DEPARTURE_ENQUEUED`, `DEPARTURE_BOARDING_STARTED` y `DEPARTURE_BOARDING_CLOSED`) y pruebas de integración con chofer real.
 - Choferes (#13): se implementaron los casos de uso (`list-drivers`, `update-driver`, `assign-driver-to-vessel`, `unassign-driver`), el repositorio Prisma (`PrismaDriverRepository`) y las vistas de administración en `/admin/choferes` y `/admin/choferes/[id]` protegidas con `requireRole("ADMIN", "SUPERADMIN")`.
@@ -275,6 +282,21 @@ equireRole("ADMIN", "SUPERADMIN").
   paso a la mitad el saldo no cambia. Playwright: QR inventado, cobro con lugar 1, QR repetido y aviso al pasajero.
 - Integrado con la fila (#43): bloquea primero el muelle y luego la salida (el mismo orden que la fila) y pasa la
   siguiente con `pickNextInQueue` / `reorderQueue`. Pendiente: aplicar el horario de servicio (#47) al escanear.
+
+### 2026-11-27 — Venta en taquilla y cancelación de abordajes (#45)
+- `/admin/taquilla` conserva el escaneo QR y añade la venta de varios boletos en efectivo, hasta el máximo
+  `max_tickets_per_sale`. Cada venta agrupa sus abordajes, tarifas vigentes, lugares consecutivos y códigos de boleto.
+- Venta y escaneo bloquean el mismo muelle y salida antes de validar cupo; el registro de venta, boletos, bitácora y
+  ocupación se confirma o revierte como una sola transacción.
+- La cancelación requiere motivo y solo aplica antes de iniciar/finalizar el viaje: marca `CANCELLED`, libera el lugar
+  y, según el pago original, acredita `REFUND` al monedero o registra el monto devuelto en efectivo con referencia al
+  turno de caja en la bitácora inmutable. El cambio y sus registros son transaccionales.
+- Revisión del PR #80: la lista de cancelables solo consulta salidas `BOARDING`/`BOARDING_CLOSED` y devuelve como
+  máximo 100; el motivo está ligado explícitamente a su etiqueta y la interfaz confirma la cancelación, filtra el
+  abordaje y lo marca cancelado en el comprobante de venta.
+- Revisión final del PR #80 (2026-11-30): la acción de `useActionState` avisa al componente padre antes de que la
+  revalidación quite el formulario; una prueba E2E vende dos boletos, cancela uno y verifica mensaje, comprobante y
+  ocupación.
 
 ### 2026-11-27 — Consulta de la bitácora (#69)
 - `/superadmin/bitacora` (solo `SUPERADMIN`): tabla de 50 registros por página, la más reciente primero, con fecha en
