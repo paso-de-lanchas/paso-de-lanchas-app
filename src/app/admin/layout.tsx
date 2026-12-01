@@ -4,6 +4,7 @@ import {
   Bell,
   DollarSign,
   House,
+  Map as MapIcon,
   Ship,
   Ticket,
   Users,
@@ -19,6 +20,7 @@ const icon = "size-4";
 const items: NavItem[] = [
   { href: "/admin", label: "Inicio", icon: <House className={icon} />, exact: true },
   { href: "/admin/operacion", label: "Operación", icon: <Anchor className={icon} /> },
+  { href: "/admin/mapa", label: "Mapa en vivo", icon: <MapIcon className={icon} /> },
   { href: "/admin/taquilla", label: "Taquilla", icon: <Ticket className={icon} /> },
   { href: "/admin/recargas", label: "Recargas", icon: <Wallet className={icon} /> },
   { href: "/admin/flota", label: "Flota", icon: <Ship className={icon} /> },

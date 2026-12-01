@@ -5,7 +5,7 @@ import { recordLocationInputSchema } from "./location-input";
 import type { LocationStore, TripRepository } from "./ports";
 
 export const MAX_POINTS_PER_MINUTE = 30;
-const FUTURE_TOLERANCE_MS = 2 * 60_000;
+const FUTURE_TOLERANCE_MS = 30_000;
 const BEFORE_DEPARTURE_TOLERANCE_MS = 60_000;
 
 export interface RecordLocationCommand {

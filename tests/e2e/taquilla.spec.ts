@@ -28,7 +28,9 @@ test("el admin escanea el QR: cobra, asigna lugar y el pasajero lo ve", async ({
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/taquilla");
 
-  await expect(page.getByText("Lancha de pruebas")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Embarcación abordando" }).getByText("Lancha de pruebas"),
+  ).toBeVisible();
   await expect(page.getByLabel("Lugares ocupados")).toHaveText("0/5");
 
   // Un QR inventado se rechaza sin cobrar.

@@ -7,8 +7,8 @@ import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDriverVesselsReader } from "@/infrastructure/trips/prisma-driver-vessels-reader";
 import { requireRole } from "@/lib/auth/require-role";
 
-import { startTripAction } from "./actions";
-import { StartTripButton } from "./start-trip-button";
+import { startTripAction, finishTripAction } from "./actions";
+import { TripActionButton } from "./trip-action-button";
 import { TripTracker } from "./trip-tracker";
 
 export const metadata: Metadata = { title: "Chofer" };
@@ -60,10 +60,28 @@ async function ChoferContent() {
                 Ocupación: {vessel.departure.occupiedSeats} de {vessel.departure.passengerCapacity}{" "}
                 ({vessel.availableSeats} libres)
               </p>
+
               {vessel.canStart && (
-                <StartTripButton departureId={vessel.departure.id} action={startTripAction} />
+                <TripActionButton
+                  departureId={vessel.departure.id}
+                  action={startTripAction}
+                  label="Iniciar viaje"
+                  pendingLabel="Iniciando…"
+                />
               )}
-              {vessel.canFinish && <TripTracker departureId={vessel.departure.id} />}
+              {vessel.canFinish && (
+                <>
+                  <TripTracker departureId={vessel.departure.id} />
+                  <TripActionButton
+                    departureId={vessel.departure.id}
+                    action={finishTripAction}
+                    label="Terminar viaje"
+                    pendingLabel="Terminando…"
+                    variant="outline"
+                    confirmMessage="¿Terminar el viaje? Se dejará de compartir tu ubicación y se creará la salida de regreso."
+                  />
+                </>
+              )}
             </>
           ) : (
             <p className="text-ink-muted text-sm">Sin salida programada.</p>

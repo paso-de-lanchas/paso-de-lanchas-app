@@ -104,13 +104,26 @@ async function prepare(): Promise<string> {
   });
 
   // Una sola salida abordando por muelle: se cierran las que hayan quedado de otra corrida.
-  await prisma.departure.updateMany({
+  // Los datos deben quedar coherentes: una salida cancelada no deja abordajes "a bordo".
+  const stale = await prisma.departure.findMany({
     where: {
       OR: [
         { originDockId: val.id, status: "BOARDING" },
-        { vesselId: vessel.id, status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED"] } },
+        {
+          vesselId: vessel.id,
+          status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED", "CANCELLED"] },
+        },
       ],
     },
+    select: { id: true },
+  });
+  const staleIds = stale.map((d) => d.id);
+  await prisma.boarding.updateMany({
+    where: { departureId: { in: staleIds }, status: "BOARDED" },
+    data: { status: "CANCELLED", cancelReason: "Limpieza de pruebas de navegador" },
+  });
+  await prisma.departure.updateMany({
+    where: { id: { in: staleIds }, status: { not: "CANCELLED" } },
     data: { status: "CANCELLED", cancelReason: "Limpieza de pruebas de navegador" },
   });
   await prisma.departure.create({
