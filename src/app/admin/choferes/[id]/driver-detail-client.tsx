@@ -1,7 +1,7 @@
-"use client";
+﻿"use client";
 
 import Image from "next/image";
-import { useActionState, useTransition } from "react";
+import { useActionState, useState, useTransition } from "react";
 import {
   assignDriverAction,
   unassignDriverAction,
@@ -26,14 +26,19 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
     assignDriverAction.bind(null, driver.id),
     INITIAL_STATE,
   );
+  const [unassignState, setUnassignState] = useState<DriverActionState>(INITIAL_STATE);
   const [isUnassigning, startUnassignTransition] = useTransition();
 
   const activeVesselIds = new Set(driver.activeAssignments.map((a) => a.vesselId));
-  const availableVessels = vessels.filter((v) => !activeVesselIds.has(v.id));
+  const availableVessels = vessels.filter(
+    (v) => v.status === "ACTIVE" && !activeVesselIds.has(v.id),
+  );
 
   function handleUnassign(assignmentId: string) {
+    setUnassignState(INITIAL_STATE);
     startUnassignTransition(async () => {
-      await unassignDriverAction(driver.id, assignmentId);
+      const result = await unassignDriverAction(driver.id, assignmentId);
+      setUnassignState(result);
     });
   }
 
@@ -174,6 +179,18 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
         {assignState.success ? (
           <p className="bg-success-bg text-success-ink rounded-xl px-3 py-2 text-xs font-medium">
             {assignState.success}
+          </p>
+        ) : null}
+
+        {unassignState.error ? (
+          <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+            {unassignState.error}
+          </p>
+        ) : null}
+
+        {unassignState.success ? (
+          <p className="bg-success-bg text-success-ink rounded-xl px-3 py-2 text-xs font-medium">
+            {unassignState.success}
           </p>
         ) : null}
 

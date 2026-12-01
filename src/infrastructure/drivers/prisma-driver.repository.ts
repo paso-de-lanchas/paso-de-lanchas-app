@@ -1,4 +1,4 @@
-import { prisma } from "@/infrastructure/db/prisma";
+﻿import { prisma } from "@/infrastructure/db/prisma";
 import type {
   AssignableVessel,
   DriverAccount,
@@ -42,9 +42,7 @@ export class PrismaDriverRepository implements DriverRepository {
   async findVesselById(vesselId: string): Promise<VesselRecord | null> {
     return prisma.vessel.findUnique({
       where: { id: vesselId },
-      select: {
-        id: true,
-      },
+      select: { id: true, status: true },
     });
   }
 
@@ -151,7 +149,7 @@ export class PrismaDriverRepository implements DriverRepository {
         id: a.id,
         vesselId: a.vesselId,
         vesselCode: vessel?.code ?? "EMB",
-        vesselName: vessel?.name ?? "Embarcación",
+        vesselName: vessel?.name ?? "EmbarcaciÃ³n",
         assignedAt: a.assignedAt,
         unassignedAt: a.unassignedAt,
       });

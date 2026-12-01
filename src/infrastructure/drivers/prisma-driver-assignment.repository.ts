@@ -1,4 +1,4 @@
-import { prisma } from "@/infrastructure/db/prisma";
+﻿import { prisma } from "@/infrastructure/db/prisma";
 
 import type {
   DriverAssignmentRepository,
@@ -8,7 +8,7 @@ import type {
 import type { DriverAssignment } from "@/domain/drivers/driver-assignment";
 
 /**
- * Convierte el registro de Prisma al formato que utiliza la aplicación.
+ * Convierte el registro de Prisma al formato que utiliza la aplicaciÃ³n.
  */
 function toAssignmentRecord(record: {
   id: string;
@@ -44,6 +44,7 @@ export class PrismaDriverAssignmentRepository implements DriverAssignmentReposit
       where: { id: vesselId },
       select: {
         id: true,
+        status: true,
       },
     });
   }

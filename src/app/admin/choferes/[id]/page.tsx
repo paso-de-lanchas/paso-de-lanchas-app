@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+﻿import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { createGetDriverDetail } from "@/application/drivers/list-drivers";
 import { PrismaDriverRepository } from "@/infrastructure/drivers/prisma-driver.repository";
 import { requireRole } from "@/lib/auth/require-role";
@@ -12,7 +13,7 @@ interface ChoferDetailPageProps {
   params: Promise<{ id: string }>;
 }
 
-export default async function ChoferDetailPage({ params }: ChoferDetailPageProps) {
+async function DriverDetailContent({ params }: ChoferDetailPageProps) {
   await requireRole("ADMIN", "SUPERADMIN");
 
   const { id } = await params;
@@ -43,5 +44,19 @@ export default async function ChoferDetailPage({ params }: ChoferDetailPageProps
 
       <DriverDetailClient driver={driver} vessels={vessels} />
     </main>
+  );
+}
+
+export default function ChoferDetailPage({ params }: ChoferDetailPageProps) {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
+          <div className="text-ink-muted text-sm">Cargando detalle de chofer...</div>
+        </main>
+      }
+    >
+      <DriverDetailContent params={params} />
+    </Suspense>
   );
 }

@@ -1,4 +1,4 @@
-import type { DriverAssignment } from "../../domain/drivers/driver-assignment";
+﻿import type { DriverAssignment } from "../../domain/drivers/driver-assignment";
 
 export interface DriverAccount {
   id: string;
@@ -47,6 +47,7 @@ export interface DriverUpdateData {
 
 export interface VesselRecord {
   id: string;
+  status: string;
 }
 
 export interface DriverAssignmentRecord extends DriverAssignment {

@@ -1,4 +1,4 @@
-import { DomainError } from "@/domain/shared/domain-error";
+﻿import { DomainError } from "@/domain/shared/domain-error";
 
 import { createDriverAssignment, ensureCanAssignDriver } from "@/domain/drivers/driver-assignment";
 
@@ -44,11 +44,15 @@ export function createAssignDriverToVessel(
       throw new DomainError("DRIVER_NOT_ACTIVE", "El chofer no está activo.");
     }
 
-    // 4. Comprobar que la embarcación exista.
+    // 4. Comprobar que la embarcación exista y esté activa.
     const vessel = await repository.findVesselById(input.vesselId);
 
     if (!vessel) {
       throw new DomainError("VESSEL_NOT_FOUND", "La embarcación no existe.");
+    }
+
+    if (vessel.status !== "ACTIVE") {
+      throw new DomainError("VESSEL_NOT_ACTIVE", "La embarcación no está activa.");
     }
 
     // 5. Comprobar que no exista una asignación activa.

@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -8,7 +8,7 @@ import { createAssignDriverToVessel } from "@/application/drivers/assign-driver-
 import { createUpdateDriver } from "@/application/drivers/update-driver";
 import { createUnassignDriver } from "@/application/drivers/unassign-driver";
 import { PrismaDriverRepository } from "@/infrastructure/drivers/prisma-driver.repository";
-import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
+import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
 import { assertRole } from "@/lib/auth/require-role";
 
@@ -30,23 +30,26 @@ export async function updateDriverAction(
   const actor = await assertRole("ADMIN", "SUPERADMIN");
 
   try {
-    const repo = new PrismaDriverRepository();
-    const audit = prismaAuditLogger(prisma);
-    const updateDriver = createUpdateDriver(repo);
+    await prisma.$transaction(async (tx) => {
+      const repo = new PrismaDriverRepository();
+      const updateDriver = createUpdateDriver(repo);
 
-    const updated = await updateDriver({
-      driverId,
-      fullName: String(formData.get("fullName") ?? ""),
-      phone: String(formData.get("phone") ?? ""),
-      photoUrl: String(formData.get("photoUrl") ?? ""),
-    });
+      const driverUpdated = await updateDriver({
+        driverId,
+        fullName: String(formData.get("fullName") ?? ""),
+        phone: String(formData.get("phone") ?? ""),
+        photoUrl: String(formData.get("photoUrl") ?? ""),
+      });
 
-    await audit.log({
-      userId: actor.id,
-      action: "DRIVER_UPDATED",
-      entity: "user",
-      entityId: driverId,
-      details: { fullName: updated.fullName, phone: updated.phone },
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: actor.id,
+          action: "DRIVER_UPDATED",
+          entity: "user",
+          entityId: driverId,
+          details: { fullName: driverUpdated.fullName, phone: driverUpdated.phone },
+        }),
+      });
     });
   } catch (err) {
     if (err instanceof InputError || err instanceof DomainError) {
@@ -73,18 +76,21 @@ export async function assignDriverAction(
   }
 
   try {
-    const repo = new PrismaDriverRepository();
-    const audit = prismaAuditLogger(prisma);
-    const assignDriver = createAssignDriverToVessel(repo);
+    await prisma.$transaction(async (tx) => {
+      const repo = new PrismaDriverRepository();
+      const assignDriver = createAssignDriverToVessel(repo);
 
-    const assignment = await assignDriver({ driverId, vesselId });
+      const assignment = await assignDriver({ driverId, vesselId });
 
-    await audit.log({
-      userId: actor.id,
-      action: "DRIVER_ASSIGNED_TO_VESSEL",
-      entity: "vessel_driver",
-      entityId: assignment.id,
-      details: { driverId, vesselId },
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: actor.id,
+          action: "DRIVER_ASSIGNED_TO_VESSEL",
+          entity: "vessel_driver",
+          entityId: assignment.id,
+          details: { driverId, vesselId },
+        }),
+      });
     });
   } catch (err) {
     if (err instanceof DomainError) {
@@ -100,46 +106,88 @@ export async function assignDriverAction(
   return { error: null, success: "Chofer asignado a la embarcación." };
 }
 
-export async function unassignDriverAction(driverId: string, assignmentId: string): Promise<void> {
+export async function unassignDriverAction(
+  driverId: string,
+  assignmentId: string,
+): Promise<DriverActionState> {
   const actor = await assertRole("ADMIN", "SUPERADMIN");
 
   const parsed = unassignInputSchema.safeParse({ driverId, assignmentId });
   if (!parsed.success) {
-    return;
+    return {
+      error: parsed.error.issues[0]?.message ?? "Datos de asignación inválidos.",
+      success: null,
+    };
   }
 
   try {
-    const repo = new PrismaDriverRepository();
-    const audit = prismaAuditLogger(prisma);
-    const unassign = createUnassignDriver(repo);
+    const record = await prisma.$transaction(async (tx) => {
+      const existing = await tx.vesselDriver.findUnique({
+        where: { id: parsed.data.assignmentId },
+      });
 
-    const record = await unassign({
-      driverId: parsed.data.driverId,
-      assignmentId: parsed.data.assignmentId,
-    });
+      if (!existing || existing.unassignedAt !== null) {
+        throw new DomainError(
+          "ASSIGNMENT_ALREADY_UNASSIGNED",
+          "Esta asignación ya se había retirado.",
+        );
+      }
 
-    await audit.log({
-      userId: actor.id,
-      action: "DRIVER_UNASSIGNED_FROM_VESSEL",
-      entity: "vessel_driver",
-      entityId: record.id,
-      details: {
+      const activeTrip = await tx.departure.findFirst({
+        where: {
+          vesselId: existing.vesselId,
+          status: "IN_TRANSIT",
+        },
+        select: { id: true },
+      });
+
+      if (activeTrip) {
+        throw new DomainError(
+          "VESSEL_IN_TRANSIT",
+          "No se puede retirar al chofer mientras la embarcación está en tránsito.",
+        );
+      }
+
+      const repo = new PrismaDriverRepository();
+      const unassign = createUnassignDriver(repo);
+
+      const unassigned = await unassign({
         driverId: parsed.data.driverId,
-        vesselId: record.vesselId,
-        unassignedAt: record.unassignedAt,
-      },
+        assignmentId: parsed.data.assignmentId,
+      });
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: actor.id,
+          action: "DRIVER_UNASSIGNED_FROM_VESSEL",
+          entity: "vessel_driver",
+          entityId: unassigned.id,
+          details: {
+            driverId: parsed.data.driverId,
+            vesselId: unassigned.vesselId,
+            unassignedAt: unassigned.unassignedAt,
+          },
+        }),
+      });
+
+      return unassigned;
     });
 
     revalidatePath("/admin/choferes");
     revalidatePath(`/admin/choferes/${parsed.data.driverId}`);
     revalidatePath(`/admin/flota/${record.vesselId}`);
     revalidatePath("/admin/operacion");
+    return { error: null, success: "Asignación retirada correctamente." };
   } catch (err) {
     if (err instanceof DomainError) {
       revalidatePath("/admin/choferes");
       revalidatePath(`/admin/choferes/${parsed.data.driverId}`);
-      return;
+      const message =
+        err.code === "ASSIGNMENT_ALREADY_UNASSIGNED"
+          ? "Esta asignación ya se había retirado."
+          : err.message;
+      return { error: message, success: null };
     }
-    throw err;
+    return { error: "No se pudo retirar la asignación del chofer.", success: null };
   }
 }
