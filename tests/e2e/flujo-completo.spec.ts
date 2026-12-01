@@ -58,7 +58,9 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
 
   // 3. El admin forma la lancha FLUJO-01 en Coatzacoalcos: abre su abordaje.
   await admin.goto("/admin/operacion");
-  const form = admin.locator("form").first();
+  const form = admin
+    .locator("section", { has: admin.getByRole("heading", { name: "Formar embarcación en fila" }) })
+    .locator("form");
   await form
     .locator("select")
     .first()

@@ -12,7 +12,7 @@ interface OperacionPageProps {
   searchParams: Promise<{ dockId?: string }>;
 }
 
-export default async function OperacionPage({ searchParams }: OperacionPageProps) {
+async function OperacionContent({ searchParams }: OperacionPageProps) {
   const user = await requireRole("ADMIN");
   const params = await searchParams;
   const repo = new PrismaDepartureRepository(prisma);
@@ -98,5 +98,14 @@ export default async function OperacionPage({ searchParams }: OperacionPageProps
         </Suspense>
       )}
     </main>
+  );
+}
+
+// La sesión se lee dentro de <Suspense> (cacheComponents de Next.js 16).
+export default function OperacionPage({ searchParams }: OperacionPageProps) {
+  return (
+    <Suspense fallback={<p className="text-ink-muted p-6 text-sm">Cargando operación…</p>}>
+      <OperacionContent searchParams={searchParams} />
+    </Suspense>
   );
 }
