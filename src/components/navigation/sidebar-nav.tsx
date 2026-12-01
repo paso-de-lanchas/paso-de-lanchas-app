@@ -3,11 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { LogoutButton } from "@/components/logout-button";
 import { cn } from "@/lib/utils";
 
 import { isActive, type NavItem } from "./bottom-nav";
 
-export function SidebarNav({ title, items }: { title: string; items: NavItem[] }) {
+export function SidebarNav({
+  title,
+  items,
+  showLogout = false,
+}: {
+  title: string;
+  items: NavItem[];
+  /** El superadmin ya lo tiene en su encabezado. */
+  showLogout?: boolean;
+}) {
   const pathname = usePathname();
   return (
     <aside className="border-border bg-sidebar border-b md:sticky md:top-0 md:h-screen md:w-64 md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0">
@@ -34,6 +44,11 @@ export function SidebarNav({ title, items }: { title: string; items: NavItem[] }
           );
         })}
       </nav>
+      {showLogout && (
+        <div className="px-4 pb-3 text-sm md:px-5 md:pt-2">
+          <LogoutButton />
+        </div>
+      )}
     </aside>
   );
 }

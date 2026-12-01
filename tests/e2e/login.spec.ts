@@ -82,3 +82,14 @@ test("la API de sesión responde 401 sin cookie", async ({ request }) => {
   const response = await request.get("/api/auth/session");
   expect(response.status()).toBe(401);
 });
+
+test("el administrador cierra sesión desde el menú lateral en cualquier página", async ({
+  page,
+}) => {
+  await page.goto("/login");
+  await loginFromAuthorizedComputer(page, "admin.coa@pasolanchas.test");
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goto("/admin/flota");
+  await page.getByRole("button", { name: "Cerrar sesión" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});

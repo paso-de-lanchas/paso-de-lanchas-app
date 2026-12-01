@@ -36,7 +36,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
     <Suspense fallback={<aside className="md:w-64 md:shrink-0" />}>
       <div className="flex flex-1 flex-col md:flex-row">
-        <SidebarNav title="Administración" items={items} />
+        <SidebarNav title="Administración" items={items} showLogout />
         <div className="min-w-0 flex-1">{children}</div>
       </div>
     </Suspense>
