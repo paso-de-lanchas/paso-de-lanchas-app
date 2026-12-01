@@ -68,6 +68,8 @@ describe("detalle de la bitácora", () => {
     expect(auditActionLabel("TICKET_OFFICE_CASH_REFUND")).toBe(
       "Devolución en efectivo de taquilla",
     );
+    expect(auditActionLabel("TOPUP_ONLINE_CONFIRMED")).toBe("Recarga en línea confirmada");
+    expect(auditActionLabel("WEBHOOK_REJECTED")).toBe("Notificación de pago rechazada");
     expect(auditActionLabel("ALGO_NUEVO")).toBe("ALGO_NUEVO");
   });
 });

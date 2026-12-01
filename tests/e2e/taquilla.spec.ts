@@ -11,6 +11,9 @@ import { login, loginFromAuthorizedComputer } from "./auth-helpers";
 
 const PASSENGER = "pasajero.abordaje@pasolanchas.test";
 
+// Todas las pruebas de taquilla usan la misma salida de pruebas: corren en serie.
+test.describe.configure({ mode: "serial" });
+
 function boardingScript(args = ""): string {
   const output = execSync(`npx tsx scripts/dev-e2e-boarding.ts ${args}`, { encoding: "utf8" });
   return (JSON.parse(output.trim().split("\n").at(-1)!) as { qr: string }).qr;
@@ -88,4 +91,22 @@ test("un pasajero no puede consultar la taquilla ni el abordaje de otro", async 
   expect(response.status()).toBe(200);
   const body = (await response.json()) as { boarding: { vesselName: string } | null };
   expect(body.boarding?.vesselName).not.toBe("Lancha de pruebas");
+});
+
+test("vender 2 boletos, cancelar 1: mensaje y comprobante", async ({ page }) => {
+  test.slow();
+  boardingScript(); // salida abordando de pruebas
+  await page.goto("/login");
+  await loginFromAuthorizedComputer(page, "admin.val@pasolanchas.test");
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/taquilla");
+  await page.getByLabel(/Cantidad/).selectOption("2");
+  await page.getByRole("button", { name: "Confirmar venta en efectivo" }).click();
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("2/5");
+  const motivo = page.getByRole("textbox", { name: "Motivo obligatorio" });
+  await motivo.last().fill("Error de captura");
+  await page.getByRole("button", { name: "Cancelar abordaje" }).last().click();
+  await expect(page.getByText("Abordaje cancelado y devolución registrada.")).toBeVisible();
+  await expect(page.getByText("(Cancelado)")).toHaveCount(1);
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("1/5");
 });

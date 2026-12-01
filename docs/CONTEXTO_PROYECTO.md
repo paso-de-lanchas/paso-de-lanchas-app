@@ -238,6 +238,11 @@ Este proyecto es **ingeniería de software**: todo código debe:
   no esté revocada. Todo condicional y en la bitácora.
 - `npm run dev:aprobar-computadoras` queda solo para desarrollo; acepta un correo para aprobar solo las de esa cuenta
   (lo usan las pruebas de navegador, que corren en paralelo).
+### 2026-11-27 — Cancelación de salida, retorno y administración de choferes (#46, #13)
+- Cancelación de salida y retorno (#46): validación estricta de muelle (ctorDockId) en cancelación, salida de retorno y consulta de abordajes, auditoría obligatoria con uditLogger y uso de prismaAuditLogger compartido en la acción del detalle.
+- Choferes (#13): casos de uso (list-drivers, update-driver, ssign-driver-to-vessel, unassign-driver), repositorio Prisma y vistas /admin/choferes y /admin/choferes/[id] protegidas con 
+equireRole("ADMIN", "SUPERADMIN").
+  (lo usan las pruebas de navegador, que corren en paralelo).
 
 ### 2026-11-27 — Cancelación de salida, retorno y administración de choferes (#46, #13)
 - Cancelación de salida y retorno (#46): validación estricta de muelle (`actorDockId`) en cancelación, salida de retorno
@@ -305,6 +310,15 @@ Este proyecto es **ingeniería de software**: todo código debe:
   personal, computadoras, recargas, reembolsos, ajustes, tarifas, embarcaciones, fila y salidas. Con el #67 ya se
   registran el cobro del cruce y el QR rechazado; faltan las de choferes (#66) y cancelaciones (#59), que llegan con sus PRs.
 
+### 2026-11-27 — Recarga en línea con Mercado Pago (#38, implementación lista)
+- Se fijó `mercadopago` 3.6.2 y se documentaron las credenciales de prueba (`MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`).
+- El pasajero inicia Checkout Pro con un pago `PENDING` e idempotencia; el webhook valida `x-signature`, consulta el
+  pago por ID y, dentro de una transacción, confirma el estado, acredita `TOPUP_ONLINE` y registra
+  `TOPUP_ONLINE_CONFIRMED`. Las notificaciones inválidas o inconsistentes se registran como `WEBHOOK_REJECTED`.
+- `/pasajero/saldo/recargar` valida el rol, consulta límites configurados, muestra el estado de ese pasajero y actualiza
+  automáticamente los pagos pendientes. La prueba de integración verifica que notificaciones aprobadas concurrentes
+  acreditan una sola vez. Implementación en `feature/38-recarga-en-linea`, pendiente PR y revisión.
+
 ### 2026-11-27 — Mapa en vivo (#72)
 - `/pasajero/mapa` (enlace "Ver el mapa en vivo" en el inicio) y `/admin/mapa` (el admin ve además la ocupación,
   RF-081). Muelles y embarcaciones en tránsito sobre un mapa de **OpenStreetMap** con **MapLibre 6.18.0** (versión fija,
@@ -325,3 +339,16 @@ Este proyecto es **ingeniería de software**: todo código debe:
   `public/vendor/` antes de `dev` y `build`; esa carpeta va en `.gitignore` y fuera del lint.
 - **Hallazgo:** las coordenadas de los muelles del seed caen en el centro de Coatzacoalcos, sobre tierra. Hay que
   tomarlas reales en la visita de campo.
+
+### 2026-11-29 — Revisión del PR #81: reintentos de pago y dependencias
+- Un mismo `external_reference` puede tener distintos intentos de pago: mientras el registro local no esté `APPROVED`,
+  cada notificación verificada actualiza el `providerPaymentId` y el estado. Así un intento rechazado o pendiente no
+  impide acreditar un reintento aprobado.
+- Si llega otra aprobación con un ID distinto después de acreditar, no se vuelve a abonar; se registra
+  `WEBHOOK_REJECTED` con motivo `DOUBLE_PAYMENT_REFUND_NEEDED` para que se gestione el reembolso.
+- Se integró `develop` (incluye las dependencias de componentes del #79), se conservaron todas las dependencias en
+  `package.json` y se regeneró `package-lock.json` con `npm install`.
+
+### 2026-11-30 — Revisión del PR #81: reenvíos de pagos devueltos
+- Si la recarga local está `REFUNDED`, un webhook aprobado se rechaza y registra `WEBHOOK_REJECTED` con motivo
+  `PAYMENT_ALREADY_REFUNDED`; nunca vuelve a acreditar el monedero. Se cubre con pruebas unitarias y de integración.
