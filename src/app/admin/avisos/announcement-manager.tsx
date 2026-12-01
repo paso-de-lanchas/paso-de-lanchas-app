@@ -145,7 +145,9 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
                 type="datetime-local"
                 className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3 py-2 text-sm focus:outline-none"
               />
-              <p className="text-ink-muted mt-1 text-[11px]">Vacío = inicia al publicar.</p>
+              <p className="text-ink-muted mt-1 text-[11px]">
+                Vacío = inicia y notifica al publicar (RF-107).
+              </p>
             </div>
 
             <div>

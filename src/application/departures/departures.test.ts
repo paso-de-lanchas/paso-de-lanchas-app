@@ -242,7 +242,25 @@ describe("departures use cases", () => {
     expect(dep.passengerCapacity).toBe(120);
     expect(dep.vehicleCapacities).toEqual([{ vehicleTypeId: 1, capacity: 12, occupied: 0 }]);
     expect(dep.boardingStartedAt).toEqual(fixedClock.now());
-    expect(audit.log).toHaveBeenCalled();
+    expect(audit.log).toHaveBeenCalledTimes(2);
+    expect(audit.log).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        action: "DEPARTURE_ENQUEUED",
+        entity: "departures",
+        entityId: dep.id,
+        details: expect.objectContaining({ status: "BOARDING" }),
+      }),
+    );
+    expect(audit.log).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        action: "DEPARTURE_BOARDING_STARTED",
+        entity: "departures",
+        entityId: dep.id,
+        details: expect.objectContaining({ status: "BOARDING" }),
+      }),
+    );
   });
 
   it("impide encolar embarcación sin chofer asignado o con muelle de otro admin", async () => {
@@ -316,6 +334,41 @@ describe("departures use cases", () => {
     expect(res.closed.status).toBe("BOARDING_CLOSED");
     expect(res.nextBoarding?.id).toBe("dep-2");
     expect(res.nextBoarding?.status).toBe("BOARDING");
+  });
+
+  it("no abre abordaje de la siguiente salida si el horario est� cerrado", async () => {
+    const repo = createFakeRepo({
+      departures: [
+        makeDeparture({
+          id: "dep-1",
+          status: "BOARDING",
+          queuePosition: null,
+        }),
+        makeDeparture({
+          id: "dep-2",
+          status: "QUEUED",
+          queuePosition: 1,
+        }),
+      ],
+    });
+    const closedSchedule = {
+      isServiceOpenAt: async () => ({ open: false, reason: "Fuera de horario" }),
+    };
+    const closeBoarding = createCloseBoarding(
+      repo,
+      fixedClock,
+      createFakeAuditLogger(),
+      closedSchedule,
+    );
+
+    const res = await closeBoarding({
+      departureId: "dep-1",
+      actorUserId: "admin-1",
+      actorDockId: "dock-coa",
+    });
+
+    expect(res.closed.status).toBe("BOARDING_CLOSED");
+    expect(res.nextBoarding).toBeNull();
   });
 
   it("reordena la fila y agrega entradas a la lista de espera sin cobro cuando no hay abordando", async () => {
