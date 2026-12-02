@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { createListMyVessels } from "@/application/trips/list-my-vessels";
 import { LogoutButton } from "@/components/logout-button";
+import { SkeletonHeader, SkeletonList, SkeletonRegion } from "@/components/ui/skeleton";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDriverVesselsReader } from "@/infrastructure/trips/prisma-driver-vessels-reader";
 import { requireRole } from "@/lib/auth/require-role";
@@ -94,7 +95,16 @@ async function ChoferContent() {
 
 export default function ChoferPage() {
   return (
-    <Suspense fallback={<p className="text-ink-muted p-6 text-center">Cargando…</p>}>
+    <Suspense
+      fallback={
+        <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-6">
+          <SkeletonRegion label="Cargando embarcaciones…" className="space-y-6">
+            <SkeletonHeader showBack={false} />
+            <SkeletonList count={2} lines={2} hasAction />
+          </SkeletonRegion>
+        </main>
+      }
+    >
       <ChoferContent />
     </Suspense>
   );

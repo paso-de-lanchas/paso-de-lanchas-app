@@ -1,4 +1,11 @@
 import { Suspense } from "react";
+import {
+  Skeleton,
+  SkeletonCard,
+  SkeletonHeader,
+  SkeletonList,
+  SkeletonRegion,
+} from "@/components/ui/skeleton";
 import { requireRole } from "@/lib/auth/require-role";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
@@ -93,7 +100,14 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
         <p className="text-ink/60 text-sm">No hay muelles configurados en el sistema.</p>
       )}
       {lockDock && selectedDockId && (
-        <Suspense fallback={<p className="text-ink-muted text-sm">Cargando viajes…</p>}>
+        <Suspense
+          fallback={
+            <SkeletonRegion label="Cargando viajes…" className="space-y-3">
+              <Skeleton className="h-6 w-36" />
+              <SkeletonList count={2} lines={2} hasAction />
+            </SkeletonRegion>
+          }
+        >
           <DockTrips dockId={selectedDockId} />
         </Suspense>
       )}
@@ -104,7 +118,20 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
 // La sesión se lee dentro de <Suspense> (cacheComponents de Next.js 16).
 export default function OperacionPage({ searchParams }: OperacionPageProps) {
   return (
-    <Suspense fallback={<p className="text-ink-muted p-6 text-sm">Cargando operación…</p>}>
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-6xl p-6">
+          <SkeletonRegion label="Cargando operación…" className="space-y-6">
+            <SkeletonHeader showBack={false} />
+            <div className="grid gap-4 md:grid-cols-2">
+              <SkeletonCard lines={3} hasAction />
+              <SkeletonCard lines={3} hasAction />
+            </div>
+            <SkeletonList count={2} lines={2} />
+          </SkeletonRegion>
+        </main>
+      }
+    >
       <OperacionContent searchParams={searchParams} />
     </Suspense>
   );

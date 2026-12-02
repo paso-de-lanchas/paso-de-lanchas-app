@@ -2,6 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import {
+  SkeletonCard,
+  SkeletonForm,
+  SkeletonHeader,
+  SkeletonRegion,
+} from "@/components/ui/skeleton";
 import { createPrismaBoardingQueries } from "@/infrastructure/boarding/prisma-boarding-queries";
 import { createPrismaTicketOfficeQueries } from "@/infrastructure/boarding/prisma-ticket-office-queries";
 import { getCurrentStaffPost } from "@/lib/auth/auth";
@@ -90,8 +96,13 @@ export default function TaquillaPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex w-full max-w-3xl flex-1 items-center px-4 py-6">
-          <p className="text-ink-muted text-sm">Cargando taquilla…</p>
+        <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-6">
+          <SkeletonRegion label="Cargando taquilla…" className="space-y-4">
+            <SkeletonHeader />
+            <SkeletonCard lines={2} />
+            <SkeletonForm fields={2} />
+            <SkeletonCard lines={3} />
+          </SkeletonRegion>
         </main>
       }
     >

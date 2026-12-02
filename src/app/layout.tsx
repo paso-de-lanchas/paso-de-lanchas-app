@@ -18,7 +18,7 @@ const headingFont = Space_Grotesk({
 
 export const metadata: Metadata = {
   title: { default: "Paso de Lanchas", template: "%s · Paso de Lanchas" },
-  description: "Paso de lanchas y transbordador Coatzacoalcos ⇄ Villa Allende",
+  description: "Paso de lanchas y transbordador Coatzacoalcos y Villa Allende",
   applicationName: "Paso de Lanchas",
 };
 

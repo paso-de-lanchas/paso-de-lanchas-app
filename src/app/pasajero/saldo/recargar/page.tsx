@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { createGetOnlinePaymentStatus } from "@/application/payments/get-online-payment-status";
+import { SkeletonForm, SkeletonHeader, SkeletonRegion } from "@/components/ui/skeleton";
 import { PrismaPaymentRepository } from "@/infrastructure/payments/prisma-payment-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -83,8 +84,11 @@ export default function OnlineTopUpPage(props: OnlineTopUpPageProps) {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex w-full max-w-2xl flex-1 items-center px-4 py-6">
-          <p className="text-ink-muted text-sm">Cargando recarga...</p>
+        <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 py-6">
+          <SkeletonRegion label="Cargando recarga…" className="space-y-5">
+            <SkeletonHeader hasSubtitle={false} />
+            <SkeletonForm fields={2} />
+          </SkeletonRegion>
         </main>
       }
     >

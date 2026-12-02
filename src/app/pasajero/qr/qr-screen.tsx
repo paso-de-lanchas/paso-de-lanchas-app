@@ -4,6 +4,7 @@ import { del, get, set } from "idb-keyval";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 
+import { SkeletonQr } from "@/components/ui/skeleton";
 import { buildQrPayload, timeStepAt } from "@/domain/qr/qr-payload";
 import { codeForTimeStep } from "@/infrastructure/qr/totp";
 
@@ -127,7 +128,7 @@ export function QrScreen({ userId }: { userId: string }) {
     <main className="mx-auto flex max-w-md flex-col items-center gap-4 p-6">
       <h1 className="font-heading text-brand text-2xl font-bold">Mi código QR</h1>
 
-      {status === "loading" && <p className="text-ink-muted">Preparando tu QR…</p>}
+      {status === "loading" && <SkeletonQr hideHeading />}
 
       {status === "offline" && (
         <p role="alert" className="text-ink text-center">

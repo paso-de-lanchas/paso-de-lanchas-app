@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { createListDrivers } from "@/application/drivers/list-drivers";
+import { SkeletonHeader, SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
 import { PrismaDriverRepository } from "@/infrastructure/drivers/prisma-driver.repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -146,8 +147,11 @@ export default async function ChoferesPage({ searchParams }: ChoferesPageProps) 
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-          <div className="text-ink-muted text-sm">Cargando choferes...</div>
+        <main className="mx-auto max-w-6xl px-4 py-8">
+          <SkeletonRegion label="Cargando choferes…" className="space-y-6">
+            <SkeletonHeader showBack={false} hasSubtitle={false} />
+            <SkeletonTable rows={5} cols={5} showFilters />
+          </SkeletonRegion>
         </main>
       }
     >

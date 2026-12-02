@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { createListAuditLogs, type AuditLogFilters } from "@/application/audit/list-audit-logs";
-import { SectionLoading } from "@/components/section-loading";
+import { SkeletonHeader, SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
 import { auditActionLabel } from "@/domain/audit/audit-log";
 import { createPrismaAuditLogReader } from "@/infrastructure/audit/prisma-audit-log-reader";
 import { requireRole } from "@/lib/auth/require-role";
@@ -25,7 +25,16 @@ const FIELD_LABELS: Record<string, string> = {
 /** Bitácora de auditoría, solo lectura (RF-122 a RF-124). */
 export default function AuditLogPage({ searchParams }: PageProps<"/superadmin/bitacora">) {
   return (
-    <Suspense fallback={<SectionLoading />}>
+    <Suspense
+      fallback={
+        <main className="mx-auto w-full max-w-6xl px-4 py-8">
+          <SkeletonRegion label="Cargando bitácora…" className="space-y-6">
+            <SkeletonHeader />
+            <SkeletonTable rows={6} cols={6} showFilters />
+          </SkeletonRegion>
+        </main>
+      }
+    >
       <AuditLogList searchParams={searchParams} />
     </Suspense>
   );

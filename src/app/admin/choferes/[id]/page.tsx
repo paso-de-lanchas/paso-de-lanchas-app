@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { createGetDriverDetail } from "@/application/drivers/list-drivers";
+import { SkeletonCard, SkeletonHeader, SkeletonRegion } from "@/components/ui/skeleton";
 import { PrismaDriverRepository } from "@/infrastructure/drivers/prisma-driver.repository";
 import { requireRole } from "@/lib/auth/require-role";
 import { DriverDetailClient } from "./driver-detail-client";
@@ -51,8 +52,12 @@ export default function ChoferDetailPage({ params }: ChoferDetailPageProps) {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
-          <div className="text-ink-muted text-sm">Cargando detalle de chofer...</div>
+        <main className="mx-auto max-w-5xl px-4 py-8">
+          <SkeletonRegion label="Cargando detalle de chofer…" className="space-y-6">
+            <SkeletonHeader showBack={false} hasSubtitle={false} />
+            <SkeletonCard lines={3} />
+            <SkeletonCard lines={3} hasAction />
+          </SkeletonRegion>
         </main>
       }
     >

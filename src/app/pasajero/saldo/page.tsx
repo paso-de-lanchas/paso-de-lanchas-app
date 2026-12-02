@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { createGetBalance } from "@/application/wallet/get-balance";
 import { createListTransactions } from "@/application/wallet/list-transactions";
+import { Skeleton, SkeletonHeader, SkeletonList, SkeletonRegion } from "@/components/ui/skeleton";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -145,8 +146,17 @@ export default function PassengerWalletPage(props: PassengerWalletPageProps) {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex w-full max-w-2xl flex-1 items-center px-4 py-6">
-          <p className="text-ink-muted text-sm">Cargando saldo...</p>
+        <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 py-6">
+          <SkeletonRegion label="Cargando saldo…" className="space-y-5">
+            <SkeletonHeader hasSubtitle={false} />
+            <div className="border-line space-y-2 rounded-2xl border bg-white p-5 shadow-xs">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-9 w-40" />
+            </div>
+            <Skeleton className="h-12 w-full rounded-xl" />
+            <Skeleton className="h-5 w-32" />
+            <SkeletonList count={3} lines={2} />
+          </SkeletonRegion>
         </main>
       }
     >

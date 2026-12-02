@@ -1,5 +1,5 @@
 /** Piezas comunes de los formularios (login, registro, contraseñas, superadmin). */
-import { CircleAlert, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
 
 import { PasswordInput } from "@/components/forms/password-input";
 
@@ -9,10 +9,46 @@ export const inputClass =
 
 /** Botón principal: se hunde al presionarlo; solo se deshabilita mientras se envía. */
 export const submitClass =
-  "pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex h-14 w-full items-center justify-center gap-2 rounded-2xl text-lg font-bold text-white outline-none focus-visible:ring-4 disabled:cursor-progress disabled:opacity-80";
+  "pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex h-14 w-full cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-2xl text-lg font-bold text-white outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-80";
+
+/** Enlace de acción principal (misma presencia que el botón principal). */
+export const primaryLinkClass =
+  "pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex h-14 w-full cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-2xl text-lg font-bold text-white outline-none focus-visible:ring-4";
+
+/** Enlace inline dentro de texto. */
+export const linkClass =
+  "text-brand-accent decoration-brand-accent/40 hover:decoration-brand-accent cursor-pointer rounded font-bold underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40";
+
+/** Enlace independiente con área táctil mínima de 44 px. */
+export const standaloneLinkClass =
+  "text-brand-accent decoration-brand-accent/40 hover:decoration-brand-accent inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded font-bold underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40";
 
 /** Etiqueta de campo. */
 export const labelClass = "text-ink text-[15px] font-bold";
+
+export function SubmitButton({
+  pending,
+  pendingLabel,
+  disabled,
+  children,
+}: {
+  pending: boolean;
+  pendingLabel: string;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="submit"
+      disabled={pending || disabled}
+      aria-busy={pending}
+      className={submitClass}
+    >
+      {pending && <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />}
+      {pending ? pendingLabel : children}
+    </button>
+  );
+}
 
 export function FieldError({ message, id }: { message?: string; id: string }) {
   if (!message) return null;
@@ -55,10 +91,13 @@ export function SuccessBox({ title, children }: { title: string; children: React
   return (
     <div
       role="status"
-      className="bg-success-bg text-success-ink appear flex flex-col gap-2 rounded-2xl p-4 text-left"
+      className="bg-success-bg text-success-ink appear flex items-start gap-2.5 rounded-2xl p-4 text-left text-sm leading-relaxed"
     >
-      <p className="font-bold">{title}</p>
-      {children}
+      <CircleCheck className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+      <div className="flex flex-col gap-2">
+        <p className="text-[15px] font-bold">{title}</p>
+        {children}
+      </div>
     </div>
   );
 }
@@ -69,10 +108,18 @@ interface PasswordFieldProps {
   autoComplete: "current-password" | "new-password";
   error?: string;
   help?: string;
+  minLength?: number;
 }
 
 /** Campo de contraseña con mostrar/ocultar. La etiqueta va aparte para que su nombre sea solo `label`. */
-export function PasswordField({ name, label, autoComplete, error, help }: PasswordFieldProps) {
+export function PasswordField({
+  name,
+  label,
+  autoComplete,
+  error,
+  help,
+  minLength,
+}: PasswordFieldProps) {
   const describedBy = [help && `${name}-help`, `${name}-error`].filter(Boolean).join(" ");
   return (
     <div className="flex flex-col gap-1.5">
@@ -84,6 +131,7 @@ export function PasswordField({ name, label, autoComplete, error, help }: Passwo
         name={name}
         autoComplete={autoComplete}
         required
+        minLength={minLength}
         maxLength={128}
         aria-invalid={!!error}
         aria-describedby={describedBy}

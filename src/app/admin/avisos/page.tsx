@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { SkeletonForm, SkeletonList, SkeletonRegion } from "@/components/ui/skeleton";
 import {
   formatAnnouncementDateTime,
   isAnnouncementActive,
@@ -68,7 +69,14 @@ export default function AdminAnnouncementsPage() {
         </p>
       </header>
 
-      <Suspense fallback={<p className="text-ink-muted text-sm">Cargando avisos...</p>}>
+      <Suspense
+        fallback={
+          <SkeletonRegion label="Cargando avisos…" className="space-y-6">
+            <SkeletonForm fields={3} />
+            <SkeletonList count={2} lines={2} />
+          </SkeletonRegion>
+        }
+      >
         <AnnouncementsContent />
       </Suspense>
     </main>

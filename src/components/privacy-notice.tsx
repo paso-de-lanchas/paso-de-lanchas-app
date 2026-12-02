@@ -9,7 +9,7 @@ export function PrivacyNoticeContent() {
     <div className="space-y-3 text-xs leading-relaxed text-slate-700">
       <p>
         <strong className="text-slate-900">1. Responsable del tratamiento:</strong> Servicio de
-        Transporte Fluvial <strong>Paso de Lanchas Coatzacoalcos ⇄ Villa Allende</strong>, con
+        Transporte Fluvial <strong>Paso de Lanchas Coatzacoalcos y Villa Allende</strong>, con
         domicilio operativo en los muelles de Coatzacoalcos y Villa Allende, Veracruz, México, es
         responsable del uso y protección de sus datos personales conforme a la Ley Federal de
         Protección de Datos Personales en Posesión de los Particulares (LFPDPPP).

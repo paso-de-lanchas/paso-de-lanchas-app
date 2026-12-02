@@ -2,7 +2,12 @@
 
 import { useActionState } from "react";
 
-import { FormAlert, NEW_PASSWORD_HELP, PasswordField, submitClass } from "@/components/form-fields";
+import {
+  FormAlert,
+  NEW_PASSWORD_HELP,
+  PasswordField,
+  SubmitButton,
+} from "@/components/form-fields";
 
 import { changePasswordAction, type ChangePasswordState } from "./actions";
 
@@ -14,7 +19,7 @@ export function ChangePasswordForm({ temporary }: { temporary: boolean }) {
   const errors = state.fieldErrors ?? {};
 
   return (
-    <form action={formAction} className="flex w-full flex-col gap-4 text-left">
+    <form action={formAction} className="flex w-full flex-col gap-5 text-left">
       <PasswordField
         name="currentPassword"
         label={temporary ? "Contraseña temporal" : "Contraseña actual"}
@@ -35,10 +40,10 @@ export function ChangePasswordForm({ temporary }: { temporary: boolean }) {
         error={errors.confirmPassword}
       />
       <FormAlert message={state.error} />
-      <button type="submit" disabled={pending} className={submitClass}>
-        {pending ? "Guardando…" : "Cambiar contraseña"}
-      </button>
-      <p className="text-ink-muted text-center text-sm">
+      <SubmitButton pending={pending} pendingLabel="Guardando…">
+        Cambiar contraseña
+      </SubmitButton>
+      <p className="text-ink-muted text-center text-sm leading-relaxed">
         Al cambiarla se cierran tus sesiones en otros dispositivos.
       </p>
     </form>

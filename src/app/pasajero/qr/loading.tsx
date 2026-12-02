@@ -1,3 +1,9 @@
+import { SkeletonQr } from "@/components/ui/skeleton";
+
 export default function Loading() {
-  return <p className="text-ink-muted p-6 text-center">Preparando tu QR…</p>;
+  return (
+    <main className="mx-auto flex max-w-md flex-col items-center gap-4 p-6">
+      <SkeletonQr />
+    </main>
+  );
 }

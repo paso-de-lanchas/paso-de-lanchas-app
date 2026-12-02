@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { createGetCashDesk, createGetDayDashboard } from "@/application/cash/cash-desk";
 import type { CashShiftView } from "@/application/cash/ports";
+import { SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
 import { Money } from "@/domain/shared/money";
 import { PrismaCashShiftRepository } from "@/infrastructure/cash/prisma-cash-shift-repository";
 import { requireRole } from "@/lib/auth/require-role";
@@ -146,7 +147,14 @@ export default function CashDeskPage() {
         <h1 className="font-heading text-ink mt-1 text-2xl font-bold">Caja</h1>
         <p className="text-ink-muted text-xs">Corte de tu turno y resumen del día.</p>
       </header>
-      <Suspense fallback={<p className="text-ink-muted text-sm">Cargando caja…</p>}>
+      <Suspense
+        fallback={
+          <SkeletonRegion label="Cargando caja…" className="space-y-5">
+            <SkeletonTable rows={4} cols={2} />
+            <SkeletonTable rows={3} cols={4} />
+          </SkeletonRegion>
+        }
+      >
         <CashDeskContent />
       </Suspense>
     </main>

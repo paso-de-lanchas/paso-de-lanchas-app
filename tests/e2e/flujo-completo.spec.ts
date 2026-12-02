@@ -35,7 +35,7 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   await passenger.getByLabel("Nombre completo").fill("Pasajera de punta a punta");
   await passenger.getByLabel("Correo electrónico").fill(email);
   await passenger.getByLabel("Celular").fill("921 555 0199");
-  await passenger.getByLabel("Contraseña").fill(password);
+  await passenger.getByLabel("Contraseña", { exact: true }).fill(password);
   await passenger.getByLabel("Leí y acepto el aviso de privacidad").check();
   await passenger.getByRole("button", { name: "Crear cuenta" }).click();
   await expect(passenger.getByText("Revisa tu correo")).toBeVisible();

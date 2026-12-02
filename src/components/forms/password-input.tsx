@@ -34,7 +34,7 @@ export function PasswordInput({
         aria-pressed={visible}
         aria-controls={id}
         aria-label={visible ? "Ocultar contraseña" : "Mostrar contraseña"}
-        className="text-ink-muted hover:text-ink focus-visible:ring-brand-accent/40 absolute inset-y-0 right-1 my-auto flex size-11 items-center justify-center rounded-lg outline-none focus-visible:ring-2"
+        className="pressable text-ink-muted hover:text-ink focus-visible:ring-brand-accent/40 absolute inset-y-0 right-1 my-auto flex size-11 cursor-pointer touch-manipulation items-center justify-center rounded-lg outline-none focus-visible:ring-2"
       >
         {visible ? (
           <EyeOff className="size-5" aria-hidden="true" />

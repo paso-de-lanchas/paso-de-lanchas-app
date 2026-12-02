@@ -1,17 +1,20 @@
 "use client";
 
-import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 
-import { FormAlert, inputClass, labelClass, submitClass } from "@/components/form-fields";
+import {
+  FormAlert,
+  inputClass,
+  labelClass,
+  linkClass,
+  standaloneLinkClass,
+  SubmitButton,
+} from "@/components/form-fields";
 import { PasswordInput } from "@/components/forms/password-input";
 
 import { loginAction, type LoginState } from "./actions";
-
-const linkClass =
-  "text-brand-accent decoration-brand-accent/40 hover:decoration-brand-accent rounded font-bold underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40";
 
 export function LoginForm() {
   const next = useSearchParams().get("next") ?? "";
@@ -54,17 +57,16 @@ export function LoginForm() {
           maxLength={256}
           className={inputClass}
         />
-        <Link href="/recuperar" className={`${linkClass} mt-1 self-end text-sm`}>
+        <Link href="/recuperar" className={`${standaloneLinkClass} self-end text-sm`}>
           ¿Olvidaste tu contraseña?
         </Link>
       </div>
 
       <FormAlert message={state.error} tone={state.tone} />
 
-      <button type="submit" disabled={pending} className={submitClass}>
-        {pending && <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />}
-        {pending ? "Entrando…" : "Iniciar sesión"}
-      </button>
+      <SubmitButton pending={pending} pendingLabel="Entrando…">
+        Iniciar sesión
+      </SubmitButton>
 
       <p className="text-ink-muted text-center text-[15px]">
         ¿No tienes cuenta?{" "}

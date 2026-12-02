@@ -7,7 +7,9 @@ import {
   FormAlert,
   NEW_PASSWORD_HELP,
   PasswordField,
-  submitClass,
+  primaryLinkClass,
+  standaloneLinkClass,
+  SubmitButton,
   SuccessBox,
 } from "@/components/form-fields";
 
@@ -22,17 +24,19 @@ export function ResetForm({ token }: { token: string }) {
 
   if (state.done) {
     return (
-      <SuccessBox title="¡Listo! Tu contraseña cambió.">
-        <p>Cerramos tus sesiones abiertas. Entra con tu contraseña nueva.</p>
-        <Link href="/login" className="font-bold underline">
+      <div className="flex w-full flex-col gap-5">
+        <SuccessBox title="¡Listo! Tu contraseña cambió.">
+          <p>Cerramos tus sesiones abiertas. Entra con tu contraseña nueva.</p>
+        </SuccessBox>
+        <Link href="/login" className={primaryLinkClass}>
           Iniciar sesión
         </Link>
-      </SuccessBox>
+      </div>
     );
   }
 
   return (
-    <form action={formAction} className="flex w-full flex-col gap-4 text-left">
+    <form action={formAction} className="flex w-full flex-col gap-5 text-left">
       <input type="hidden" name="token" value={token} />
       <PasswordField
         name="password"
@@ -49,13 +53,15 @@ export function ResetForm({ token }: { token: string }) {
       />
       <FormAlert message={state.error} />
       {state.error && (
-        <Link href="/recuperar" className="text-brand-accent text-center font-bold underline">
-          Pedir un enlace nuevo
-        </Link>
+        <div className="text-center">
+          <Link href="/recuperar" className={`${standaloneLinkClass} text-[15px]`}>
+            Pedir un enlace nuevo
+          </Link>
+        </div>
       )}
-      <button type="submit" disabled={pending} className={submitClass}>
-        {pending ? "Guardando…" : "Guardar contraseña"}
-      </button>
+      <SubmitButton pending={pending} pendingLabel="Guardando…">
+        Guardar contraseña
+      </SubmitButton>
     </form>
   );
 }

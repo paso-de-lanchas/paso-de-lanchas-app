@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { createListMyTrips } from "@/application/passenger-info/list-my-trips";
+import { SkeletonHeader, SkeletonList, SkeletonRegion } from "@/components/ui/skeleton";
 import { PrismaPassengerInfoRepository } from "@/infrastructure/passenger-info/prisma-passenger-info-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -126,7 +127,16 @@ async function MyTripsContent({ searchParams }: MyTripsPageProps) {
 // La sesión se lee dentro de <Suspense> (cacheComponents de Next.js 16).
 export default function MyTripsPage({ searchParams }: MyTripsPageProps) {
   return (
-    <Suspense fallback={<p className="text-ink-muted px-4 py-6 text-sm">Cargando viajes…</p>}>
+    <Suspense
+      fallback={
+        <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-6">
+          <SkeletonRegion label="Cargando viajes…" className="space-y-6">
+            <SkeletonHeader />
+            <SkeletonList count={4} lines={2} />
+          </SkeletonRegion>
+        </main>
+      }
+    >
       <MyTripsContent searchParams={searchParams} />
     </Suspense>
   );
