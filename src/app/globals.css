@@ -2,16 +2,27 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* Colores del prototipo (Claude Design). Úsalos como clases: bg-brand, text-ink, etc. */
+/* Colores del prototipo (Claude Design) y del logo. Úsalos como clases: bg-brand, text-ink, etc. */
 :root {
   --brand: #0b3c5d;
+  --brand-hover: #082f49;
   --brand-accent: #0b5e70;
   --surface: #f3f6f8;
   --ink: #0f2433;
   --ink-muted: #4a5b68;
   --line: #d5dee5;
+  /* Borde de campos: 3.3:1 sobre blanco (WCAG 1.4.11 pide 3:1 en controles). */
+  --line-strong: #7c8f9c;
   --success-bg: #e3f2e8;
   --success-ink: #1e4d2e;
+  --danger-bg: #fbe4e4;
+  --danger-ink: #7a1414;
+  --warning-bg: #fff1d6;
+  --warning-ink: #5c3900;
+  /* Colores del logo (lanchas, olas y sol): solo acentos, nunca texto sobre blanco. */
+  --sea: #0a88b8;
+  --sky: #46c2dc;
+  --sun: #f5ad0a;
   --background: var(--surface);
   --foreground: var(--ink);
   --card: #ffffff;
@@ -22,18 +33,64 @@
 
 @theme inline {
   --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
   --color-brand-accent: var(--brand-accent);
   --color-surface: var(--surface);
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-success-bg: var(--success-bg);
   --color-success-ink: var(--success-ink);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-ink: var(--danger-ink);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-ink: var(--warning-ink);
+  --color-sea: var(--sea);
+  --color-sky: var(--sky);
+  --color-sun: var(--sun);
   --font-sans: var(--font-body), system-ui, sans-serif;
   --font-heading: var(--font-heading-src), system-ui, sans-serif;
+}
+
+/* Curvas de movimiento (Emil Kowalski): ease-out fuerte para que la respuesta se sienta inmediata. */
+@theme {
+  --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 body {
   background: var(--surface);
   color: var(--ink);
+}
+
+/* Botones y elementos que se presionan: se hunden un poco al tocarlos (respuesta táctil). */
+.pressable {
+  transition:
+    transform 160ms var(--ease-snappy),
+    background-color 150ms ease;
+}
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Avisos que aparecen (errores del formulario): entran sin brincar desde la nada. */
+.appear {
+  transition:
+    opacity 200ms var(--ease-snappy),
+    transform 200ms var(--ease-snappy);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable:active:not(:disabled) {
+    transform: none;
+  }
+  .appear {
+    @starting-style {
+      transform: none;
+    }
+  }
 }

@@ -24,6 +24,9 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#0B3C5D",
+  // La app ocupa toda la pantalla (incluida la zona del notch); el contenido respeta
+  // env(safe-area-inset-*) donde hace falta.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

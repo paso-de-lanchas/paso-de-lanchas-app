@@ -22,7 +22,7 @@ test("un pasajero se registra, confirma su correo e inicia sesión", async ({ pa
   // Sin confirmar, todavía no puede entrar.
   await page.goto("/login");
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Contraseña").fill(password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
   await expect(page.getByText("Confirma tu correo con el enlace")).toBeVisible();
 
@@ -41,7 +41,7 @@ test("un pasajero se registra, confirma su correo e inicia sesión", async ({ pa
 
   await page.goto("/login");
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Contraseña").fill(password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
   await expect(page).toHaveURL(/\/pasajero$/);
 });
