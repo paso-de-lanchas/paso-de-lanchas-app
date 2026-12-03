@@ -5,6 +5,7 @@ import type {
   WalletMovementInput,
   WalletRecord,
   WalletRepository,
+  WalletTransactionFilter,
   WalletTransactionItem,
   WalletTransactionPage,
   WalletTransactionReceipt,
@@ -32,6 +33,7 @@ const transactionSelect = {
   balanceAfter: true,
   reason: true,
   createdAt: true,
+  performedBy: { select: { fullName: true } },
   cashShift: {
     select: {
       id: true,
@@ -45,6 +47,20 @@ const transactionSelect = {
           dock: { select: { name: true } },
         },
       },
+      boardings: {
+        orderBy: { seatNumber: "asc" as const },
+        take: 1,
+        select: {
+          seatNumber: true,
+          departure: {
+            select: {
+              vessel: { select: { name: true, kind: true } },
+              originDock: { select: { name: true } },
+              destinationDock: { select: { name: true } },
+            },
+          },
+        },
+      },
     },
   },
 } as const;
@@ -56,9 +72,22 @@ function mapTransaction(row: {
   balanceAfter: { toString(): string };
   reason: string | null;
   createdAt: Date;
+  performedBy?: { fullName: string } | null;
   cashShift: { id: string; dock: { name: string } } | null;
-  sale: { cashShift: { dock: { name: string } } | null } | null;
+  sale: {
+    cashShift: { dock: { name: string } } | null;
+    boardings?: Array<{
+      seatNumber: number;
+      departure: {
+        vessel: { name: string; kind: "BOAT" | "FERRY" };
+        originDock: { name: string };
+        destinationDock: { name: string };
+      };
+    }>;
+  } | null;
 }): WalletTransactionItem {
+  const firstBoarding = row.sale?.boardings?.[0] ?? null;
+  const originDockName = firstBoarding?.departure.originDock.name ?? null;
   return {
     id: row.id,
     type: row.type,
@@ -66,8 +95,30 @@ function mapTransaction(row: {
     balanceAfterCents: Money.fromPesos(row.balanceAfter).cents,
     reason: row.reason,
     createdAt: row.createdAt,
-    dockName: row.cashShift?.dock.name ?? row.sale?.cashShift?.dock.name ?? null,
+    dockName: row.cashShift?.dock.name ?? row.sale?.cashShift?.dock.name ?? originDockName,
+    vesselName: firstBoarding?.departure.vessel.name ?? null,
+    vesselKind: firstBoarding?.departure.vessel.kind ?? null,
+    originDockName,
+    destinationDockName: firstBoarding?.departure.destinationDock.name ?? null,
+    seatNumber: firstBoarding?.seatNumber ?? null,
+    performedByName: row.performedBy?.fullName ?? null,
   };
+}
+
+function transactionTypeWhere(filter: WalletTransactionFilter): Prisma.WalletTransactionWhereInput {
+  switch (filter) {
+    case "TRIPS":
+      return { type: "FARE_CHARGE" };
+    case "TOPUPS":
+      return { type: { in: ["TOPUP_CASH", "TOPUP_ONLINE"] } };
+    case "REFUNDS":
+      return { type: "REFUND" };
+    case "ADJUSTMENTS":
+      return { type: "ADJUSTMENT" };
+    case "ALL":
+    default:
+      return {};
+  }
 }
 
 function mapPassenger(row: {
@@ -163,7 +214,11 @@ export class PrismaWalletRepository implements WalletRepository<Prisma.Transacti
     return passenger?.wallet ? mapPassenger(passenger) : null;
   }
 
-  async listTransactions(userId: string, page: number): Promise<WalletTransactionPage> {
+  async listTransactions(
+    userId: string,
+    page: number,
+    filter: WalletTransactionFilter = "ALL",
+  ): Promise<WalletTransactionPage> {
     const wallet = await this.db.wallet.findUnique({
       where: { userId },
       select: { id: true },
@@ -172,15 +227,23 @@ export class PrismaWalletRepository implements WalletRepository<Prisma.Transacti
       throw new DomainError("WALLET_NOT_FOUND", "No se encontró el monedero del pasajero.");
     }
 
-    const [rows, totalItems] = await Promise.all([
+    const where: Prisma.WalletTransactionWhereInput = {
+      walletId: wallet.id,
+      ...transactionTypeWhere(filter),
+    };
+
+    const [rows, totalItems, adjustmentCount] = await Promise.all([
       this.db.walletTransaction.findMany({
-        where: { walletId: wallet.id },
+        where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: (page - 1) * PAGE_SIZE,
         take: PAGE_SIZE,
         select: transactionSelect,
       }),
-      this.db.walletTransaction.count({ where: { walletId: wallet.id } }),
+      this.db.walletTransaction.count({ where }),
+      this.db.walletTransaction.count({
+        where: { walletId: wallet.id, type: "ADJUSTMENT" },
+      }),
     ]);
 
     return {
@@ -189,6 +252,7 @@ export class PrismaWalletRepository implements WalletRepository<Prisma.Transacti
       pageSize: PAGE_SIZE,
       totalItems,
       totalPages: Math.ceil(totalItems / PAGE_SIZE),
+      hasAdjustments: adjustmentCount > 0,
     };
   }
 

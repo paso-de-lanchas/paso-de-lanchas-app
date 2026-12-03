@@ -49,7 +49,7 @@ export interface BoardingConfirmation {
   balanceAfterCents: number;
   /** Si se cobró con descuento, para que el admin revise la credencial (RF-050). */
   discountType: DiscountType | null;
-  vehicle: { plate: string; vehicleTypeName: string } | null;
+  vehicle: { plate: string; vehicleTypeName: string; color?: string | null } | null;
   departureClosed: boolean;
 }
 
@@ -63,6 +63,7 @@ export interface BoardWithQrDeps<Tx> {
 const vehicleOption = (v: BoardingVehicle) => ({
   id: v.id,
   plate: v.plate,
+  color: v.color ?? null,
   description: v.description,
   vehicleTypeName: v.vehicleTypeName,
 });
@@ -251,7 +252,11 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           balanceAfterCents: created.balanceAfter.cents,
           discountType,
           vehicle: vehicle
-            ? { plate: vehicle.plate, vehicleTypeName: vehicle.vehicleTypeName }
+            ? {
+                plate: vehicle.plate,
+                vehicleTypeName: vehicle.vehicleTypeName,
+                color: vehicle.color ?? null,
+              }
             : null,
           departureClosed: occupied.departureClosed,
         };

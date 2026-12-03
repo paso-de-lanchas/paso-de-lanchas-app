@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 
+import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+
 import { scanQrAction, type ScanState } from "./actions";
 
 const CAMERA_ELEMENT_ID = "qr-camera";
@@ -185,9 +187,18 @@ export function ScanPanel({ isFerry, disabled }: { isFerry: boolean; disabled: b
                 name="vehicleId"
                 value={v.id}
                 disabled={pending}
-                className="rounded-xl border border-sky-400 bg-white px-4 py-3 text-left text-sm disabled:opacity-60"
+                className="flex items-center gap-3 rounded-xl border border-sky-400 bg-white px-4 py-3 text-left text-sm disabled:opacity-60"
               >
-                <span className="font-bold">{v.plate}</span> · {v.vehicleTypeName} · {v.description}
+                <VehicleIcon
+                  typeName={v.vehicleTypeName}
+                  color={v.color}
+                  variant="badge"
+                  size="sm"
+                />
+                <span>
+                  <span className="font-bold">{v.plate}</span> · {v.vehicleTypeName} ·{" "}
+                  {v.description}
+                </span>
               </button>
             ))}
           </div>
@@ -239,10 +250,20 @@ function ScanResult({ state }: { state: ScanState }) {
           )}
         </dl>
         {c.vehicle && (
-          <p className="mt-3 rounded-xl border border-sky-300 bg-sky-100/90 p-3 text-sm font-bold text-sky-950">
-            Verifica el vehículo a la vista: {c.vehicle.vehicleTypeName} · placas{" "}
-            <span className="font-mono tracking-wide">{c.vehicle.plate}</span>
-          </p>
+          <div className="mt-3 flex items-center gap-3 rounded-xl border border-sky-300 bg-sky-100/90 p-3 text-sm font-bold text-sky-950">
+            <VehicleIcon
+              typeName={c.vehicle.vehicleTypeName}
+              color={c.vehicle.color}
+              variant="badge"
+              size="md"
+              className="bg-white"
+            />
+            <p>
+              Verifica el vehículo a la vista: {c.vehicle.vehicleTypeName}
+              {c.vehicle.color ? ` (${c.vehicle.color})` : ""} · placas{" "}
+              <span className="font-mono tracking-wide">{c.vehicle.plate}</span>
+            </p>
+          </div>
         )}
         {c.discountType && (
           <p className="mt-3 rounded-xl bg-amber-100 p-3 text-sm font-bold text-amber-950">

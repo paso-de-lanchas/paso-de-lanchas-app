@@ -440,6 +440,7 @@ export class PrismaBoardingStore
       vehicleTypeId: v.vehicleType.id,
       vehicleTypeName: v.vehicleType.name,
       plate: v.plate,
+      color: v.color,
       description: `${v.brand} ${v.model} ${v.color}`,
     }));
   }

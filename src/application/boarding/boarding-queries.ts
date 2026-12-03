@@ -31,6 +31,7 @@ export interface PassengerBoardingView {
   boardedAt: string;
   vehiclePlate: string | null;
   vehicleTypeName: string | null;
+  vehicleColor: string | null;
   estimatedDepartureMinutes: number | null;
   estimatedDepartureLabel: string | null;
 }

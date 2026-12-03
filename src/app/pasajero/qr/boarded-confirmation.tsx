@@ -4,6 +4,7 @@ import { Check, Map as MapIcon } from "lucide-react";
 import Link from "next/link";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
+import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import type { FareCategory } from "@/domain/fares/fare";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -124,9 +125,17 @@ export function BoardedConfirmation({
         {boarding.vehiclePlate && (
           <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
             <span className="text-ink-muted">Vehículo</span>
-            <span className="text-ink text-right font-bold">
-              {boarding.vehiclePlate}
-              {boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}
+            <span className="flex items-center gap-2.5 text-right">
+              <VehicleIcon
+                typeName={boarding.vehicleTypeName}
+                color={boarding.vehicleColor}
+                variant="badge"
+                size="sm"
+              />
+              <span className="text-ink font-bold">
+                {boarding.vehiclePlate}
+                {boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}
+              </span>
             </span>
           </div>
         )}

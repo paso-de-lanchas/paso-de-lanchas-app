@@ -1,20 +1,54 @@
+import { ChevronLeft } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { systemClock } from "@/application/shared/ports";
 import {
   createListActiveVehicleTypes,
   createListMyVehicles,
 } from "@/application/vehicles/list-my-vehicles";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { PrismaVehicleFareProvider } from "@/infrastructure/vehicles/prisma-vehicle-fare-provider";
 import { PrismaVehicleRepository } from "@/infrastructure/vehicles/prisma-vehicle-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
-import { VehicleForm } from "./vehicle-form";
+import { type VehicleCardView, VehiclesGallery } from "./vehicles-gallery";
 
 export const metadata: Metadata = { title: "Mis vehículos" };
 
-export default async function PassengerVehiclesPage() {
+function VehiclesLoadingFallback() {
+  return (
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-6">
+      <SkeletonRegion label="Cargando tus vehículos…" className="flex flex-col gap-3.5">
+        <div className="flex items-center gap-2.5">
+          <Skeleton className="size-11 shrink-0 rounded-full" />
+          <Skeleton className="h-7 w-40" />
+        </div>
+        <Skeleton className="h-4 w-full" />
+        <div className="border-line flex items-center gap-3 rounded-2xl border bg-white p-3.5">
+          <Skeleton className="size-12 shrink-0 rounded-xl" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3.5 w-32" />
+          </div>
+          <Skeleton className="size-11 shrink-0 rounded-[10px]" />
+        </div>
+        <div className="border-line flex items-center gap-3 rounded-2xl border bg-white p-3.5">
+          <Skeleton className="size-12 shrink-0 rounded-xl" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-3.5 w-28" />
+          </div>
+          <Skeleton className="size-11 shrink-0 rounded-[10px]" />
+        </div>
+        <Skeleton className="h-[54px] w-full rounded-[14px]" />
+      </SkeletonRegion>
+    </main>
+  );
+}
+
+async function PassengerVehiclesContent() {
   const sessionUser = await requireRole("PASSENGER");
   const vehicleRepo = new PrismaVehicleRepository();
   const fareProvider = new PrismaVehicleFareProvider();
@@ -31,70 +65,40 @@ export default async function PassengerVehiclesPage() {
     listActiveTypes(),
   ]);
 
+  const vehicleViews: VehicleCardView[] = vehicles.map((vehicle) => ({
+    id: vehicle.id,
+    vehicleTypeName: vehicle.vehicleTypeName,
+    brand: vehicle.brand,
+    model: vehicle.model,
+    color: vehicle.color,
+    plate: vehicle.plate,
+    formattedFare: vehicle.formattedFare,
+  }));
+
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 px-4 py-6">
-      <header>
-        <Link href="/pasajero" className="text-brand text-xs font-bold hover:underline">
-          ← Volver a Pasajero
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-6">
+      <header className="flex items-center gap-2.5">
+        <Link
+          href="/pasajero"
+          aria-label="Volver al inicio"
+          className="pressable border-line text-ink hover:border-brand/40 focus-visible:ring-brand-accent/40 flex size-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full border bg-white outline-none focus-visible:ring-4"
+        >
+          <ChevronLeft className="size-5" aria-hidden="true" />
         </Link>
-        <h1 className="font-heading text-ink mt-1 text-2xl font-bold">Mis vehículos</h1>
-        <p className="text-ink-muted text-xs">
-          Registra tus vehículos para abordar el transbordador con su tarifa vigente (RF-039 a
-          RF-042).
-        </p>
+        <h1 className="font-heading text-brand text-[22px] leading-tight font-bold tracking-[-0.02em]">
+          Mis vehículos
+        </h1>
       </header>
 
-      <section aria-labelledby="registered-vehicles-heading" className="space-y-3">
-        <h2 id="registered-vehicles-heading" className="font-heading text-ink text-lg font-bold">
-          Vehículos registrados ({vehicles.length})
-        </h2>
-
-        {vehicles.length === 0 ? (
-          <div className="border-line text-ink-muted rounded-2xl border bg-white p-5 text-sm shadow-xs">
-            Aún no tienes vehículos registrados. Agrega uno en el formulario de abajo.
-          </div>
-        ) : (
-          <ul className="space-y-3">
-            {vehicles.map((vehicle) => (
-              <li
-                key={vehicle.id}
-                className="border-line flex items-center justify-between gap-3 rounded-2xl border bg-white p-4 shadow-xs"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="bg-brand/10 text-brand rounded-lg px-2 py-0.5 font-mono text-xs font-bold">
-                      {vehicle.plate}
-                    </span>
-                    <span className="text-ink-muted text-xs font-semibold">
-                      {vehicle.vehicleTypeName}
-                    </span>
-                  </div>
-                  <p className="text-ink truncate text-sm font-bold">
-                    {vehicle.brand} {vehicle.model} · {vehicle.color}
-                  </p>
-                  <p className="text-brand text-xs font-bold">
-                    Tarifa vigente: {vehicle.formattedFare ?? "Pendiente de configurar"}
-                  </p>
-                </div>
-
-                <Link
-                  href={`/pasajero/vehiculos/${vehicle.id}`}
-                  className="border-line text-brand hover:border-brand shrink-0 rounded-xl border px-3 py-2 text-xs font-bold transition"
-                >
-                  Editar
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="add-vehicle-heading" className="space-y-3">
-        <h2 id="add-vehicle-heading" className="font-heading text-ink text-lg font-bold">
-          Registrar nuevo vehículo
-        </h2>
-        <VehicleForm mode="create" vehicleTypes={vehicleTypes} />
-      </section>
+      <VehiclesGallery vehicles={vehicleViews} vehicleTypes={vehicleTypes} />
     </main>
+  );
+}
+
+export default function PassengerVehiclesPage() {
+  return (
+    <Suspense fallback={<VehiclesLoadingFallback />}>
+      <PassengerVehiclesContent />
+    </Suspense>
   );
 }

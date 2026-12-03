@@ -15,6 +15,7 @@ import type {
   PassengerWalletSummary,
   WalletMovementInput,
   WalletRepository,
+  WalletTransactionFilter,
   WalletTransactionItem,
 } from "./ports";
 import { createSearchPassenger } from "./search-passenger";
@@ -40,6 +41,7 @@ class FakeWalletRepository implements WalletRepository<string> {
   creditConflicts = 0;
   creditFailure: Error | null = null;
   lastSearchContact: string | null = null;
+  lastFilter: WalletTransactionFilter | undefined = undefined;
   shiftCalls = 0;
   creditCalls = 0;
   debitCalls = 0;
@@ -66,7 +68,8 @@ class FakeWalletRepository implements WalletRepository<string> {
     return userId === this.passenger?.id ? this.passenger : null;
   }
 
-  async listTransactions(_userId: string, page: number) {
+  async listTransactions(_userId: string, page: number, filter?: WalletTransactionFilter) {
+    this.lastFilter = filter;
     return {
       items: this.transactions,
       page,
@@ -171,6 +174,12 @@ describe("wallet use cases", () => {
       totalItems: 1,
       items: [{ type: "TOPUP_CASH" }],
     });
+    await expect(listTransactions(PASSENGER_ID, "1", "TRIPS")).resolves.toMatchObject({ page: 1 });
+    expect(repo.lastFilter).toBe("TRIPS");
+    await expect(listTransactions(PASSENGER_ID, "1", "INVALIDO")).resolves.toMatchObject({
+      page: 1,
+    });
+    expect(repo.lastFilter).toBe("ALL");
     await expect(listTransactions(PASSENGER_ID, "0")).rejects.toBeInstanceOf(InputError);
   });
 

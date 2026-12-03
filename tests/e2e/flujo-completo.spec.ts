@@ -117,7 +117,10 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   await expect(passenger.getByRole("heading", { name: "Mis viajes" })).toBeVisible();
   await expect(passenger.getByText("Lugar #1")).toBeVisible();
   await passenger.goto("/pasajero/saldo");
-  await expect(passenger.getByText("$40.00")).toBeVisible();
+  // El historial también muestra "saldo $40.00" junto a cada movimiento: se busca en la tarjeta.
+  await expect(
+    passenger.getByRole("region", { name: "Saldo actual" }).getByText("$40.00"),
+  ).toBeVisible();
 
   await Promise.all([passengerContext.close(), staffContext.close(), driverContext.close()]);
 });

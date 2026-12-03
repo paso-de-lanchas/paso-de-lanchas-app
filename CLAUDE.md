@@ -111,7 +111,10 @@ repositorio:
   mapa en vivo incrustado y girado al rumbo de la ruta (≈ 37°) con trazo real de OpenStreetMap y popup por embarcación,
   tablero `"Muelles ahora"`, 3 accesos rápidos, apartado dedicado `/pasajero/notificaciones`, nueva barra inferior de 6
   ítems (Inicio, QR, Vehículos, Saldo, Notificaciones solo con la campana e insignia en vivo, y Cuenta), seed actualizado con capacidades
-  confirmadas y script `npm run dev:demo`.
+  confirmadas y script `npm run dev:demo`; íconos SVG de vehículos por tipo y color (`vehicle-appearance.ts`,
+  `VehicleIcon`) integrados en `/pasajero/vehiculos`, `/pasajero/qr`, confirmación de abordaje y taquilla; pantallas
+  `/pasajero/vehiculos`, `/pasajero/saldo` (con filtros por tipo y filas expandibles) y `/pasajero/saldo/recargar`
+  (montos rápidos, pago real en Checkout Pro y vistas de regreso) rediseñadas.
 
 ## Stack (versiones instaladas)
 
@@ -249,6 +252,7 @@ npm run format             Prettier
 | 2026-12-02 | Omar (con Claude y Antigravity) | Ronda full-stack de rediseño: fondo parallax y hover escalado en `/`; nuevo orden de `/pasajero` (saldo + QR + avisos + mapa incrustado girado ≈ 37° con trazo real OSM y popup + Muelles ahora + 3 accesos rápidos); enum `announcement_icon` en Prisma + migración `20261202190000_icono_de_avisos`, selector con vista previa en `/admin/avisos`, ilustraciones SVG animadas y parpadeo cada 5 min; `/pasajero/notificaciones` dedicado + `GET /api/pasajero/notificaciones/no-leidas` + barra inferior de 6 ítems con insignia; capacidades confirmadas (lanchas 40, transbordador 12 autos y 10 motos), coordenadas reales en seed y script `npm run dev:demo` |
 | 2026-12-03 | Omar (con Claude) | Barra inferior del pasajero: Notificaciones solo con la campana (a 375 px el texto se cortaba), nombre accesible "Notificaciones, N sin leer" (`iconOnly` en `BottomNav`) y etiquetas de 9.5 px a 11 px |
 | 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de `/pasajero/qr` (`QR.dc.html` y `Abordado.dc.html`): selector Peatón/Con vehículo con caché offline en IndexedDB (`qr:*`), vehículo opcional dentro del QR (`PL1.<credencial>.<código6>.V<uuidSinGuiones>`) validado en servidor dentro de la transacción de `boardWithQr`, verificación visible en taquilla, confirmación en vivo `"¡Listo, abordaste!"` (polling cada 4 s) y enlace con scroll suave a `/pasajero#mapa-en-vivo`; `flujo-completo.spec.ts` verifica que el pasajero ve la confirmación sin recargar tras el escaneo |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Íconos de vehículos por tipo y color (`src/domain/vehicles/vehicle-appearance.ts` y `VehicleIcon`) integrados en `/pasajero/vehiculos` (rediseñado con selector visual, vista previa en vivo y eliminación con confirmación), `/pasajero/qr`, `"¡Listo, abordaste!"` y taquilla; rediseño de `/pasajero/saldo` (tarjeta `"Saldo actual"`, filtros en servidor por tipo con `aria-pressed`, movimientos agrupados por día en hora de México y filas expandibles con enlace al comprobante) y `/pasajero/saldo/recargar` (montos rápidos, cálculo de viajes con tarifa vigente, mensajes claros sin detalles técnicos, vistas de regreso aprobada/pendiente/rechazada y objetos planos `TopUpLimitsView`) |
 
 ## Registro de errores y soluciones
 
@@ -282,6 +286,8 @@ npm run format             Prettier
 | 2026-12-02 | Playwright: `getByLabel("Contraseña")` encuentra dos elementos | El botón del ojo de `PasswordInput` tiene `aria-label` `"Mostrar contraseña"` | Buscar la etiqueta exacta: `getByLabel("Contraseña", { exact: true })`. |
 | 2026-12-02 | La suite completa de Playwright falla por tiempo de espera en pruebas distintas cada vez (p. ej. `page.goto("/admin")` > 30 s) aunque cada archivo pasa solo | `next dev` compila cada página bajo demanda y 4 workers lo saturan en Windows | Con `--workers=2` bajan las fallas (de 6 a 3) pero no desaparecen; probar contra build de producción. Pendiente de resolver. |
 | 2026-12-03 | `departures-queue.spec.ts` falla ("Cerrar abordaje" sigue visible) y `flujo-completo` no corre | `npm run dev:demo` y Playwright comparten la base de desarrollo: la prueba cierra el abordaje de la lancha de la demo y la suya sube a abordando | Detener `dev:demo` y borrar las salidas activas antes de correr Playwright; al terminar, volver a lanzar `npm run dev:demo` (limpia al iniciar) |
+| 2026-12-03 | "Only plain objects… can be passed to Client Components" al abrir /pasajero/saldo/recargar | la página pasaba los límites como instancias de `Money` a `TopUpForm` (cliente) desde el PR #81 | convertirlos en el servidor a texto (`TopUpLimitsView`); nunca pasar clases a componentes de cliente |
+| 2026-12-03 | Las recargas en línea no arrancan | `.env.local` usaba `MERCADOPAGO_ACCESS_TOKEN`/`MERCADOPAGO_WEBHOOK_SECRET` y el código lee `MP_ACCESS_TOKEN`/`MP_WEBHOOK_SECRET` (como `.env.example`) | usar los nombres de `.env.example` |
 
 
 ## Datos pendientes de confirmar en campo

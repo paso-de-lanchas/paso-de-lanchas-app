@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
 import { SkeletonQr } from "@/components/ui/skeleton";
+import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { buildQrPayload, timeStepAt } from "@/domain/qr/qr-payload";
 import { codeForTimeStep } from "@/infrastructure/qr/totp";
 import {
@@ -482,12 +483,20 @@ export function QrScreen({
                         : "border-line hover:border-brand/40 border")
                     }
                   >
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-ink truncate text-[15px] font-bold">
-                        {vehicle.brand} {vehicle.model} · {vehicle.color}
-                      </span>
-                      <span className="text-ink-muted text-[13px]">
-                        {vehicle.vehicleTypeName} · {vehicle.plate}
+                    <span className="flex min-w-0 items-center gap-3">
+                      <VehicleIcon
+                        typeName={vehicle.vehicleTypeName}
+                        color={vehicle.color}
+                        variant="badge"
+                        size="md"
+                      />
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-ink truncate text-[15px] font-bold">
+                          {vehicle.brand} {vehicle.model} · {vehicle.color}
+                        </span>
+                        <span className="text-ink-muted text-[13px]">
+                          {vehicle.vehicleTypeName} · {vehicle.plate}
+                        </span>
                       </span>
                     </span>
                     <span

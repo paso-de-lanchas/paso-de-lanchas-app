@@ -46,6 +46,7 @@ export interface BoardingVehicle {
   vehicleTypeId: number;
   vehicleTypeName: string;
   plate: string;
+  color?: string | null;
   description: string;
 }
 
