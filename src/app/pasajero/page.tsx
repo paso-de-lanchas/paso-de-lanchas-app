@@ -172,8 +172,9 @@ export default async function PassengerPage() {
 
       {/* 5. Mapa en vivo incrustado */}
       <section
+        id="mapa-en-vivo"
         aria-labelledby="passenger-map-heading"
-        className="section-enter enter-delay-3 space-y-2.5"
+        className="section-enter enter-delay-3 scroll-mt-5 space-y-2.5"
       >
         <div className="flex items-baseline justify-between gap-2">
           <h2

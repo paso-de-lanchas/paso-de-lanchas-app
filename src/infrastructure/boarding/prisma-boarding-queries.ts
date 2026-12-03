@@ -3,11 +3,18 @@ import type {
   DockBoardingSummary,
   PassengerBoardingView,
 } from "@/application/boarding/boarding-queries";
+import { estimateDeparture } from "@/domain/passenger-info/eta";
 import { Money } from "@/domain/shared/money";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/infrastructure/db/prisma";
 
 const ACTIVE_DEPARTURE = ["BOARDING", "BOARDING_CLOSED", "IN_TRANSIT"] as const;
+
+function firstNameOf(fullName: string | null | undefined): string | null {
+  if (!fullName) return null;
+  const first = fullName.trim().split(/\s+/)[0];
+  return first || null;
+}
 
 export function createPrismaBoardingQueries(db: PrismaClient = prisma): BoardingQueries {
   return {
@@ -56,11 +63,16 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           fareCategory: true,
           amountCharged: true,
           createdAt: true,
-          vehicle: { select: { plate: true } },
+          passenger: { select: { wallet: { select: { balance: true } } } },
+          vehicle: { select: { plate: true, vehicleType: { select: { name: true } } } },
           departure: {
             select: {
               status: true,
-              vessel: { select: { name: true, kind: true } },
+              passengerCapacity: true,
+              occupiedSeats: true,
+              boardingStartedAt: true,
+              vessel: { select: { name: true, kind: true, color: true } },
+              driver: { select: { fullName: true } },
               originDock: { select: { name: true } },
               destinationDock: { select: { name: true } },
             },
@@ -68,18 +80,38 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         },
       });
       if (!boarding) return null;
+      const departure = boarding.departure;
+      const eta =
+        departure.status === "BOARDING"
+          ? estimateDeparture(
+              departure.passengerCapacity,
+              departure.occupiedSeats,
+              departure.boardingStartedAt,
+              new Date(),
+            )
+          : null;
+      const walletBalance = boarding.passenger?.wallet?.balance;
       return {
         boardingId: boarding.id,
         seatNumber: boarding.seatNumber,
-        vesselName: boarding.departure.vessel.name,
-        vesselKind: boarding.departure.vessel.kind,
-        originDockName: boarding.departure.originDock.name,
-        destinationDockName: boarding.departure.destinationDock.name,
+        vesselName: departure.vessel.name,
+        vesselKind: departure.vessel.kind,
+        vesselColor: departure.vessel.color,
+        passengerCapacity: departure.passengerCapacity,
+        occupiedSeats: departure.occupiedSeats,
+        originDockName: departure.originDock.name,
+        destinationDockName: departure.destinationDock.name,
+        driverFirstName: firstNameOf(departure.driver?.fullName),
         fareCategory: boarding.fareCategory,
         amountCents: Money.fromPesos(boarding.amountCharged).cents,
-        departureStatus: boarding.departure.status as PassengerBoardingView["departureStatus"],
+        balanceAfterCents:
+          walletBalance !== undefined ? Money.fromPesos(walletBalance).cents : null,
+        departureStatus: departure.status as PassengerBoardingView["departureStatus"],
         boardedAt: boarding.createdAt.toISOString(),
         vehiclePlate: boarding.vehicle?.plate ?? null,
+        vehicleTypeName: boarding.vehicle?.vehicleType.name ?? null,
+        estimatedDepartureMinutes: eta?.minutesRemaining ?? null,
+        estimatedDepartureLabel: eta && eta.minutesRemaining !== null ? eta.label : null,
       };
     },
   };

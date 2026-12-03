@@ -1,20 +1,50 @@
 "use client";
 
-import { del, get, set } from "idb-keyval";
+import { Check, ChevronLeft, CircleCheck, WifiOff } from "lucide-react";
+import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
 import { SkeletonQr } from "@/components/ui/skeleton";
 import { buildQrPayload, timeStepAt } from "@/domain/qr/qr-payload";
 import { codeForTimeStep } from "@/infrastructure/qr/totp";
+import {
+  deleteStoredQrCredential,
+  getStoredQrCredential,
+  getStoredQrMeta,
+  getStoredQrPrefs,
+  setStoredQrCredential,
+  setStoredQrMeta,
+  setStoredQrPrefs,
+  type PassengerCategory,
+  type StoredQrCredential,
+  type StoredQrVehicle,
+  type TravelMode,
+} from "@/lib/qr-storage";
 
-type StoredCredential = { credentialId: string; secret: string; stepSeconds: number };
+import { BoardedConfirmation } from "./boarded-confirmation";
+
 type Status = "loading" | "ready" | "offline" | "error";
 
-const storageKey = (userId: string) => `qr:${userId}`;
+const BOARDING_POLL_MS = 4_000;
+
+const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+
+const CATEGORY_DISPLAY: Record<PassengerCategory, string> = {
+  GENERAL: "General",
+  STUDENT: "Estudiante",
+  INAPAM: "INAPAM",
+};
+
+const FARE_LABEL_BY_CATEGORY: Record<PassengerCategory, string> = {
+  GENERAL: "tarifa general",
+  STUDENT: "tarifa estudiante",
+  INAPAM: "tarifa INAPAM",
+};
 
 // Evita dos POST simultáneos (React ejecuta los efectos dos veces en desarrollo).
-let pendingIssue: Promise<StoredCredential> | null = null;
+let pendingIssue: Promise<StoredQrCredential> | null = null;
 
 /** true = vigente, false = revocada, null = no se pudo saber (sin red, sesión vencida, error). */
 async function checkActive(credentialId: string): Promise<boolean | null> {
@@ -30,27 +60,73 @@ async function checkActive(credentialId: string): Promise<boolean | null> {
   }
 }
 
-async function issueNew(userId: string): Promise<StoredCredential> {
+async function issueNew(userId: string): Promise<StoredQrCredential> {
   const response = await fetch("/api/qr/credential", { method: "POST" });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const issued = (await response.json()) as StoredCredential;
-  await set(storageKey(userId), issued);
+  const issued = (await response.json()) as StoredQrCredential;
+  await setStoredQrCredential(userId, issued);
   return issued;
 }
 
-export function QrScreen({ userId }: { userId: string }) {
+export interface QrScreenProps {
+  userId: string;
+  passengerName: string;
+  passengerCategory: PassengerCategory;
+  boatFareCents: number | null;
+  initialBoarding: PassengerBoardingView | null;
+}
+
+export function QrScreen({
+  userId,
+  passengerName,
+  passengerCategory,
+  boatFareCents,
+  initialBoarding,
+}: QrScreenProps) {
   const [status, setStatus] = useState<Status>("loading");
-  const [credential, setCredential] = useState<StoredCredential | null>(null);
-  const [payload, setPayload] = useState<string | null>(null);
+  const [credential, setCredential] = useState<StoredQrCredential | null>(null);
+  const [totp, setTotp] = useState<{ step: number; code: string } | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0); // subirlo vuelve a intentar
+  const [isOffline, setIsOffline] = useState(false);
+
+  const [travelMode, setTravelMode] = useState<TravelMode>("PEDESTRIAN");
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [vehicles, setVehicles] = useState<StoredQrVehicle[]>([]);
+  const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
+  const [displayName, setDisplayName] = useState(passengerName);
+  const [displayCategory, setDisplayCategory] = useState<PassengerCategory | null>(
+    passengerCategory,
+  );
+  const [displayBoatFareCents, setDisplayBoatFareCents] = useState<number | null>(boatFareCents);
+
+  // Estado del abordaje en vivo (Tarea 3)
+  const initialBoardingIdRef = useRef<string | null>(initialBoarding?.boardingId ?? null);
+  const celebratedIdRef = useRef<string | null>(null);
+  const [existingBoarding, setExistingBoarding] = useState<PassengerBoardingView | null>(
+    initialBoarding,
+  );
+  const [confirmedBoarding, setConfirmedBoarding] = useState<PassengerBoardingView | null>(null);
+  const [viewingExistingDetail, setViewingExistingDetail] = useState(false);
+
+  // Detectar conexión en línea / sin conexión sin desajustes de hidratación.
+  useEffect(() => {
+    const syncOnline = () => setIsOffline(!navigator.onLine);
+    queueMicrotask(syncOnline);
+    window.addEventListener("online", syncOnline);
+    window.addEventListener("offline", syncOnline);
+    return () => {
+      window.removeEventListener("online", syncOnline);
+      window.removeEventListener("offline", syncOnline);
+    };
+  }, []);
 
   // 1) Conseguir la credencial: del celular, o del servidor si es la primera vez.
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
-      const saved = await get<StoredCredential>(storageKey(userId));
+      const saved = await getStoredQrCredential(userId);
       if (cancelled) return;
 
       if (saved) {
@@ -61,10 +137,10 @@ export function QrScreen({ userId }: { userId: string }) {
 
         // 2) Con internet, preguntar si sigue vigente. Solo "false" la descarta.
         if ((await checkActive(saved.credentialId)) !== false) return;
-        await del(storageKey(userId));
+        await deleteStoredQrCredential(userId);
         if (cancelled) return;
         setCredential(null);
-        setPayload(null);
+        setTotp(null);
         setStatus("loading");
       } else if (!navigator.onLine) {
         setStatus("offline");
@@ -88,7 +164,75 @@ export function QrScreen({ userId }: { userId: string }) {
     };
   }, [userId, attempt]);
 
-  // 2) Calcular el código cada segundo (sin internet): solo cambia al cambiar de ventana.
+  // 2) Restaurar preferencias y metadatos guardados en el dispositivo; refrescar vehículos si hay red.
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      const [prefs, cachedMeta] = await Promise.all([
+        getStoredQrPrefs(userId),
+        getStoredQrMeta(userId),
+      ]);
+      if (cancelled) return;
+
+      if (prefs) {
+        setTravelMode(prefs.mode);
+        setSelectedVehicleId(prefs.vehicleId);
+      }
+
+      const cachedVehicles = cachedMeta?.vehicles ?? [];
+      if (cachedMeta) {
+        setVehicles(cachedVehicles);
+        if (!passengerName && cachedMeta.fullName) setDisplayName(cachedMeta.fullName);
+        if (boatFareCents === null && cachedMeta.boatFareCents !== null) {
+          setDisplayBoatFareCents(cachedMeta.boatFareCents);
+        }
+      }
+
+      let latestVehicles = cachedVehicles;
+      if (navigator.onLine) {
+        try {
+          const response = await fetch("/api/pasajero/vehiculos", { cache: "no-store" });
+          if (response.ok) {
+            const body = (await response.json()) as { vehicles?: StoredQrVehicle[] };
+            if (Array.isArray(body.vehicles)) {
+              latestVehicles = body.vehicles;
+              if (!cancelled) setVehicles(latestVehicles);
+            }
+          }
+        } catch {
+          // Sin conexión: se conservan los vehículos guardados en IndexedDB.
+        }
+      }
+
+      if (cancelled) return;
+      setVehiclesLoaded(true);
+
+      if (latestVehicles.length > 0) {
+        setSelectedVehicleId((current) =>
+          current && latestVehicles.some((v) => v.id === current) ? current : latestVehicles[0].id,
+        );
+      }
+
+      await setStoredQrMeta(userId, {
+        fullName: passengerName || cachedMeta?.fullName || "",
+        category: passengerCategory,
+        boatFareCents: boatFareCents ?? cachedMeta?.boatFareCents ?? null,
+        vehicles: latestVehicles,
+      });
+      if (!cancelled) {
+        setDisplayName(passengerName || cachedMeta?.fullName || "");
+        setDisplayCategory(passengerCategory);
+        setDisplayBoatFareCents(boatFareCents ?? cachedMeta?.boatFareCents ?? null);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, passengerName, passengerCategory, boatFareCents]);
+
+  // 3) Calcular el código TOTP cada segundo (sin internet): solo recalcula al cambiar de ventana.
   useEffect(() => {
     if (!credential) return;
     let lastStep = -1;
@@ -96,14 +240,14 @@ export function QrScreen({ userId }: { userId: string }) {
     async function tick() {
       if (!credential) return;
       const now = Date.now();
-      const { secret, stepSeconds, credentialId } = credential;
+      const { secret, stepSeconds } = credential;
       setSecondsLeft(stepSeconds - (Math.floor(now / 1000) % stepSeconds));
 
       const step = timeStepAt(now, stepSeconds);
       if (step === lastStep) return;
       lastStep = step;
       const code = await codeForTimeStep(secret, step, stepSeconds);
-      setPayload(buildQrPayload({ credentialId, code }));
+      setTotp({ step, code });
     }
 
     void tick();
@@ -111,9 +255,9 @@ export function QrScreen({ userId }: { userId: string }) {
     return () => clearInterval(id);
   }, [credential]);
 
-  // 3) Mantener la pantalla encendida (opcional; no todos los navegadores lo soportan).
+  // 4) Mantener la pantalla encendida mientras se muestra el QR (opcional).
   useEffect(() => {
-    if (status !== "ready") return;
+    if (status !== "ready" || confirmedBoarding || viewingExistingDetail) return;
     let lock: WakeLockSentinel | null = null;
     navigator.wakeLock
       ?.request("screen")
@@ -122,45 +266,359 @@ export function QrScreen({ userId }: { userId: string }) {
     return () => {
       void lock?.release();
     };
-  }, [status]);
+  }, [status, confirmedBoarding, viewingExistingDetail]);
+
+  // 5) Consultar cada ~4 s si el administrador ya escaneó el QR (solo con internet y pestaña visible).
+  useEffect(() => {
+    let active = true;
+
+    async function pollBoarding() {
+      if (!navigator.onLine || document.visibilityState !== "visible") return;
+      try {
+        const response = await fetch("/api/pasajero/abordaje", { cache: "no-store" });
+        if (!response.ok || !active) return;
+        const body = (await response.json()) as { boarding?: PassengerBoardingView | null };
+        const current = body.boarding ?? null;
+        if (!active) return;
+
+        if (current) {
+          if (current.boardingId !== initialBoardingIdRef.current) {
+            if (celebratedIdRef.current !== current.boardingId) {
+              celebratedIdRef.current = current.boardingId;
+              try {
+                navigator.vibrate?.([40, 30, 60]);
+              } catch {
+                // Vibración no soportada o bloqueada.
+              }
+            }
+            setConfirmedBoarding(current);
+            setViewingExistingDetail(false);
+          } else {
+            setExistingBoarding(current);
+          }
+        } else {
+          setExistingBoarding(null);
+        }
+      } catch {
+        // Sin internet: no interrumpe el QR.
+      }
+    }
+
+    const id = setInterval(() => void pollBoarding(), BOARDING_POLL_MS);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  if (confirmedBoarding) {
+    return <BoardedConfirmation boarding={confirmedBoarding} />;
+  }
+
+  if (viewingExistingDetail && existingBoarding) {
+    return (
+      <BoardedConfirmation
+        boarding={existingBoarding}
+        onBackToQr={() => setViewingExistingDetail(false)}
+      />
+    );
+  }
+
+  const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? vehicles[0] ?? null;
+  const activeVehicleId =
+    travelMode === "VEHICLE" && selectedVehicle ? selectedVehicle.id : undefined;
+
+  const payload =
+    credential && totp
+      ? buildQrPayload({
+          credentialId: credential.credentialId,
+          code: totp.code,
+          vehicleId: activeVehicleId,
+        })
+      : null;
+
+  const stepSeconds = credential?.stepSeconds ?? 30;
+  const countdownRatio =
+    secondsLeft !== null && stepSeconds > 0
+      ? Math.min(1, Math.max(0, secondsLeft / stepSeconds))
+      : 1;
+  const isFreshWindow = secondsLeft === stepSeconds;
+
+  const passengerLine = displayCategory
+    ? `${displayName} · ${CATEGORY_DISPLAY[displayCategory]}`
+    : displayName;
+
+  const fareLine =
+    travelMode === "VEHICLE" && selectedVehicle
+      ? selectedVehicle.fareCents !== null
+        ? `Transbordador · ${selectedVehicle.vehicleTypeName} · ${currency.format(selectedVehicle.fareCents / 100)}`
+        : `Transbordador · ${selectedVehicle.vehicleTypeName}`
+      : displayBoatFareCents !== null
+        ? `Lancha · ${FARE_LABEL_BY_CATEGORY[displayCategory ?? "GENERAL"]} ${currency.format(displayBoatFareCents / 100)}`
+        : `Lancha · ${FARE_LABEL_BY_CATEGORY[displayCategory ?? "GENERAL"]}`;
+
+  function handleSelectMode(nextMode: TravelMode) {
+    setTravelMode(nextMode);
+    const nextVehicleId =
+      nextMode === "VEHICLE" ? (selectedVehicle?.id ?? selectedVehicleId) : selectedVehicleId;
+    if (nextMode === "VEHICLE" && nextVehicleId && nextVehicleId !== selectedVehicleId) {
+      setSelectedVehicleId(nextVehicleId);
+    }
+    void setStoredQrPrefs(userId, { mode: nextMode, vehicleId: nextVehicleId });
+  }
+
+  function handleSelectVehicle(vehicleId: string) {
+    setSelectedVehicleId(vehicleId);
+    void setStoredQrPrefs(userId, { mode: "VEHICLE", vehicleId });
+  }
+
+  const showExistingBanner =
+    existingBoarding !== null && existingBoarding.departureStatus !== "IN_TRANSIT";
 
   return (
-    <main className="mx-auto flex max-w-md flex-col items-center gap-4 p-6">
-      <h1 className="font-heading text-brand text-2xl font-bold">Mi código QR</h1>
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3.5 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-6">
+      {/* Encabezado */}
+      <header className="flex items-center gap-2.5">
+        <Link
+          href="/pasajero"
+          aria-label="Volver al inicio"
+          className="pressable border-line text-ink hover:border-brand/40 focus-visible:ring-brand-accent/40 flex size-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full border bg-white outline-none focus-visible:ring-4"
+        >
+          <ChevronLeft className="size-5" aria-hidden="true" />
+        </Link>
+        <h1 className="font-heading text-brand text-[22px] leading-tight font-bold tracking-[-0.02em]">
+          Mi QR para abordar
+        </h1>
+      </header>
 
-      {status === "loading" && <SkeletonQr hideHeading />}
+      {/* Franja sin conexión */}
+      {isOffline && status === "ready" && (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-xl bg-[#4a5b68] px-3.5 py-2.5 text-sm font-bold text-white"
+        >
+          <WifiOff className="size-4 shrink-0" aria-hidden="true" />
+          <span>Sin conexión · tu QR sigue funcionando</span>
+        </div>
+      )}
+
+      {/* Aviso compacto si ya tiene un abordaje vigente antes de abrir la pantalla */}
+      {showExistingBanner && (
+        <div
+          role="status"
+          className="border-success-ink/25 bg-success-bg text-success-ink flex items-center justify-between gap-2.5 rounded-[14px] border px-3.5 py-2.5 text-sm"
+        >
+          <span className="flex min-w-0 items-center gap-2 font-bold">
+            <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              Ya abordaste: lugar {existingBoarding.seatNumber} en {existingBoarding.vesselName}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setViewingExistingDetail(true)}
+            className="text-success-ink shrink-0 cursor-pointer touch-manipulation rounded px-2 py-1 text-xs font-bold underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-[#1e4d2e]/40"
+          >
+            Ver detalle
+          </button>
+        </div>
+      )}
+
+      {/* Selector segmentado "¿Cómo viajas?" */}
+      <div
+        role="group"
+        aria-label="¿Cómo viajas?"
+        className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-[#e4ebf0] p-1"
+      >
+        <button
+          type="button"
+          aria-pressed={travelMode === "PEDESTRIAN"}
+          onClick={() => handleSelectMode("PEDESTRIAN")}
+          className={
+            "pressable focus-visible:ring-brand-accent/40 min-h-11 cursor-pointer touch-manipulation rounded-[10px] px-2.5 text-[15px] font-bold transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 " +
+            (travelMode === "PEDESTRIAN"
+              ? "text-brand bg-white shadow-[0_1px_3px_rgb(15_36_51/0.14)]"
+              : "text-ink-muted bg-transparent")
+          }
+        >
+          Peatón (lancha)
+        </button>
+        <button
+          type="button"
+          aria-pressed={travelMode === "VEHICLE"}
+          onClick={() => handleSelectMode("VEHICLE")}
+          className={
+            "pressable focus-visible:ring-brand-accent/40 min-h-11 cursor-pointer touch-manipulation rounded-[10px] px-2.5 text-[15px] font-bold transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 " +
+            (travelMode === "VEHICLE"
+              ? "text-brand bg-white shadow-[0_1px_3px_rgb(15_36_51/0.14)]"
+              : "text-ink-muted bg-transparent")
+          }
+        >
+          Con vehículo
+        </button>
+      </div>
+
+      {/* Lista de vehículos cuando elige "Con vehículo" */}
+      {travelMode === "VEHICLE" && (
+        <section aria-label="Elige tu vehículo" className="flex flex-col gap-2">
+          <p className="text-ink-muted text-sm">
+            Elige el vehículo con el que cruzas en el transbordador
+          </p>
+
+          {vehicles.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              {vehicles.map((vehicle) => {
+                const isSelected = selectedVehicle?.id === vehicle.id;
+                return (
+                  <button
+                    key={vehicle.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectVehicle(vehicle.id)}
+                    className={
+                      "pressable focus-visible:ring-brand-accent/40 flex min-h-14 w-full cursor-pointer touch-manipulation items-center justify-between gap-3 rounded-[14px] bg-white px-3.5 py-2.5 text-left transition-[border-color,background-color] duration-150 outline-none focus-visible:ring-4 " +
+                      (isSelected
+                        ? "border-brand-accent border-2 bg-[#f7fbfc]"
+                        : "border-line hover:border-brand/40 border")
+                    }
+                  >
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-ink truncate text-[15px] font-bold">
+                        {vehicle.brand} {vehicle.model} · {vehicle.color}
+                      </span>
+                      <span className="text-ink-muted text-[13px]">
+                        {vehicle.vehicleTypeName} · {vehicle.plate}
+                      </span>
+                    </span>
+                    <span
+                      className={
+                        "shrink-0 text-[13px] font-bold " +
+                        (isSelected ? "text-brand-accent" : "text-ink-muted")
+                      }
+                    >
+                      {isSelected ? "Elegido" : "Elegir"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : vehiclesLoaded ? (
+            <div className="border-line flex flex-col items-start gap-2.5 rounded-[14px] border bg-white p-4 text-sm">
+              <p className="text-ink">
+                Aún no tienes vehículos registrados en tu cuenta. Registra uno para incluirlo en tu
+                QR del transbordador.
+              </p>
+              <Link
+                href="/pasajero/vehiculos"
+                className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 inline-flex min-h-11 cursor-pointer touch-manipulation items-center justify-center rounded-xl px-4 text-sm font-bold text-white outline-none focus-visible:ring-4"
+              >
+                Registrar un vehículo
+              </Link>
+            </div>
+          ) : null}
+        </section>
+      )}
+
+      {/* Estados de carga / sin conexión inicial / error */}
+      {(status === "loading" || (status === "ready" && !payload)) && <SkeletonQr hideHeading />}
 
       {status === "offline" && (
-        <p role="alert" className="text-ink text-center">
-          Conéctate una vez a internet para activar tu QR. Después funcionará sin conexión.
-        </p>
+        <div
+          role="alert"
+          className="border-line rounded-[22px] border bg-white p-6 text-center shadow-xs"
+        >
+          <p className="text-ink text-base font-bold">Necesitas conexión la primera vez</p>
+          <p className="text-ink-muted mt-1.5 text-sm">
+            Conéctate una vez a internet para activar tu QR. Después funcionará sin conexión.
+          </p>
+        </div>
       )}
 
       {status === "error" && (
-        <div role="alert" className="text-center">
-          <p className="text-ink mb-3">No pudimos activar tu QR.</p>
+        <div
+          role="alert"
+          className="border-line flex flex-col items-center gap-3 rounded-[22px] border bg-white p-6 text-center shadow-xs"
+        >
+          <p className="text-ink text-base font-bold">No pudimos activar tu QR.</p>
           <button
             type="button"
             onClick={() => {
               setStatus("loading");
               setAttempt((n) => n + 1);
             }}
-            className="bg-brand min-h-11 rounded-lg px-4 font-medium text-white"
+            className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 min-h-11 cursor-pointer touch-manipulation rounded-xl px-5 text-sm font-bold text-white outline-none focus-visible:ring-4"
           >
             Reintentar
           </button>
         </div>
       )}
 
-      {status === "ready" && payload && (
+      {/* Tarjeta principal del QR */}
+      {status === "ready" && payload && totp && (
         <>
-          {/* data-qr: el mismo texto que dibuja el QR; lo usan las pruebas de punta a punta. */}
-          <div className="border-line w-full rounded-xl border bg-white p-4" data-qr={payload}>
-            <QRCodeSVG value={payload} size={320} level="M" className="h-auto w-full" />
+          <section
+            aria-label="Código QR de abordaje"
+            className="border-line flex flex-col items-center gap-3.5 rounded-[22px] border bg-white p-5 shadow-[0_2px_10px_rgb(15_36_51/0.05)]"
+          >
+            {/* data-qr: el mismo texto que dibuja el QR; lo usan las pruebas de punta a punta. */}
+            <div
+              role="img"
+              aria-label="Código QR de abordaje"
+              data-qr={payload}
+              className="aspect-square w-full max-w-[264px] rounded-xl bg-white p-2.5"
+            >
+              <div key={totp.step} className="qr-refresh-fade h-full w-full">
+                <QRCodeSVG
+                  value={payload}
+                  size={256}
+                  level="M"
+                  bgColor="#FFFFFF"
+                  fgColor="#000000"
+                  marginSize={2}
+                  className="h-full w-full"
+                />
+              </div>
+            </div>
+
+            {/* Cuenta regresiva */}
+            <div className="flex w-full flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="text-ink-muted">El código cambia cada {stepSeconds} s</span>
+                <span className="text-ink font-bold tabular-nums" aria-live="off">
+                  Se renueva en {secondsLeft} s
+                </span>
+              </div>
+              <div
+                aria-hidden="true"
+                className="h-2 w-full overflow-hidden rounded-full bg-[#e4ebf0] motion-reduce:hidden"
+              >
+                <div
+                  className={
+                    "bg-brand-accent h-full w-full origin-left " +
+                    (isFreshWindow
+                      ? "transition-none"
+                      : "transition-transform duration-1000 ease-linear")
+                  }
+                  style={{ transform: `scaleX(${countdownRatio})` }}
+                />
+              </div>
+            </div>
+
+            {/* Nombre, categoría y tarifa */}
+            <div className="flex flex-col items-center gap-0.5 text-center">
+              <p className="text-ink text-base font-bold">{passengerLine}</p>
+              <p className="text-ink-muted text-sm tabular-nums">{fareLine}</p>
+            </div>
+          </section>
+
+          {/* Aviso verde de uso sin internet */}
+          <div className="bg-success-bg text-success-ink flex items-center gap-2.5 rounded-[14px] px-3.5 py-3 text-sm leading-snug">
+            <Check className="size-5 shrink-0" aria-hidden="true" />
+            <span>
+              Funciona sin internet. Muéstralo al administrador del muelle y sube el brillo de tu
+              pantalla.
+            </span>
           </div>
-          <p className="text-ink-muted" aria-live="off">
-            Cambia en {secondsLeft} s
-          </p>
         </>
       )}
     </main>

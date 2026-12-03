@@ -176,7 +176,7 @@ export function SkeletonMap({ label = "Cargando mapa…" }: { label?: string }) 
   );
 }
 
-/** Skeleton de la pantalla de QR: título opcional + cuadrado grande centrado + contador. */
+/** Skeleton de la pantalla de QR: encabezado opcional + selector + tarjeta QR + aviso. */
 export function SkeletonQr({
   hideHeading = false,
   label = "Preparando tu QR…",
@@ -185,12 +185,29 @@ export function SkeletonQr({
   label?: string;
 }) {
   return (
-    <SkeletonRegion label={label} className="flex w-full flex-col items-center gap-4">
-      {!hideHeading && <Skeleton className="h-8 w-40" />}
-      <div className="border-line w-full rounded-2xl border bg-white p-4 shadow-xs">
-        <Skeleton className="mx-auto aspect-square w-full max-w-[320px] rounded-xl" />
+    <SkeletonRegion label={label} className="flex w-full flex-col gap-3.5">
+      {!hideHeading && (
+        <div className="flex items-center gap-2.5">
+          <Skeleton className="size-11 shrink-0 rounded-full" />
+          <Skeleton className="h-7 w-48 max-w-[75%]" />
+        </div>
+      )}
+      <Skeleton className="h-[52px] w-full rounded-[14px]" />
+      <div className="border-line flex w-full flex-col items-center gap-3.5 rounded-[22px] border bg-white p-5 shadow-xs">
+        <Skeleton className="aspect-square w-full max-w-[264px] rounded-xl" />
+        <div className="w-full space-y-2">
+          <div className="flex justify-between gap-2">
+            <Skeleton className="h-3.5 w-36" />
+            <Skeleton className="h-3.5 w-24" />
+          </div>
+          <Skeleton className="h-2 w-full rounded-full" />
+        </div>
+        <div className="flex flex-col items-center gap-1.5">
+          <Skeleton className="h-4 w-44" />
+          <Skeleton className="h-3.5 w-36" />
+        </div>
       </div>
-      <Skeleton className="h-4 w-28" />
+      <Skeleton className="h-14 w-full rounded-[14px]" />
     </SkeletonRegion>
   );
 }

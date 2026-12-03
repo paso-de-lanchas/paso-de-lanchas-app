@@ -58,13 +58,19 @@ repositorio:
 - **Dinero:** tarifas con vigencia e historial en `/admin/tarifas` (#14); saldo, historial, recarga en efectivo,
   reembolsos y ajustes en `/admin/recargas` y `/pasajero/saldo` (#37, bitácora en la misma transacción).
 - **Pasajero:** galería de vehículos (#40), información en vivo de muelles, horarios, tarifas y mis viajes (#48, #62), bandeja de notificaciones y preferencias (#74).
-- **QR dinámico (#20):** el celular genera el código TOTP sin internet; `verifyQr` devuelve `userId`, `credentialId` y
-  `timeStep` y **no** marca el código como usado (eso lo hace el abordaje). Una credencial revocada se renueva sola con
-  internet; cerrar sesión borra `qr:*` del celular. Requiere `QR_SIGNING_SECRET` (ver Stack).
+- **QR dinámico (#20):** el celular genera el código TOTP sin internet (`PL1.<credencial>.<código6>` y sufijo opcional
+  `.V<uuidSinGuiones>` cuando el pasajero elige uno de sus vehículos para el transbordador); `verifyQr` verifica solo el
+  TOTP y devuelve `userId`, `credentialId`, `timeStep` y (si viene) `vehicleId`, sin marcar el código como usado (eso lo
+  hace el abordaje). `/pasajero/qr` guarda credencial, preferencia, vehículos y tarifas en IndexedDB (`qr:*`), muestra
+  cuenta regresiva con barra suave, estado sin conexión y pasa automáticamente a `"¡Listo, abordaste!"` al detectar el
+  escaneo (consulta `GET /api/pasajero/abordaje` cada 4 s). Una credencial revocada se renueva sola con internet; cerrar
+  sesión borra `qr:*` del celular. Requiere `QR_SIGNING_SECRET` (ver Stack).
 - **Escaneo del QR (#44):** `/admin/taquilla` (cámara con html5-qrcode o lector USB). Una sola transacción bloquea
-  la salida que aborda en el muelle del admin (`SELECT … FOR UPDATE`), revisa cupo, calcula la tarifa con la Strategy
-  de #15, cobra del saldo, crea la venta y el abordaje con lugar consecutivo, credencial y paso de tiempo; si la
-  salida se llena la cierra y pasa la siguiente de la fila. El pasajero ve su lugar en `/pasajero` (cada 5 s).
+  la salida que aborda en el muelle del admin (`SELECT … FOR UPDATE`), revisa cupo, valida si el QR trae vehículo que
+  exista, esté activo y pertenezca al pasajero (sin preguntar al admin; el admin lo verifica a la vista en la
+  confirmación), calcula la tarifa con la Strategy de #15, cobra del saldo, crea la venta y el abordaje con lugar
+  consecutivo, credencial y paso de tiempo; si la salida se llena la cierra y pasa la siguiente de la fila. El pasajero
+  ve su lugar en `/pasajero` (cada 5 s) y en vivo dentro de `/pasajero/qr` (cada 4 s).
 - **Taquilla: venta y cancelación (#45):** venta de 1 a `max_tickets_per_sale` boletos en efectivo, con categorías
   vigentes, lugares consecutivos y código único por boleto; usa el mismo bloqueo de muelle/salida y control de cupo
   del QR. La cancelación pide motivo, marca el abordaje `CANCELLED`, libera el cupo y reembolsa a saldo o registra
@@ -242,6 +248,7 @@ npm run format             Prettier
 | 2026-12-02 | Omar (con Claude y Antigravity) | Rediseño del inicio del pasajero (`/pasajero`): encabezado con iniciales, tarjeta principal de QR, avisos y abordaje jerarquizados, mapa en vivo, tablero de muelles y notificaciones con `tabular-nums`, accesos rápidos con íconos sin códigos RF, avisos del servicio limitados a los 2 más recientes (el resto en "Ver N avisos más"; las suspensiones siempre visibles), entrada escalonada respetando `prefers-reduced-motion`, skeleton a medida y `BottomNav` con safe-area |
 | 2026-12-02 | Omar (con Claude y Antigravity) | Ronda full-stack de rediseño: fondo parallax y hover escalado en `/`; nuevo orden de `/pasajero` (saldo + QR + avisos + mapa incrustado girado ≈ 37° con trazo real OSM y popup + Muelles ahora + 3 accesos rápidos); enum `announcement_icon` en Prisma + migración `20261202190000_icono_de_avisos`, selector con vista previa en `/admin/avisos`, ilustraciones SVG animadas y parpadeo cada 5 min; `/pasajero/notificaciones` dedicado + `GET /api/pasajero/notificaciones/no-leidas` + barra inferior de 6 ítems con insignia; capacidades confirmadas (lanchas 40, transbordador 12 autos y 10 motos), coordenadas reales en seed y script `npm run dev:demo` |
 | 2026-12-03 | Omar (con Claude) | Barra inferior del pasajero: Notificaciones solo con la campana (a 375 px el texto se cortaba), nombre accesible "Notificaciones, N sin leer" (`iconOnly` en `BottomNav`) y etiquetas de 9.5 px a 11 px |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de `/pasajero/qr` (`QR.dc.html` y `Abordado.dc.html`): selector Peatón/Con vehículo con caché offline en IndexedDB (`qr:*`), vehículo opcional dentro del QR (`PL1.<credencial>.<código6>.V<uuidSinGuiones>`) validado en servidor dentro de la transacción de `boardWithQr`, verificación visible en taquilla, confirmación en vivo `"¡Listo, abordaste!"` (polling cada 4 s) y enlace con scroll suave a `/pasajero#mapa-en-vivo`; `flujo-completo.spec.ts` verifica que el pasajero ve la confirmación sin recargar tras el escaneo |
 
 ## Registro de errores y soluciones
 
@@ -274,6 +281,7 @@ npm run format             Prettier
 | 2026-11-28 | El conteo de `trip_locations` sube muy poco en una computadora | `watchPosition` solo emite cuando la posición cambia; una Mac fija casi no cambia | Probar con Chrome → DevTools → Sensors o con un celular en movimiento (HTTPS) |
 | 2026-12-02 | Playwright: `getByLabel("Contraseña")` encuentra dos elementos | El botón del ojo de `PasswordInput` tiene `aria-label` `"Mostrar contraseña"` | Buscar la etiqueta exacta: `getByLabel("Contraseña", { exact: true })`. |
 | 2026-12-02 | La suite completa de Playwright falla por tiempo de espera en pruebas distintas cada vez (p. ej. `page.goto("/admin")` > 30 s) aunque cada archivo pasa solo | `next dev` compila cada página bajo demanda y 4 workers lo saturan en Windows | Con `--workers=2` bajan las fallas (de 6 a 3) pero no desaparecen; probar contra build de producción. Pendiente de resolver. |
+| 2026-12-03 | `departures-queue.spec.ts` falla ("Cerrar abordaje" sigue visible) y `flujo-completo` no corre | `npm run dev:demo` y Playwright comparten la base de desarrollo: la prueba cierra el abordaje de la lancha de la demo y la suya sube a abordando | Detener `dev:demo` y borrar las salidas activas antes de correr Playwright; al terminar, volver a lanzar `npm run dev:demo` (limpia al iniciar) |
 
 
 ## Datos pendientes de confirmar en campo

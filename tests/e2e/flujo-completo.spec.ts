@@ -93,6 +93,12 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   await expect(boarded).toContainText("Pasajera de punta a punta");
   await expect(boarded).toContainText("Lugar 1");
 
+  // 5b. Sin recargar, el QR del pasajero cambia solo a la confirmación del abordaje.
+  await expect(passenger.getByRole("heading", { name: "¡Listo, abordaste!" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(passenger.getByText("Tu lugar", { exact: true })).toBeVisible();
+
   // 6. El chofer inicia y termina el viaje; queda la salida de regreso.
   const driverContext = await browser.newContext();
   const driver = await driverContext.newPage();

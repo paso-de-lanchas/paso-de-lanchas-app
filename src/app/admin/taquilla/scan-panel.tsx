@@ -94,28 +94,33 @@ export function ScanPanel({ isFerry, disabled }: { isFerry: boolean; disabled: b
         className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-4 shadow-xs"
       >
         {isFerry && (
-          <fieldset className="flex flex-wrap gap-4 text-sm">
+          <fieldset className="flex flex-col gap-1.5 text-sm">
             <legend className="text-ink mb-1 text-xs font-bold">El pasajero cruza</legend>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="mode"
-                value="PEDESTRIAN"
-                checked={mode === "PEDESTRIAN"}
-                onChange={() => setMode("PEDESTRIAN")}
-              />
-              A pie
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="mode"
-                value="VEHICLE"
-                checked={mode === "VEHICLE"}
-                onChange={() => setMode("VEHICLE")}
-              />
-              Con vehículo
-            </label>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="mode"
+                  value="PEDESTRIAN"
+                  checked={mode === "PEDESTRIAN"}
+                  onChange={() => setMode("PEDESTRIAN")}
+                />
+                A pie
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="mode"
+                  value="VEHICLE"
+                  checked={mode === "VEHICLE"}
+                  onChange={() => setMode("VEHICLE")}
+                />
+                Con vehículo
+              </label>
+            </div>
+            <p className="text-ink-muted text-xs">
+              Si el pasajero eligió su vehículo en el QR, se detecta automáticamente.
+            </p>
           </fieldset>
         )}
         {!isFerry && <input type="hidden" name="mode" value="PEDESTRIAN" />}
@@ -227,12 +232,18 @@ function ScanResult({ state }: { state: ScanState }) {
           {c.vehicle && (
             <>
               <dt className="font-semibold">Vehículo</dt>
-              <dd>
+              <dd className="font-bold">
                 {c.vehicle.plate} · {c.vehicle.vehicleTypeName}
               </dd>
             </>
           )}
         </dl>
+        {c.vehicle && (
+          <p className="mt-3 rounded-xl border border-sky-300 bg-sky-100/90 p-3 text-sm font-bold text-sky-950">
+            Verifica el vehículo a la vista: {c.vehicle.vehicleTypeName} · placas{" "}
+            <span className="font-mono tracking-wide">{c.vehicle.plate}</span>
+          </p>
+        )}
         {c.discountType && (
           <p className="mt-3 rounded-xl bg-amber-100 p-3 text-sm font-bold text-amber-950">
             Descuento {CATEGORY_LABELS[c.discountType]}: revisa su credencial antes de dejarlo

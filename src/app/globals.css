@@ -58,6 +58,10 @@
   --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background: var(--surface);
   color: var(--ink);
@@ -404,6 +408,36 @@ body {
   animation-delay: 270ms;
 }
 
+/* Cross-fade suave cuando el QR TOTP se renueva cada 30 s (solo opacity, sin salto de layout). */
+@keyframes qr-refresh-fade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.qr-refresh-fade {
+  animation: qr-refresh-fade 150ms ease-out both;
+}
+
+/* Entrada celebratoria corta al confirmar abordaje (solo transform/opacity). */
+@keyframes boarded-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.boarded-enter {
+  animation: boarded-enter 260ms var(--ease-snappy) both;
+}
+
 /* Brillo de los skeletons: solo transform sobre un pseudo-elemento. */
 @keyframes skeleton-shimmer {
   to {
@@ -421,6 +455,9 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   .pressable:active:not(:disabled) {
     transform: none;
   }
@@ -457,7 +494,9 @@ body {
   .notice-anim-sun,
   .notice-anim-float,
   .vessel-marker-pulse,
-  .live-dot-pulse {
+  .live-dot-pulse,
+  .qr-refresh-fade,
+  .boarded-enter {
     animation: none;
   }
   .home-cta-hover:hover,
