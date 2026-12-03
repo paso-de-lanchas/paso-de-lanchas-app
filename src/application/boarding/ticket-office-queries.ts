@@ -23,6 +23,8 @@ export interface CancellableBoardingView {
   id: string;
   seatNumber: number;
   ticketCode: string | null;
+  passengerName: string | null;
+  createdAt: string;
   fareCategory: FareCategory;
   amountCents: number;
   departureStatus: string;

@@ -508,3 +508,16 @@ body {
     animation: none;
   }
 }
+
+/* Impresión limpia para boletos de taquilla, listas de pasajeros, corte de caja y reportes. */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-ticket-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

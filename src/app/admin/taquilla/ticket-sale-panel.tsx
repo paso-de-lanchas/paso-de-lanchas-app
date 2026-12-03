@@ -1,5 +1,6 @@
 "use client";
 
+import { Banknote, Minus, Plus, Printer, RotateCcw } from "lucide-react";
 import { useActionState, useState } from "react";
 
 import type { TicketOfficeDepartureView } from "@/application/boarding/ticket-office-queries";
@@ -8,6 +9,35 @@ import { sellTicketsAction, type TicketSaleState } from "./actions";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 const peso = (cents: number) => currency.format(cents / 100);
+
+const QUICK_CASH_VALUES = [
+  { label: "Exacto", value: "EXACT" as const },
+  { label: "$20", value: 20 },
+  { label: "$50", value: 50 },
+  { label: "$100", value: 100 },
+  { label: "$200", value: 200 },
+];
+
+function fareDisplayLabel(fare: TicketOfficeDepartureView["fares"][number]): {
+  label: string;
+  note: string | null;
+} {
+  if (fare.category === "VEHICLE") {
+    return { label: fare.vehicleTypeName ?? "Vehículo", note: null };
+  }
+  switch (fare.category) {
+    case "GENERAL":
+      return { label: "General", note: null };
+    case "STUDENT":
+      return { label: "Estudiante", note: "con credencial vigente" };
+    case "INAPAM":
+      return { label: "INAPAM", note: "con credencial vigente" };
+    case "PEDESTRIAN":
+      return { label: "Peatón", note: null };
+    default:
+      return { label: fare.category, note: null };
+  }
+}
 
 export function TicketSalePanel({
   departure,
@@ -20,194 +50,377 @@ export function TicketSalePanel({
     sellTicketsAction,
     { status: "idle" },
   );
-  const [count, setCount] = useState(1);
-  const [selections, setSelections] = useState<string[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>(() => {
+    const firstId = departure?.fares[0]?.id;
+    return firstId ? { [firstId]: 1 } : {};
+  });
+  const [cashMode, setCashMode] = useState<"EXACT" | "PRESET" | "CUSTOM">("EXACT");
+  const [cashPresetPesos, setCashPresetPesos] = useState<number>(20);
+  const [customCashInput, setCustomCashInput] = useState<string>("");
+  const [dismissedSaleId, setDismissedSaleId] = useState<string | null>(null);
+
+  const showingSuccess =
+    state.status === "success" && state.confirmation.saleId !== dismissedSaleId;
+
   if (!departure) {
     return (
-      <section className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-4 shadow-xs">
-        <div>
-          <h2 className="font-heading text-ink text-lg font-bold">Vender boletos en efectivo</h2>
-          <p className="text-ink-muted mt-2 text-sm">
-            No hay una embarcación abordando en este muelle.
-          </p>
+      <section className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs">
+        <div className="flex items-center gap-2">
+          <Banknote className="text-brand-accent size-5" aria-hidden="true" />
+          <h2 className="font-heading text-ink text-xl font-bold">
+            Venta en efectivo (sin celular)
+          </h2>
         </div>
-        <TicketSaleResult state={state} cancelledBoardingIds={cancelledBoardingIds} />
+        <p className="text-ink-muted text-sm">No hay una embarcación abordando en este muelle.</p>
+        {showingSuccess && state.status === "success" && (
+          <TicketSaleResult
+            confirmation={state.confirmation}
+            cancelledBoardingIds={cancelledBoardingIds}
+            onNewSale={() => setDismissedSaleId(state.confirmation.saleId)}
+          />
+        )}
       </section>
     );
   }
 
-  const options = departure.fares.map((fare) => ({
-    value: fare.id,
-    label:
-      fare.category === "VEHICLE"
-        ? `${fare.vehicleTypeName ?? "Vehículo"} · ${peso(fare.amountCents)}`
-        : `${fare.category === "PEDESTRIAN" ? "Peatón" : fare.category === "GENERAL" ? "General" : fare.category === "STUDENT" ? "Estudiante" : "INAPAM"} · ${peso(fare.amountCents)}`,
-    amountCents: fare.amountCents,
-  }));
   const availableSeats = Math.max(0, departure.passengerCapacity - departure.occupiedSeats);
   const maxTickets = Math.min(departure.maxTicketsPerSale, availableSeats);
-  const initialSelection = options[0]?.value ?? "";
-  const visibleCount = Math.min(count, maxTickets);
-  const selected = Array.from(
-    { length: visibleCount },
-    (_, index) => selections[index] ?? initialSelection,
-  );
-  const totalCents = selected.reduce(
-    (total, value) => total + (options.find((option) => option.value === value)?.amountCents ?? 0),
-    0,
-  );
+
+  // Conteos activos solo sobre las tarifas vigentes de esta salida.
+  const fareLines = departure.fares.map((fare) => {
+    const { label, note } = fareDisplayLabel(fare);
+    return {
+      ...fare,
+      label,
+      note,
+      qty: counts[fare.id] ?? 0,
+    };
+  });
+
+  const totalTickets = fareLines.reduce((sum, line) => sum + line.qty, 0);
+  const totalCents = fareLines.reduce((sum, line) => sum + line.qty * line.amountCents, 0);
+
+  const receivedCents =
+    cashMode === "EXACT"
+      ? totalCents
+      : cashMode === "PRESET"
+        ? cashPresetPesos * 100
+        : (() => {
+            const parsed = Number.parseFloat(customCashInput);
+            return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : 0;
+          })();
+
+  const changeCents = Math.max(0, receivedCents - totalCents);
+  const cashInsufficient = totalTickets > 0 && receivedCents < totalCents;
+  const exceedsLimit = totalTickets > maxTickets;
+  const cannotSell =
+    pending || totalTickets === 0 || maxTickets === 0 || cashInsufficient || exceedsLimit;
+
+  function adjustQty(fareId: string, delta: -1 | 1) {
+    setCounts((prev) => {
+      const current = prev[fareId] ?? 0;
+      if (delta === -1) {
+        return { ...prev, [fareId]: Math.max(0, current - 1) };
+      }
+      const currentTotal = departure!.fares.reduce((sum, f) => sum + (prev[f.id] ?? 0), 0);
+      if (currentTotal >= maxTickets) return prev;
+      return { ...prev, [fareId]: current + 1 };
+    });
+  }
+
+  function resetForNewSale(saleId: string) {
+    setDismissedSaleId(saleId);
+    const firstId = departure?.fares[0]?.id;
+    setCounts(firstId ? { [firstId]: 1 } : {});
+    setCashMode("EXACT");
+    setCustomCashInput("");
+  }
 
   return (
-    <section className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-4 shadow-xs">
-      <div>
-        <h2 className="font-heading text-ink text-lg font-bold">Vender boletos en efectivo</h2>
-        <p className="text-ink-muted text-xs">
-          {departure.vesselName} → {departure.destinationDockName} · quedan {availableSeats} lugares
-        </p>
+    <section
+      aria-label="Venta en taquilla"
+      className="border-line flex flex-col gap-4 rounded-2xl border bg-white p-5 shadow-xs"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2 print:hidden">
+        <div>
+          <div className="flex items-center gap-2">
+            <Banknote className="text-brand-accent size-5" aria-hidden="true" />
+            <h2 className="font-heading text-ink text-xl font-bold">
+              Venta en efectivo (sin celular)
+            </h2>
+          </div>
+          <p className="text-ink-muted mt-0.5 text-xs">
+            {departure.vesselName} → {departure.destinationDockName} · quedan{" "}
+            <strong className="text-ink tabular-nums">{availableSeats}</strong> lugares (máx.{" "}
+            {departure.maxTicketsPerSale} por venta)
+          </p>
+        </div>
       </div>
-      {options.length === 0 ? (
-        <p role="alert" className="text-sm text-rose-800">
+
+      {showingSuccess && state.status === "success" ? (
+        <TicketSaleResult
+          confirmation={state.confirmation}
+          cancelledBoardingIds={cancelledBoardingIds}
+          onNewSale={() => resetForNewSale(state.confirmation.saleId)}
+        />
+      ) : fareLines.length === 0 ? (
+        <p role="alert" className="bg-danger-bg text-danger-ink rounded-xl p-3 text-sm font-bold">
           No hay tarifas vigentes configuradas para esta embarcación.
         </p>
       ) : (
-        <form action={formAction} className="flex flex-col gap-3">
-          <label className="text-ink flex max-w-xs flex-col gap-1 text-xs font-semibold">
-            Cantidad (máximo {departure.maxTicketsPerSale})
-            <select
-              value={count}
-              onChange={(event) => {
-                const nextCount = Number(event.currentTarget.value);
-                setCount(nextCount);
-                setSelections((current) =>
-                  Array.from(
-                    { length: nextCount },
-                    (_, index) => current[index] ?? initialSelection,
-                  ),
-                );
-              }}
-              disabled={maxTickets === 0 || pending}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              {Array.from({ length: maxTickets }, (_, index) => index + 1).map((quantity) => (
-                <option key={quantity} value={quantity}>
-                  {quantity}
-                </option>
-              ))}
-            </select>
-          </label>
+        <form action={formAction} className="flex flex-col gap-4 print:hidden">
+          {/* Entradas ocultas: un campo "ticket" por cada boleto seleccionado */}
+          {fareLines.flatMap((line) =>
+            Array.from({ length: line.qty }, (_, index) => (
+              <input key={`${line.id}-${index}`} type="hidden" name="ticket" value={line.id} />
+            )),
+          )}
 
-          {selected.map((value, index) => (
-            <label
-              key={index}
-              className="text-ink flex flex-col gap-1 text-xs font-semibold sm:max-w-md"
-            >
-              Boleto {index + 1}
-              <select
-                name="ticket"
-                value={value}
-                onChange={(event) =>
-                  setSelections((current) => {
-                    const next = [...current];
-                    next[index] = event.currentTarget.value;
-                    return next;
-                  })
-                }
-                disabled={pending}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          <div className="divide-line divide-y">
+            {fareLines.map((line) => (
+              <div
+                key={line.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
               >
-                {options.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
+                <div>
+                  <p className="text-ink text-base font-bold">{line.label}</p>
+                  <p className="text-ink-muted text-xs tabular-nums">
+                    {peso(line.amountCents)} c/u{line.note ? ` · ${line.note}` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => adjustQty(line.id, -1)}
+                    disabled={pending || line.qty === 0}
+                    aria-label={`Quitar uno de ${line.label}`}
+                    className="border-line-strong text-ink hover:bg-surface flex size-11 cursor-pointer items-center justify-center rounded-xl border bg-white disabled:opacity-40"
+                  >
+                    <Minus className="size-4" aria-hidden="true" />
+                  </button>
+                  <span
+                    aria-label={`Cantidad de ${line.label}`}
+                    className="font-heading text-ink w-9 text-center text-xl font-bold tabular-nums"
+                  >
+                    {line.qty}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => adjustQty(line.id, 1)}
+                    disabled={pending || totalTickets >= maxTickets}
+                    aria-label={`Agregar uno de ${line.label}`}
+                    className="border-line-strong text-ink hover:bg-surface flex size-11 cursor-pointer items-center justify-center rounded-xl border bg-white disabled:opacity-40"
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
 
-          <p className="text-ink text-sm font-bold">Total: {peso(totalCents)}</p>
+          <p className="text-ink-muted text-xs">
+            Estudiante e INAPAM: pide la credencial física vigente antes de cobrar.
+          </p>
+
+          <div className="space-y-2">
+            <span className="text-ink block text-sm font-bold">Efectivo recibido</span>
+            <div role="group" aria-label="Efectivo recibido" className="flex flex-wrap gap-2">
+              {QUICK_CASH_VALUES.map((option) => {
+                const selected =
+                  option.value === "EXACT"
+                    ? cashMode === "EXACT"
+                    : cashMode === "PRESET" && cashPresetPesos === option.value;
+                return (
+                  <button
+                    key={option.label}
+                    type="button"
+                    onClick={() => {
+                      if (option.value === "EXACT") {
+                        setCashMode("EXACT");
+                      } else {
+                        setCashMode("PRESET");
+                        setCashPresetPesos(option.value);
+                      }
+                    }}
+                    className={`min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold transition-colors ${
+                      selected
+                        ? "bg-brand border-brand border-2 text-white"
+                        : "border-line-strong text-ink hover:bg-surface border bg-white"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+              <input
+                type="number"
+                min="0"
+                step="0.50"
+                inputMode="decimal"
+                aria-label="Otro efectivo recibido"
+                placeholder="Otro $"
+                value={customCashInput}
+                onFocus={() => setCashMode("CUSTOM")}
+                onChange={(e) => {
+                  setCashMode("CUSTOM");
+                  setCustomCashInput(e.target.value);
+                }}
+                className={`border-line-strong text-ink min-h-11 w-28 rounded-xl border bg-white px-3 text-sm font-bold tabular-nums outline-none ${
+                  cashMode === "CUSTOM" ? "border-brand ring-brand/20 ring-2" : ""
+                }`}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="bg-surface rounded-xl p-3">
+              <span className="text-ink-muted block text-xs font-semibold">Total</span>
+              <span className="font-heading text-ink text-xl font-bold tabular-nums sm:text-2xl">
+                {peso(totalCents)}
+              </span>
+            </div>
+            <div className="bg-surface rounded-xl p-3">
+              <span className="text-ink-muted block text-xs font-semibold">Recibido</span>
+              <span className="font-heading text-ink text-xl font-bold tabular-nums sm:text-2xl">
+                {peso(receivedCents)}
+              </span>
+            </div>
+            <div
+              className={`rounded-xl p-3 ${
+                cashInsufficient ? "bg-danger-bg text-danger-ink" : "bg-success-bg text-success-ink"
+              }`}
+            >
+              <span className="block text-xs font-semibold">Cambio</span>
+              <span className="font-heading text-xl font-bold tabular-nums sm:text-2xl">
+                {peso(changeCents)}
+              </span>
+            </div>
+          </div>
+
+          {cashInsufficient && (
+            <p role="alert" className="text-danger-ink text-sm font-bold">
+              El efectivo recibido no alcanza para cubrir el total.
+            </p>
+          )}
+
+          {state.status === "error" && (
+            <p
+              role="alert"
+              className="bg-danger-bg text-danger-ink rounded-xl p-3 text-sm font-bold"
+            >
+              {state.message}
+            </p>
+          )}
+
           <button
             type="submit"
-            disabled={maxTickets === 0 || pending}
-            className="bg-brand self-start rounded-xl px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
+            disabled={cannotSell}
+            className="pressable bg-brand-accent hover:bg-brand min-h-13 cursor-pointer rounded-xl px-5 text-base font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
           >
-            {pending ? "Registrando venta…" : "Confirmar venta en efectivo"}
+            {pending
+              ? "Registrando venta…"
+              : `Cobrar y asignar ${totalTickets} ${totalTickets === 1 ? "lugar" : "lugares"}`}
           </button>
         </form>
       )}
-
-      <TicketSaleResult state={state} cancelledBoardingIds={cancelledBoardingIds} />
     </section>
   );
 }
 
 function TicketSaleResult({
-  state,
+  confirmation,
   cancelledBoardingIds,
+  onNewSale,
 }: {
-  state: TicketSaleState;
+  confirmation: Extract<TicketSaleState, { status: "success" }>["confirmation"];
   cancelledBoardingIds: string[];
+  onNewSale: () => void;
 }) {
-  if (state.status === "idle") return null;
-  if (state.status === "error") {
-    return (
-      <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">
-        {state.message}
-      </p>
-    );
-  }
-
   const cancelledIds = new Set(cancelledBoardingIds);
-  const hasCancelledTickets = state.confirmation.tickets.some((ticket) =>
+  const hasCancelledTickets = confirmation.tickets.some((ticket) =>
     cancelledIds.has(ticket.boardingId),
   );
 
   return (
-    <article className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-950">
-      <p className="font-bold">Venta registrada · {peso(state.confirmation.totalCents)}</p>
+    <article
+      role="status"
+      aria-label="Venta registrada"
+      className="bg-success-bg/70 text-success-ink space-y-4 rounded-2xl border-2 border-[#1e6b3a] p-5 print:border-0 print:bg-white print:p-0 print:text-black"
+    >
+      <div className="print:hidden">
+        <p className="font-heading text-xl font-bold">
+          Venta registrada · entrega los boletos ({peso(confirmation.totalCents)})
+        </p>
+        <p className="mt-0.5 text-sm">
+          {confirmation.vesselName} → {confirmation.destinationDockName} · se suma al corte de caja
+          del turno.
+        </p>
+      </div>
+
       {hasCancelledTickets && (
-        <p role="status" className="mt-2 text-sm font-semibold">
+        <p
+          role="status"
+          className="bg-warning-bg text-warning-ink rounded-xl p-2.5 text-sm font-bold print:hidden"
+        >
           Abordaje cancelado.
         </p>
       )}
-      <p className="mt-1 text-sm">
-        {state.confirmation.vesselName} → {state.confirmation.destinationDockName}
-      </p>
-      <ul className="mt-3 flex flex-col gap-2 text-sm">
-        {state.confirmation.tickets.map((ticket) => {
+
+      <div className="flex flex-wrap gap-3">
+        {confirmation.tickets.map((ticket) => {
           const cancelled = cancelledIds.has(ticket.boardingId);
           return (
-            <li
+            <div
               key={ticket.boardingId}
-              className={`flex flex-wrap justify-between gap-2 ${cancelled ? "opacity-70" : ""}`}
+              className={`print-ticket-block border-brand text-ink flex min-w-[180px] flex-1 flex-col gap-1 rounded-2xl border-2 border-dashed bg-white p-4 sm:flex-none ${
+                cancelled ? "opacity-60" : ""
+              }`}
             >
-              <span>
-                Lugar {ticket.seatNumber} · {categoryLabel(ticket.fareCategory)}
-                {cancelled && <strong className="ml-1">(Cancelado)</strong>}
+              <span
+                className="text-ink-muted font-mono text-xs font-bold"
+                aria-label="Código del boleto"
+              >
+                BOLETO {ticket.ticketCode}
               </span>
-              {cancelled ? (
-                <span className="font-semibold">Cancelado</span>
-              ) : (
-                <>
-                  <span className="font-mono font-bold" aria-label="Código del boleto">
-                    {ticket.ticketCode}
-                  </span>
-                  <span>{peso(ticket.amountCents)}</span>
-                </>
-              )}
-            </li>
+              <span className="font-heading text-3xl font-bold tabular-nums">
+                Lugar {ticket.seatNumber}
+              </span>
+              <span className="text-xs font-semibold">
+                {confirmation.vesselName} → {confirmation.destinationDockName}
+              </span>
+              <span className="text-ink-muted text-xs">
+                {categoryLabel(ticket.fareCategory)} · {peso(ticket.amountCents)}
+                {cancelled && <strong className="text-danger-ink ml-1">(Cancelado)</strong>}
+              </span>
+            </div>
           );
         })}
-      </ul>
-      <button
-        type="button"
-        onClick={() => window.print()}
-        className="mt-3 rounded-lg border border-emerald-700 px-3 py-2 text-xs font-bold"
-      >
-        Imprimir boletos
-      </button>
-      {state.confirmation.departureClosed && (
-        <p className="mt-3 text-sm font-semibold">La embarcación se llenó y cerró abordaje.</p>
+      </div>
+
+      {confirmation.departureClosed && (
+        <p className="text-sm font-bold print:hidden">
+          La embarcación se llenó y se cerró su abordaje.
+        </p>
       )}
+
+      <div className="flex flex-wrap gap-2 print:hidden">
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="border-line-strong text-ink hover:bg-surface inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold"
+        >
+          <Printer className="size-4" aria-hidden="true" />
+          Imprimir boletos
+        </button>
+        <button
+          type="button"
+          onClick={onNewSale}
+          className="bg-brand hover:bg-brand-hover inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-bold text-white"
+        >
+          <RotateCcw className="size-4" aria-hidden="true" />
+          Nueva venta
+        </button>
+      </div>
     </article>
   );
 }

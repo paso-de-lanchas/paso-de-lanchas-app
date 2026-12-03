@@ -115,6 +115,18 @@ repositorio:
   `VehicleIcon`) integrados en `/pasajero/vehiculos`, `/pasajero/qr`, confirmación de abordaje y taquilla; pantallas
   `/pasajero/vehiculos`, `/pasajero/saldo` (con filtros por tipo y filas expandibles) y `/pasajero/saldo/recargar`
   (montos rápidos, pago real en Checkout Pro y vistas de regreso) rediseñadas.
+- **Rediseño de administración — parte 1: operación diaria y Reportes #75 (2026-12-03):** marco de administración
+  (`src/app/admin/layout.tsx`, `admin-nav.tsx`) con barra superior azul marino, insignia de muelle, computadora
+  autorizada y navegación agrupada (Operación diaria · Gestión · Análisis); tablero operativo del turno en `/admin`;
+  taquilla (`/admin/taquilla`) con escaneo rápido sin animaciones lentas, venta en efectivo por contadores con cálculo
+  de cambio e impresión de boletos y cancelación de abordajes conservada; operación del muelle (`/admin/operacion`) y
+  lista de pasajeros (`/admin/operacion/[id]`) con filtros, teléfono enmascarado, `VehicleIcon`, impresión y exportación
+  CSV protegida (`GET /api/admin/salidas/[id]/pasajeros.csv`); recargas (`/admin/recargas`) con búsqueda por correo,
+  celular o QR, montos rápidos, cambio, ajustes y últimas recargas del turno; corte de caja (`/admin/caja`) con conteo
+  declarado, diferencia y nota persistidos en BD (migración `20261203120000_conteo_corte_de_caja`), movimientos del
+  turno y CSV; módulo completo de **Reportes (#75)** en `/admin/reportes` (dominio, caso de uso con RBAC por muelle,
+  agregaciones SQL en hora de México, gráficas SVG accesibles con tablas equivalentes y `GET /api/admin/reportes/export.csv`).
+  Inventario de pantallas en `docs/rediseno/admin-inventario.md`.
 
 ## Stack (versiones instaladas)
 
@@ -253,6 +265,8 @@ npm run format             Prettier
 | 2026-12-03 | Omar (con Claude) | Barra inferior del pasajero: Notificaciones solo con la campana (a 375 px el texto se cortaba), nombre accesible "Notificaciones, N sin leer" (`iconOnly` en `BottomNav`) y etiquetas de 9.5 px a 11 px |
 | 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de `/pasajero/qr` (`QR.dc.html` y `Abordado.dc.html`): selector Peatón/Con vehículo con caché offline en IndexedDB (`qr:*`), vehículo opcional dentro del QR (`PL1.<credencial>.<código6>.V<uuidSinGuiones>`) validado en servidor dentro de la transacción de `boardWithQr`, verificación visible en taquilla, confirmación en vivo `"¡Listo, abordaste!"` (polling cada 4 s) y enlace con scroll suave a `/pasajero#mapa-en-vivo`; `flujo-completo.spec.ts` verifica que el pasajero ve la confirmación sin recargar tras el escaneo |
 | 2026-12-03 | Omar (con Claude y Antigravity) | Íconos de vehículos por tipo y color (`src/domain/vehicles/vehicle-appearance.ts` y `VehicleIcon`) integrados en `/pasajero/vehiculos` (rediseñado con selector visual, vista previa en vivo y eliminación con confirmación), `/pasajero/qr`, `"¡Listo, abordaste!"` y taquilla; rediseño de `/pasajero/saldo` (tarjeta `"Saldo actual"`, filtros en servidor por tipo con `aria-pressed`, movimientos agrupados por día en hora de México y filas expandibles con enlace al comprobante) y `/pasajero/saldo/recargar` (montos rápidos, cálculo de viajes con tarifa vigente, mensajes claros sin detalles técnicos, vistas de regreso aprobada/pendiente/rechazada y objetos planos `TopUpLimitsView`) |
+| 2026-12-03 | Omar (con Claude) | Mi cuenta: botón rojo "Cerrar sesión" junto al nombre y correo (`LogoutButton variant="danger"`; en celular solo el ícono, con el texto para lectores de pantalla) |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 1 (operación diaria) y Reportes (#75): marco con barra superior azul marino y navegación agrupada, tablero `/admin`, taquilla (`/admin/taquilla` con contadores, cambio e impresión), operación y lista de pasajeros (`/admin/operacion/[id]` con filtros, teléfono enmascarado y CSV), recargas (`/admin/recargas` con QR, cambio y últimas recargas del turno), corte de caja (`/admin/caja` con conteo declarado, diferencia y migración `20261203120000_conteo_corte_de_caja`), y Reportes (`/admin/reportes` con agregaciones en hora de México, gráficas SVG accesibles y CSV protegido); inventario en `docs/rediseno/admin-inventario.md` |
 
 ## Registro de errores y soluciones
 
@@ -288,6 +302,10 @@ npm run format             Prettier
 | 2026-12-03 | `departures-queue.spec.ts` falla ("Cerrar abordaje" sigue visible) y `flujo-completo` no corre | `npm run dev:demo` y Playwright comparten la base de desarrollo: la prueba cierra el abordaje de la lancha de la demo y la suya sube a abordando | Detener `dev:demo` y borrar las salidas activas antes de correr Playwright; al terminar, volver a lanzar `npm run dev:demo` (limpia al iniciar) |
 | 2026-12-03 | "Only plain objects… can be passed to Client Components" al abrir /pasajero/saldo/recargar | la página pasaba los límites como instancias de `Money` a `TopUpForm` (cliente) desde el PR #81 | convertirlos en el servidor a texto (`TopUpLimitsView`); nunca pasar clases a componentes de cliente |
 | 2026-12-03 | Las recargas en línea no arrancan | `.env.local` usaba `MERCADOPAGO_ACCESS_TOKEN`/`MERCADOPAGO_WEBHOOK_SECRET` y el código lee `MP_ACCESS_TOKEN`/`MP_WEBHOOK_SECRET` (como `.env.example`) | usar los nombres de `.env.example` |
+| 2026-12-03 | `/admin/flota` (y choferes, tarifas, descuentos) truena con "uncached data during prerendering" | Leen la sesión arriba de la página sin `<Suspense>` propio; el layout viejo envolvía todo y lo ocultaba | `loading.tsx` en cada segmento (o componente interno + `<Suspense>` en `page.tsx`); el `<Suspense>` del layout no cuenta para la navegación instantánea |
+| 2026-12-03 | "Cerrar sesión" del admin no hace nada si se presiona apenas carga la página | El esqueleto (fallback) de la barra superior también tenía un botón real que se reemplazaba al llegar los datos | Los esqueletos no llevan botones ni enlaces reales (`aria-hidden`) |
+| 2026-12-03 | El mensaje "Turno cerrado. Efectivo a entregar…" desaparece al cerrar la caja | `CloseShiftButton` tenía `key={activeShift?.id}`: al cerrarse el turno cambiaba la `key` y React lo volvía a montar, perdiendo el estado | Sin `key` que cambie con los datos en componentes que muestran el resultado de su propia acción |
+| 2026-12-03 | "Hydration failed" en `/admin/reportes` | Los `<title>` de las gráficas SVG mezclaban texto y variables (`{day.label}: Saldo {…}`); React 19 necesita una sola cadena dentro de `<title>` | Usar una plantilla: `<title>{`${a}: ${b}`}</title>` |
 
 
 ## Datos pendientes de confirmar en campo

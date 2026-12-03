@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { AuditEntry } from "@/application/shared/ports";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { DomainError } from "@/domain/shared/domain-error";
+import { maskPhone } from "@/domain/shared/mask-contact";
 import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
 import type { VesselKind } from "@/domain/fleet/vessel";
@@ -830,32 +831,40 @@ export class PrismaDepartureRepository implements DepartureRepository {
       saleIds.length > 0
         ? this.prisma.sale.findMany({
             where: { id: { in: saleIds } },
-            select: { id: true, channel: true },
+            select: { id: true, channel: true, paymentMethod: true },
           })
         : Promise.resolve([]),
       passengerIds.length > 0
         ? this.prisma.user.findMany({
             where: { id: { in: passengerIds } },
-            select: { id: true, fullName: true },
+            select: { id: true, fullName: true, phone: true },
           })
         : Promise.resolve([]),
       vehicleIds.length > 0
         ? this.prisma.vehicle.findMany({
             where: { id: { in: vehicleIds } },
-            select: { id: true, brand: true, model: true, plate: true },
+            select: {
+              id: true,
+              brand: true,
+              model: true,
+              plate: true,
+              color: true,
+              vehicleType: { select: { name: true } },
+            },
           })
         : Promise.resolve([]),
     ]);
 
-    const saleChannelMap = new Map(sales.map((s) => [s.id, s.channel]));
-    const passengerNameMap = new Map(passengers.map((p) => [p.id, p.fullName]));
+    const saleMap = new Map(sales.map((s) => [s.id, s]));
+    const passengerMap = new Map(passengers.map((p) => [p.id, p]));
     const vehicleMap = new Map(vehicles.map((v) => [v.id, v]));
 
     return rows.map((row) => {
-      const channel = saleChannelMap.get(row.saleId);
-      const isTicketOffice = channel === "TICKET_OFFICE" || row.passengerId === null;
-      const rawName = row.passengerId ? passengerNameMap.get(row.passengerId) : null;
-      const passengerName = rawName?.trim() || (isTicketOffice ? "Boleto de taquilla" : "Pasajero");
+      const sale = saleMap.get(row.saleId);
+      const isTicketOffice = sale?.channel === "TICKET_OFFICE" || row.passengerId === null;
+      const passenger = row.passengerId ? passengerMap.get(row.passengerId) : null;
+      const passengerName =
+        passenger?.fullName.trim() || (isTicketOffice ? "Sin cuenta (boleto)" : "Pasajero");
       const vehicle = row.vehicleId ? vehicleMap.get(row.vehicleId) : null;
       const vehicleLabel = vehicle ? `${vehicle.brand} ${vehicle.model}`.trim() : null;
 
@@ -864,13 +873,19 @@ export class PrismaDepartureRepository implements DepartureRepository {
         seatNumber: row.seatNumber,
         passengerName,
         passengerId: row.passengerId,
+        passengerPhoneMasked: maskPhone(passenger?.phone),
         isTicketOffice,
+        paymentMethod: sale?.paymentMethod === "CASH" ? "CASH" : "BALANCE",
         fareCategory: row.fareCategory,
         amountCharged: Money.fromPesos(row.amountCharged).toDecimalString(),
+        ticketCode: row.ticketCode,
+        createdAt: row.createdAt.toISOString(),
         status: row.status as DepartureBoardingItem["status"],
         vehicleId: row.vehicleId,
         vehicleLabel,
         vehiclePlate: vehicle?.plate ?? null,
+        vehicleTypeName: vehicle?.vehicleType.name ?? null,
+        vehicleColor: vehicle?.color ?? null,
       };
     });
   }

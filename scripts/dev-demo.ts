@@ -86,7 +86,11 @@ async function cleanDemoData() {
   await prisma.incident.deleteMany({});
   await prisma.boarding.deleteMany({});
   await prisma.walletTransaction.deleteMany({ where: { saleId: { not: null } } });
+  await prisma.walletTransaction.deleteMany({ where: { reason: "Recarga de demostración" } });
   await prisma.sale.deleteMany({});
+  // Solo turnos sin movimientos: las recargas en efectivo de las pruebas apuntan a su turno
+  // (FK Restrict) y no se borran aquí, así que esos turnos se conservan.
+  await prisma.cashShift.deleteMany({ where: { transactions: { none: {} }, sales: { none: {} } } });
   await prisma.departureVehicleCapacity.deleteMany({});
   await prisma.departure.deleteMany({});
   await prisma.announcement.deleteMany({});
@@ -210,11 +214,42 @@ async function ensureDemoScenario() {
   });
 
   if (generalFare) {
+    // Turno de caja abierto para admin.coa con venta en efectivo y recarga de ejemplo
+    // Solo puede haber un turno abierto por admin (cash_shifts_one_open_per_admin): si quedó uno
+    // abierto (p. ej. de las pruebas), se reutiliza.
+    const demoShift =
+      (await prisma.cashShift.findFirst({ where: { adminId: adminCoa.id, closedAt: null } })) ??
+      (await prisma.cashShift.create({
+        data: {
+          adminId: adminCoa.id,
+          dockId: coa.id,
+          deviceId: device.id,
+          openedAt: new Date(now.getTime() - 2 * 60 * 60_000),
+        },
+      }));
+
+    const passengerWallet = await prisma.wallet.findUnique({ where: { userId: passenger.id } });
+    if (passengerWallet) {
+      await prisma.walletTransaction.create({
+        data: {
+          walletId: passengerWallet.id,
+          type: "TOPUP_CASH",
+          amount: "50.00",
+          balanceAfter: passengerWallet.balance,
+          cashShiftId: demoShift.id,
+          performedById: adminCoa.id,
+          reason: "Recarga de demostración",
+          createdAt: new Date(now.getTime() - 35 * 60_000),
+        },
+      });
+    }
+
     const sale = await prisma.sale.create({
       data: {
         channel: "TICKET_OFFICE",
         registeredById: adminCoa.id,
         deviceId: device.id,
+        cashShiftId: demoShift.id,
         paymentMethod: "CASH",
         ticketCount: 3,
         totalAmount: (Number(generalFare.amount) * 3).toFixed(2),
@@ -231,6 +266,86 @@ async function ensureDemoScenario() {
         ticketCode: `DEMO-${seatNumber.toString().padStart(4, "0")}`,
       })),
     });
+
+    // Salidas finalizadas de días anteriores para poblar gráficas y comparaciones en /admin/reportes
+    const studentFare = await prisma.fare.findFirst({
+      where: { vesselKind: "BOAT", category: "STUDENT", validTo: null },
+      orderBy: { validFrom: "desc" },
+    });
+    const historyDays = [
+      { daysAgo: 2, hourOffsetMs: 14 * 60 * 60_000, seats: 6, cashCount: 2 },
+      { daysAgo: 1, hourOffsetMs: 13 * 60 * 60_000, seats: 8, cashCount: 3 },
+      { daysAgo: 0, hourOffsetMs: 2 * 60 * 60_000, seats: 5, cashCount: 2 },
+    ];
+    let histCounter = 1;
+    for (const h of historyDays) {
+      const baseTime = new Date(now.getTime() - h.daysAgo * 24 * 60 * 60_000 - h.hourOffsetMs);
+      const histDep = await prisma.departure.create({
+        data: {
+          vesselId: l01.id,
+          driverId: l01Driver,
+          originDockId: coa.id,
+          destinationDockId: val.id,
+          status: "FINISHED",
+          passengerCapacity: l01.passengerCapacity,
+          occupiedSeats: h.seats,
+          boardingStartedAt: new Date(baseTime.getTime() - 12 * 60_000),
+          boardingClosedAt: new Date(baseTime.getTime() - 2 * 60_000),
+          departedAt: baseTime,
+          arrivedAt: new Date(baseTime.getTime() + 11 * 60_000),
+          createdAt: baseTime,
+        },
+      });
+      const cashSale = await prisma.sale.create({
+        data: {
+          channel: "TICKET_OFFICE",
+          registeredById: adminCoa.id,
+          deviceId: device.id,
+          paymentMethod: "CASH",
+          ticketCount: h.cashCount,
+          totalAmount: (Number(generalFare.amount) * h.cashCount).toFixed(2),
+          createdAt: baseTime,
+        },
+      });
+      const qrCount = h.seats - h.cashCount;
+      const qrFare = studentFare ?? generalFare;
+      const qrSale = await prisma.sale.create({
+        data: {
+          channel: "QR_BALANCE",
+          passengerId: passenger.id,
+          registeredById: adminCoa.id,
+          deviceId: device.id,
+          paymentMethod: "BALANCE",
+          ticketCount: qrCount,
+          totalAmount: (Number(qrFare.amount) * qrCount).toFixed(2),
+          createdAt: baseTime,
+        },
+      });
+      await prisma.boarding.createMany({
+        data: [
+          ...Array.from({ length: h.cashCount }, (_, idx) => ({
+            departureId: histDep.id,
+            saleId: cashSale.id,
+            seatNumber: idx + 1,
+            fareId: generalFare.id,
+            fareCategory: "GENERAL" as const,
+            amountCharged: generalFare.amount,
+            ticketCode: `HST-${String(histCounter++).padStart(4, "0")}`,
+            createdAt: baseTime,
+          })),
+          ...Array.from({ length: qrCount }, (_, idx) => ({
+            departureId: histDep.id,
+            saleId: qrSale.id,
+            passengerId: idx === 0 ? passenger.id : null,
+            seatNumber: h.cashCount + idx + 1,
+            fareId: qrFare.id,
+            fareCategory: (studentFare ? "STUDENT" : "GENERAL") as "STUDENT" | "GENERAL",
+            amountCharged: qrFare.amount,
+            createdAt: baseTime,
+          })),
+        ],
+      });
+    }
   }
 
   // 2) L-02 lista para salir de Coatzacoalcos hacia Villa Allende (inicia viaje enseguida)

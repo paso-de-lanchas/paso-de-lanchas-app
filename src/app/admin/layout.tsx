@@ -1,44 +1,97 @@
-import {
-  Anchor,
-  BadgePercent,
-  Bell,
-  DollarSign,
-  House,
-  Landmark,
-  Map as MapIcon,
-  Ship,
-  Ticket,
-  Users,
-  Wallet,
-} from "lucide-react";
+import Link from "next/link";
 import { Suspense } from "react";
 
-import type { NavItem } from "@/components/navigation/bottom-nav";
-import { SidebarNav } from "@/components/navigation/sidebar-nav";
+import { LogoutButton } from "@/components/logout-button";
+import { SectionLoading } from "@/components/section-loading";
+import { prisma } from "@/infrastructure/db/prisma";
+import { getCurrentStaffPost, getCurrentUser } from "@/lib/auth/auth";
 
-const icon = "size-4";
+import { AdminNav } from "./admin-nav";
 
-const items: NavItem[] = [
-  { href: "/admin", label: "Inicio", icon: <House className={icon} />, exact: true },
-  { href: "/admin/operacion", label: "Operación", icon: <Anchor className={icon} /> },
-  { href: "/admin/mapa", label: "Mapa en vivo", icon: <MapIcon className={icon} /> },
-  { href: "/admin/taquilla", label: "Taquilla", icon: <Ticket className={icon} /> },
-  { href: "/admin/recargas", label: "Recargas", icon: <Wallet className={icon} /> },
-  { href: "/admin/caja", label: "Caja", icon: <Landmark className={icon} /> },
-  { href: "/admin/flota", label: "Flota", icon: <Ship className={icon} /> },
-  { href: "/admin/choferes", label: "Choferes", icon: <Users className={icon} /> },
-  { href: "/admin/tarifas", label: "Tarifas", icon: <DollarSign className={icon} /> },
-  { href: "/admin/descuentos", label: "Descuentos", icon: <BadgePercent className={icon} /> },
-  { href: "/admin/avisos", label: "Avisos", icon: <Bell className={icon} /> },
-];
+async function AdminTopBarInfo() {
+  const user = await getCurrentUser();
+  if (!user) {
+    return (
+      <div className="flex items-center gap-3">
+        <LogoutButton variant="topbar" />
+      </div>
+    );
+  }
+
+  const post = await getCurrentStaffPost(user.id);
+  const [dock, device] = await Promise.all([
+    post.dockId
+      ? prisma.dock.findUnique({ where: { id: post.dockId }, select: { name: true } })
+      : null,
+    post.deviceId
+      ? prisma.authorizedDevice.findUnique({
+          where: { id: post.deviceId },
+          select: { name: true },
+        })
+      : null,
+  ]);
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+      {dock && (
+        <span className="bg-brand-accent rounded-full px-3 py-1 text-xs font-bold text-white sm:text-sm">
+          Muelle {dock.name}
+        </span>
+      )}
+      <div className="flex flex-wrap items-center gap-2 text-xs text-white/85 sm:gap-3 sm:text-sm">
+        {device && (
+          <span className="hidden md:inline">
+            Computadora: <strong className="font-semibold text-white">{device.name}</strong>
+          </span>
+        )}
+        <span className="max-w-[180px] truncate font-semibold text-white">{user.fullName}</span>
+        <LogoutButton variant="topbar" />
+      </div>
+    </div>
+  );
+}
 
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
-    <Suspense fallback={<aside className="md:w-64 md:shrink-0" />}>
-      <div className="flex flex-1 flex-col md:flex-row">
-        <SidebarNav title="Administración" items={items} showLogout />
-        <div className="min-w-0 flex-1">{children}</div>
+    <div className="bg-surface flex min-h-screen flex-1 flex-col">
+      <header className="bg-brand sticky top-0 z-30 border-b border-white/15 text-white shadow-xs print:hidden">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/admin"
+              className="font-heading rounded text-base font-bold tracking-tight text-white outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:text-lg"
+            >
+              Paso de Lanchas · Administración
+            </Link>
+          </div>
+          <Suspense
+            fallback={
+              // Sin botón real aquí: un clic en el botón del esqueleto se perdía al llegar la barra.
+              <div aria-hidden="true" className="flex items-center gap-3">
+                <div className="h-6 w-28 animate-pulse rounded-full bg-white/15" />
+                <div className="h-9 w-28 animate-pulse rounded-xl bg-white/15" />
+              </div>
+            }
+          >
+            <AdminTopBarInfo />
+          </Suspense>
+        </div>
+      </header>
+
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row">
+        <Suspense
+          fallback={
+            <aside className="border-line border-b bg-white lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0" />
+          }
+        >
+          <AdminNav />
+        </Suspense>
+        <div className="min-w-0 flex-1">
+          {/* Con cacheComponents, las páginas que leen la sesión fuera de su propio <Suspense>
+              (p. ej. /admin/flota) necesitan este límite; sin él truenan con "uncached data". */}
+          <Suspense fallback={<SectionLoading />}>{children}</Suspense>
+        </div>
       </div>
-    </Suspense>
+    </div>
   );
 }

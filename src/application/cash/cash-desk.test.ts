@@ -36,7 +36,14 @@ describe("caja del administrador", () => {
     const r = repo();
     const closed = await createCloseCashShift(r, clock)({ adminId: "a1", deviceId: "d1" });
     expect(closed.cut.total.toDecimalString()).toBe("120.00");
-    expect(r.closeOpenShift).toHaveBeenCalledWith({ adminId: "a1", deviceId: "d1", closedAt: now });
+    // Sin conteo declarado, el cierre no inventa efectivo contado ni nota de diferencia.
+    expect(r.closeOpenShift).toHaveBeenCalledWith({
+      adminId: "a1",
+      deviceId: "d1",
+      closedAt: now,
+      countedCashCents: null,
+      differenceNote: null,
+    });
   });
 
   it("sin turno abierto avisa y no inventa un corte", async () => {

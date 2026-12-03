@@ -1,6 +1,6 @@
+import { type Clock, systemClock } from "@/application/shared/ports";
 import { mexicoDayRange } from "@/domain/cash/cash-cut";
 import { DomainError } from "@/domain/shared/domain-error";
-import { type Clock, systemClock } from "@/application/shared/ports";
 
 import type { CashShiftRepository, CashShiftView, DayDashboardReader, DockDayRow } from "./ports";
 
@@ -22,11 +22,28 @@ export function createCloseCashShift(repo: CashShiftRepository, clock: Clock = s
   return async function closeCashShift(input: {
     adminId: string;
     deviceId: string | null;
+    countedCashCents?: number | null;
+    differenceNote?: string | null;
   }): Promise<CashShiftView> {
+    if (
+      input.countedCashCents !== undefined &&
+      input.countedCashCents !== null &&
+      (!Number.isSafeInteger(input.countedCashCents) || input.countedCashCents < 0)
+    ) {
+      throw new DomainError(
+        "INVALID_COUNTED_CASH",
+        "El efectivo contado debe ser un monto igual o mayor a $0.00.",
+      );
+    }
+
+    const note = input.differenceNote?.trim() || null;
+
     const closed = await repo.closeOpenShift({
       adminId: input.adminId,
       deviceId: input.deviceId,
       closedAt: clock.now(),
+      countedCashCents: input.countedCashCents ?? null,
+      differenceNote: note,
     });
     if (!closed) {
       throw new DomainError("NO_OPEN_CASH_SHIFT", "No tienes un turno de caja abierto.");

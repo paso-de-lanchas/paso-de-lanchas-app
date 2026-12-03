@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+
 import {
   Skeleton,
   SkeletonCard,
@@ -6,14 +7,15 @@ import {
   SkeletonList,
   SkeletonRegion,
 } from "@/components/ui/skeleton";
-import { requireRole } from "@/lib/auth/require-role";
+import { evaluateBoardingTimeout } from "@/domain/schedule/boarding-timeout";
+import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
-import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
-import { evaluateBoardingTimeout } from "@/domain/schedule/boarding-timeout";
-import { OperationClient } from "./operation-client";
+import { requireRole } from "@/lib/auth/require-role";
+
 import { DockTrips } from "./dock-trips";
+import { OperationClient } from "./operation-client";
 
 interface OperacionPageProps {
   searchParams: Promise<{ dockId?: string }>;
@@ -73,13 +75,16 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
       };
 
   return (
-    <main className="text-ink mx-auto max-w-6xl space-y-6 p-6">
-      <div>
-        <h1 className="text-ink text-2xl font-bold">Operación del muelle</h1>
-        <p className="text-ink/70 text-sm">
-          Gestión de fila de embarcaciones, apertura/cierre de abordaje, horario e incidentes.
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+      <header>
+        <h1 className="font-heading text-ink text-2xl font-bold tracking-tight sm:text-3xl">
+          Operación del muelle
+        </h1>
+        <p className="text-ink-muted mt-0.5 text-sm">
+          Fila de embarcaciones, apertura y cierre de abordaje, viajes en tránsito, lista de espera
+          e incidentes.
         </p>
-      </div>
+      </header>
 
       {selectedDockId ? (
         <OperationClient
@@ -95,21 +100,23 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
           serviceReason={serviceStatus.reason ?? null}
           extraServiceActive={extraServiceActive}
           boardingTimeout={boardingTimeout}
+          tripsSlot={
+            lockDock ? (
+              <Suspense
+                fallback={
+                  <SkeletonRegion label="Cargando viajes…" className="space-y-3">
+                    <Skeleton className="h-6 w-36" />
+                    <SkeletonList count={2} lines={2} hasAction />
+                  </SkeletonRegion>
+                }
+              >
+                <DockTrips dockId={selectedDockId} />
+              </Suspense>
+            ) : null
+          }
         />
       ) : (
-        <p className="text-ink/60 text-sm">No hay muelles configurados en el sistema.</p>
-      )}
-      {lockDock && selectedDockId && (
-        <Suspense
-          fallback={
-            <SkeletonRegion label="Cargando viajes…" className="space-y-3">
-              <Skeleton className="h-6 w-36" />
-              <SkeletonList count={2} lines={2} hasAction />
-            </SkeletonRegion>
-          }
-        >
-          <DockTrips dockId={selectedDockId} />
-        </Suspense>
+        <p className="text-ink-muted text-sm">No hay muelles configurados en el sistema.</p>
       )}
     </main>
   );
@@ -120,7 +127,7 @@ export default function OperacionPage({ searchParams }: OperacionPageProps) {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-6xl p-6">
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
           <SkeletonRegion label="Cargando operación…" className="space-y-6">
             <SkeletonHeader showBack={false} />
             <div className="grid gap-4 md:grid-cols-2">

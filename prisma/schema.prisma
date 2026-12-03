@@ -560,13 +560,15 @@ model Payment {
 }
 
 model CashShift {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  adminId   String    @map("admin_id") @db.Uuid
-  dockId    String    @map("dock_id") @db.Uuid
-  deviceId  String    @map("device_id") @db.Uuid
-  openedAt  DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
-  closedAt  DateTime? @map("closed_at") @db.Timestamptz(6)
-  cashTotal Decimal?  @map("cash_total") @db.Decimal(10, 2)
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adminId        String    @map("admin_id") @db.Uuid
+  dockId         String    @map("dock_id") @db.Uuid
+  deviceId       String    @map("device_id") @db.Uuid
+  openedAt       DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt       DateTime? @map("closed_at") @db.Timestamptz(6)
+  cashTotal      Decimal?  @map("cash_total") @db.Decimal(10, 2)
+  countedCash    Decimal?  @map("counted_cash") @db.Decimal(10, 2)
+  differenceNote String?   @map("difference_note")
 
   admin        User                @relation(fields: [adminId], references: [id], onDelete: Restrict)
   dock         Dock                @relation(fields: [dockId], references: [id], onDelete: Restrict)

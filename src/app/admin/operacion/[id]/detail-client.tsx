@@ -1,26 +1,68 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { ArrowLeft, Download, Printer, XCircle } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+
 import type { DepartureBoardingItem } from "@/application/departures/ports";
+import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+
 import { cancelDepartureAction } from "./actions";
 
 interface DepartureDetailProps {
   departure: {
     id: string;
+    vesselName: string;
+    vesselCode: string;
+    vesselKind: "BOAT" | "FERRY";
+    driverName: string | null;
     originDockName: string;
     destinationDockName: string;
     status: DepartureStatus;
     passengerCapacity: number;
     occupiedSeats: number;
+    boardingStartedAt: string | null;
     cancelReason: string | null;
   };
   boardings: DepartureBoardingItem[];
 }
 
+type PassengerFilter = "ALL" | "QR" | "CASH" | "DISCOUNT";
+
+const timeFormat = new Intl.DateTimeFormat("es-MX", {
+  timeZone: "America/Mexico_City",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const STATUS_LABEL: Record<DepartureStatus, string> = {
+  QUEUED: "En fila",
+  BOARDING: "Abordando",
+  BOARDING_CLOSED: "Abordaje cerrado",
+  IN_TRANSIT: "En tránsito",
+  FINISHED: "Finalizado",
+  CANCELLED: "Cancelada",
+};
+
+const CATEGORY_LABEL: Record<string, string> = {
+  GENERAL: "General",
+  STUDENT: "Estudiante",
+  INAPAM: "INAPAM",
+  PEDESTRIAN: "Peatón",
+  VEHICLE: "Vehículo",
+};
+
+const BOARDING_STATUS_LABEL: Record<DepartureBoardingItem["status"], string> = {
+  BOARDED: "Abordado",
+  CANCELLED: "Cancelado",
+  REASSIGNED: "Reasignado",
+};
+
 export function DepartureDetailClient({ departure, boardings }: DepartureDetailProps) {
   const router = useRouter();
+  const [filter, setFilter] = useState<PassengerFilter>("ALL");
   const [reason, setReason] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -33,6 +75,19 @@ export function DepartureDetailClient({ departure, boardings }: DepartureDetailP
     departure.status === "QUEUED" ||
     departure.status === "BOARDING" ||
     departure.status === "BOARDING_CLOSED";
+
+  const qrCount = boardings.filter((b) => !b.isTicketOffice && b.paymentMethod !== "CASH").length;
+  const cashCount = boardings.filter((b) => b.isTicketOffice || b.paymentMethod === "CASH").length;
+  const discountCount = boardings.filter(
+    (b) => b.fareCategory === "STUDENT" || b.fareCategory === "INAPAM",
+  ).length;
+
+  const filtered = boardings.filter((item) => {
+    if (filter === "ALL") return true;
+    if (filter === "QR") return !item.isTicketOffice && item.paymentMethod !== "CASH";
+    if (filter === "CASH") return item.isTicketOffice || item.paymentMethod === "CASH";
+    return item.fareCategory === "STUDENT" || item.fareCategory === "INAPAM";
+  });
 
   const handleConfirmCancel = () => {
     const trimmed = reason.trim();
@@ -58,43 +113,100 @@ export function DepartureDetailClient({ departure, boardings }: DepartureDetailP
     });
   };
 
+  const filterButtons: Array<{ id: PassengerFilter; label: string }> = [
+    { id: "ALL", label: `Todos (${boardings.length})` },
+    { id: "QR", label: `Con QR (${qrCount})` },
+    { id: "CASH", label: `Boleto en efectivo (${cashCount})` },
+    { id: "DISCOUNT", label: `Con descuento (${discountCount})` },
+  ];
+
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium tracking-wide text-slate-500 uppercase">
-              Detalle de salida
-            </p>
-            <h1 className="text-xl font-semibold text-slate-900">
-              {departure.originDockName} → {departure.destinationDockName}
+    <div className="space-y-5">
+      <div className="print:hidden">
+        <Link
+          href="/admin/operacion"
+          className="text-brand-accent hover:text-brand inline-flex items-center gap-1.5 text-sm font-bold hover:underline"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Volver a Operación del muelle
+        </Link>
+      </div>
+
+      {/* Encabezado */}
+      <section className="border-line rounded-2xl border bg-white p-5 shadow-xs print:border-0 print:p-0 print:shadow-none">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="bg-surface text-brand rounded-full px-2.5 py-0.5 text-xs font-bold">
+                {STATUS_LABEL[departure.status]}
+              </span>
+              {departure.vesselCode && (
+                <span className="text-ink-muted font-mono text-xs font-bold">
+                  {departure.vesselCode}
+                </span>
+              )}
+            </div>
+            <h1 className="font-heading text-ink text-2xl font-bold tracking-tight sm:text-3xl">
+              Pasajeros · {departure.vesselName} → {departure.destinationDockName}
             </h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Estado: <span className="font-medium">{departure.status}</span> · Ocupación:{" "}
-              {departure.occupiedSeats}/{departure.passengerCapacity}
+            <p className="text-ink-muted text-sm">
+              {departure.boardingStartedAt
+                ? `Abordando desde ${timeFormat.format(new Date(departure.boardingStartedAt))} · `
+                : ""}
+              {departure.driverName ? `Chofer: ${departure.driverName} · ` : ""}
+              <strong className="text-ink tabular-nums">
+                {departure.occupiedSeats} de {departure.passengerCapacity}
+              </strong>{" "}
+              lugares ocupados
             </p>
             {departure.cancelReason && (
-              <p className="mt-1 text-sm text-rose-700">
+              <p className="text-danger-ink mt-1 text-sm font-semibold">
                 Motivo de cancelación: {departure.cancelReason}
               </p>
             )}
           </div>
 
-          {canCancel && (
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
             <button
               type="button"
-              onClick={() => setConfirmOpen((prev) => !prev)}
-              disabled={isPending}
-              className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+              onClick={() => window.print()}
+              className="border-line-strong text-ink hover:bg-surface inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold"
             >
-              Cancelar salida
+              <Printer className="size-4" aria-hidden="true" />
+              Imprimir lista
             </button>
-          )}
+            <a
+              href={`/api/admin/salidas/${departure.id}/pasajeros.csv`}
+              className="border-line-strong text-ink hover:bg-surface inline-flex min-h-11 items-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold"
+            >
+              <Download className="size-4" aria-hidden="true" />
+              Exportar CSV
+            </a>
+            {canCancel && (
+              <button
+                type="button"
+                onClick={() => setConfirmOpen((prev) => !prev)}
+                disabled={isPending}
+                className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+              >
+                <XCircle className="size-4" aria-hidden="true" />
+                Cancelar salida
+              </button>
+            )}
+          </div>
         </div>
 
         {confirmOpen && canCancel && (
-          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-4">
-            <label htmlFor="cancel-reason" className="block text-sm font-medium text-rose-950">
+          <div className="bg-danger-bg border-danger-ink/40 mt-4 space-y-3 rounded-2xl border-2 p-4 print:hidden">
+            <p className="font-heading text-danger-ink text-base font-bold">
+              ¿Cancelar la salida de {departure.vesselName}?
+            </p>
+            <p className="text-danger-ink text-sm">
+              Se reembolsará el importe al saldo de los pasajeros con QR, se registrarán las
+              devoluciones en efectivo y se notificará a los pasajeros. Esta acción queda en la
+              bitácora.
+            </p>
+            <label htmlFor="cancel-reason" className="text-danger-ink block text-sm font-bold">
               Motivo obligatorio de cancelación
             </label>
             <input
@@ -103,24 +215,24 @@ export function DepartureDetailClient({ departure, boardings }: DepartureDetailP
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Ej. Condiciones climáticas adversas en el río"
-              className="mt-2 w-full rounded-md border border-rose-300 bg-white px-3 py-2 text-sm text-slate-900"
+              className="border-danger-ink/40 text-ink min-h-11 w-full rounded-xl border bg-white px-3 text-sm"
             />
-            <div className="mt-3 flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleConfirmCancel}
                 disabled={isPending}
-                className="rounded-md bg-rose-700 px-4 py-2 text-sm font-medium text-white hover:bg-rose-800 disabled:opacity-50"
+                className="bg-danger-ink min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50"
               >
-                {isPending ? "Cancelando..." : "Confirmar cancelación y reembolsos"}
+                {isPending ? "Cancelando…" : "Sí, cancelar y reembolsar"}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmOpen(false)}
                 disabled={isPending}
-                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                className="border-line-strong text-ink hover:bg-surface min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold"
               >
-                Cerrar
+                No, volver
               </button>
             </div>
           </div>
@@ -128,9 +240,9 @@ export function DepartureDetailClient({ departure, boardings }: DepartureDetailP
 
         {feedback && (
           <p
-            role="status"
-            className={`mt-4 rounded-lg px-4 py-2.5 text-sm ${
-              feedback.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-800"
+            role={feedback.ok ? "status" : "alert"}
+            className={`mt-4 rounded-xl px-4 py-3 text-sm font-semibold print:hidden ${
+              feedback.ok ? "bg-success-bg text-success-ink" : "bg-danger-bg text-danger-ink"
             }`}
           >
             {feedback.message}
@@ -138,44 +250,134 @@ export function DepartureDetailClient({ departure, boardings }: DepartureDetailP
         )}
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-900">
-          Lista de abordados ({boardings.length})
-        </h2>
-        <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+      {/* Filtros */}
+      <div
+        role="group"
+        aria-label="Filtrar pasajeros"
+        className="flex flex-wrap gap-2 print:hidden"
+      >
+        {filterButtons.map((btn) => {
+          const active = filter === btn.id;
+          return (
+            <button
+              key={btn.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setFilter(btn.id)}
+              className={`min-h-10 cursor-pointer rounded-full px-4 text-sm font-bold transition-colors ${
+                active
+                  ? "bg-brand text-white"
+                  : "border-line-strong text-ink hover:bg-surface border bg-white"
+              }`}
+            >
+              {btn.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tabla de pasajeros */}
+      <section
+        aria-label="Lista de pasajeros"
+        className="border-line overflow-hidden rounded-2xl border bg-white shadow-xs print:border-slate-300 print:shadow-none"
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[740px] border-collapse text-left text-sm">
             <thead>
-              <tr className="text-xs tracking-wider text-slate-500 uppercase">
-                <th className="py-2 pr-4">Lugar</th>
-                <th className="py-2 pr-4">Pasajero / Origen</th>
-                <th className="py-2 pr-4">Categoría</th>
-                <th className="py-2 pr-4">Tarifa</th>
-                <th className="py-2 pr-4">Vehículo y placas</th>
-                <th className="py-2">Estado</th>
+              <tr className="border-line text-ink-muted bg-surface/60 border-b text-xs font-bold uppercase">
+                <th className="px-4 py-3">Lugar</th>
+                <th className="px-4 py-3">Pasajero</th>
+                <th className="px-4 py-3">Tarifa</th>
+                <th className="px-4 py-3">Forma de pago</th>
+                {departure.vesselKind === "FERRY" && <th className="px-4 py-3">Vehículo</th>}
+                <th className="px-4 py-3">Hora</th>
+                <th className="px-4 py-3">Folio</th>
+                <th className="px-4 py-3">Estado</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {boardings.length === 0 ? (
+            <tbody className="divide-line divide-y">
+              {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-slate-500">
-                    No hay pasajeros ni vehículos abordados en esta salida.
+                  <td
+                    colSpan={departure.vesselKind === "FERRY" ? 8 : 7}
+                    className="text-ink-muted px-4 py-8 text-center text-sm"
+                  >
+                    No hay pasajeros que coincidan con este filtro.
                   </td>
                 </tr>
               ) : (
-                boardings.map((item) => (
-                  <tr key={item.id}>
-                    <td className="py-2.5 pr-4 font-medium text-slate-900">#{item.seatNumber}</td>
-                    <td className="py-2.5 pr-4 text-slate-800">{item.passengerName}</td>
-                    <td className="py-2.5 pr-4 text-slate-700">{item.fareCategory}</td>
-                    <td className="py-2.5 pr-4 text-slate-800">${item.amountCharged}</td>
-                    <td className="py-2.5 pr-4 text-slate-700">
-                      {item.vehicleLabel
-                        ? `${item.vehicleLabel} (${item.vehiclePlate ?? "Sin placa"})`
-                        : "—"}
-                    </td>
-                    <td className="py-2.5 text-slate-700">{item.status}</td>
-                  </tr>
-                ))
+                filtered.map((item) => {
+                  const isCash = item.isTicketOffice || item.paymentMethod === "CASH";
+                  const folio = item.ticketCode ?? `ABD-${item.id.slice(0, 6).toUpperCase()}`;
+                  return (
+                    <tr
+                      key={item.id}
+                      className={item.status === "CANCELLED" ? "opacity-60" : undefined}
+                    >
+                      <td className="text-ink px-4 py-3 font-bold tabular-nums">
+                        #{item.seatNumber}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="text-ink font-semibold">{item.passengerName}</p>
+                        {item.passengerPhoneMasked && (
+                          <p className="text-ink-muted text-xs tabular-nums">
+                            {item.passengerPhoneMasked}
+                          </p>
+                        )}
+                      </td>
+                      <td className="text-ink px-4 py-3 tabular-nums">
+                        {CATEGORY_LABEL[item.fareCategory] ?? item.fareCategory} · $
+                        {item.amountCharged}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                            isCash ? "bg-warning-bg text-warning-ink" : "bg-sky-100 text-sky-900"
+                          }`}
+                        >
+                          {isCash ? "Efectivo (taquilla)" : "Saldo (QR)"}
+                        </span>
+                      </td>
+                      {departure.vesselKind === "FERRY" && (
+                        <td className="px-4 py-3">
+                          {item.vehicleLabel ? (
+                            <div className="flex items-center gap-2">
+                              <VehicleIcon
+                                typeName={item.vehicleTypeName ?? "Automóvil"}
+                                color={item.vehicleColor}
+                                variant="badge"
+                                size="sm"
+                              />
+                              <span className="text-xs">
+                                <strong className="font-mono">{item.vehiclePlate}</strong> ·{" "}
+                                {item.vehicleLabel}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-ink-muted">—</span>
+                          )}
+                        </td>
+                      )}
+                      <td className="text-ink-muted px-4 py-3 tabular-nums">
+                        {item.createdAt ? timeFormat.format(new Date(item.createdAt)) : "—"}
+                      </td>
+                      <td className="text-ink-muted px-4 py-3 font-mono text-xs">{folio}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                            item.status === "BOARDED"
+                              ? "bg-success-bg text-success-ink"
+                              : item.status === "CANCELLED"
+                                ? "bg-danger-bg text-danger-ink"
+                                : "bg-warning-bg text-warning-ink"
+                          }`}
+                        >
+                          {BOARDING_STATUS_LABEL[item.status]}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
