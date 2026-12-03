@@ -9,13 +9,18 @@ import { prisma } from "@/infrastructure/db/prisma";
 
 interface InTransitRow {
   departure_id: string;
+  vessel_code: string;
   vessel_name: string;
   vessel_kind: VesselKind;
+  vessel_color: string | null;
+  driver_full_name: string | null;
   origin_dock_id: string;
   destination_dock_id: string;
   departed_at: Date | null;
   occupied_seats: number;
   passenger_capacity: number;
+  vehicles_occupied: string | null;
+  vehicles_capacity: string | null;
   latitude: string | null;
   longitude: string | null;
   speed_kmh: string | null;
@@ -45,13 +50,23 @@ export function createPrismaLiveMapRepository(db: PrismaClient = prisma): LiveMa
       // La ÚLTIMA ubicación de cada salida en tránsito con un solo viaje a la base
       // (LATERAL + índice trip_locations(departure_id, recorded_at)).
       const rows = await db.$queryRaw<InTransitRow[]>`
-        SELECT d.id AS departure_id, v.name AS vessel_name, v.kind::text AS vessel_kind,
+        SELECT d.id AS departure_id, v.code AS vessel_code, v.name AS vessel_name,
+               v.kind::text AS vessel_kind, v.color AS vessel_color,
+               u.full_name AS driver_full_name,
                d.origin_dock_id, d.destination_dock_id, d.departed_at,
                d.occupied_seats, d.passenger_capacity,
+               vc.vehicles_occupied::text AS vehicles_occupied,
+               vc.vehicles_capacity::text AS vehicles_capacity,
                l.latitude::text AS latitude, l.longitude::text AS longitude,
                l.speed_kmh::text AS speed_kmh, l.heading::text AS heading, l.recorded_at
         FROM departures d
         JOIN vessels v ON v.id = d.vessel_id
+        LEFT JOIN users u ON u.id = d.driver_id
+        LEFT JOIN LATERAL (
+          SELECT SUM(dvc.occupied) AS vehicles_occupied, SUM(dvc.capacity) AS vehicles_capacity
+          FROM departure_vehicle_capacity dvc
+          WHERE dvc.departure_id = d.id
+        ) vc ON TRUE
         LEFT JOIN LATERAL (
           SELECT latitude, longitude, speed_kmh, heading, recorded_at
           FROM trip_locations t
@@ -64,13 +79,18 @@ export function createPrismaLiveMapRepository(db: PrismaClient = prisma): LiveMa
 
       return rows.map((row) => ({
         departureId: row.departure_id,
+        vesselCode: row.vessel_code,
         vesselName: row.vessel_name,
         vesselKind: row.vessel_kind,
+        vesselColor: row.vessel_color,
+        driverFullName: row.driver_full_name,
         originDockId: row.origin_dock_id,
         destinationDockId: row.destination_dock_id,
         departedAt: row.departed_at,
         occupiedSeats: Number(row.occupied_seats),
         passengerCapacity: Number(row.passenger_capacity),
+        vehiclesOccupied: toNumber(row.vehicles_occupied),
+        vehiclesCapacity: toNumber(row.vehicles_capacity),
         lastLocation:
           row.recorded_at && row.latitude !== null && row.longitude !== null
             ? {

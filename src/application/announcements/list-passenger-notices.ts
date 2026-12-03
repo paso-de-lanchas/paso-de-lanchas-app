@@ -1,5 +1,6 @@
 import { type Clock, systemClock } from "@/application/shared/ports";
 import {
+  type AnnouncementIcon,
   formatAnnouncementDateTime,
   isAnnouncementActive,
   isSuspensionActive,
@@ -10,6 +11,7 @@ import type { AnnouncementRepository } from "./ports";
 export interface PassengerAnnouncementView {
   id: string;
   scopeLabel: string;
+  icon: AnnouncementIcon;
   title: string;
   message: string;
   validUntilLabel: string | null;
@@ -44,6 +46,7 @@ export function createListPassengerNotices(deps: ListPassengerNoticesDeps) {
       .map((item) => ({
         id: item.id,
         scopeLabel: item.dockName ? `Muelle ${item.dockName}` : "Todos los muelles",
+        icon: item.icon,
         title: item.title,
         message: item.message,
         validUntilLabel: item.endsAt ? formatAnnouncementDateTime(item.endsAt) : null,

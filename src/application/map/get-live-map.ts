@@ -1,5 +1,6 @@
 import { systemClock, type Clock } from "@/application/shared/ports";
 import type { VesselKind } from "@/domain/fares/fare";
+import { extractFirstName } from "@/domain/map/crossing-route";
 import {
   ageLabel,
   estimateArrivalFromPosition,
@@ -18,13 +19,18 @@ export interface MapDock {
 
 export interface InTransitDeparture {
   departureId: string;
+  vesselCode: string;
   vesselName: string;
   vesselKind: VesselKind;
+  vesselColor: string | null;
+  driverFullName: string | null;
   originDockId: string;
   destinationDockId: string;
   departedAt: Date | null;
   occupiedSeats: number;
   passengerCapacity: number;
+  vehiclesOccupied: number | null;
+  vehiclesCapacity: number | null;
   lastLocation: {
     latitude: number;
     longitude: number;
@@ -36,19 +42,25 @@ export interface InTransitDeparture {
 
 export interface LiveMapRepository {
   listDocks(): Promise<MapDock[]>;
-  /** Salidas "En tránsito" con su ÚLTIMA ubicación (sin datos personales). */
+  /** Salidas "En tránsito" con su ÚLTIMA ubicación (sin datos personales sensibles). */
   listInTransit(): Promise<InTransitDeparture[]>;
   getCrossingMinutes(): Promise<number>;
 }
 
 export interface LiveVessel {
   departureId: string;
+  vesselCode: string;
   vesselName: string;
   vesselKind: VesselKind;
+  vesselColor: string | null;
+  /** Solo el nombre de pila del chofer (sin apellidos, correo ni teléfono). */
+  driverFirstName: string | null;
   originDockName: string;
   destinationDockName: string;
   occupiedSeats: number;
   passengerCapacity: number;
+  vehiclesOccupied: number | null;
+  vehiclesCapacity: number | null;
   position: { latitude: number; longitude: number; heading: number | null } | null;
   /** Sin ubicación reciente: se muestra "Última ubicación hace…" (RF-080). */
   stale: boolean;
@@ -81,12 +93,17 @@ export function createGetLiveMap(deps: { repo: LiveMapRepository; clock?: Clock 
       const stale = !location || isStale(location.recordedAt, now);
       return {
         departureId: d.departureId,
+        vesselCode: d.vesselCode,
         vesselName: d.vesselName,
         vesselKind: d.vesselKind,
+        vesselColor: d.vesselColor,
+        driverFirstName: extractFirstName(d.driverFullName),
         originDockName: dockById.get(d.originDockId)?.name ?? "—",
         destinationDockName: destination?.name ?? "—",
         occupiedSeats: d.occupiedSeats,
         passengerCapacity: d.passengerCapacity,
+        vehiclesOccupied: d.vehiclesOccupied,
+        vehiclesCapacity: d.vehiclesCapacity,
         position: location
           ? {
               latitude: location.latitude,

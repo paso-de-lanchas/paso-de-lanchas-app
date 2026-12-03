@@ -42,6 +42,7 @@ async function AnnouncementsContent() {
     return {
       id: item.id,
       scopeLabel: item.dockName ? `Muelle ${item.dockName}` : "Todos los muelles",
+      icon: item.icon,
       title: item.title,
       message: item.message,
       startsAtLabel: formatAnnouncementDateTime(item.startsAt),

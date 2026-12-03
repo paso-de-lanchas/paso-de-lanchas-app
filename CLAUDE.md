@@ -94,6 +94,18 @@ repositorio:
   comparte su GPS mientras está "En tránsito". Terminar usa `createReturnDeparture` (#46) vía
   `composeFinishTrip` (`src/infrastructure/trips/`): cierra el viaje y encola la salida de regreso en una sola transacción.
   El admin puede iniciar y terminar como respaldo y ve un aviso si un viaje supera `max_trip_minutes`.
+- **Rediseño del frontend (rama `feature/rediseno-frontend`, 2026-12-02):** aplicando las guías UI/UX Pro Max y Emil
+  Kowalski (móvil primero, tokens del logo, Atkinson Hyperlegible + Space Grotesk, animaciones solo con
+  `transform`/`opacity` y respeto a `prefers-reduced-motion`). Login con logo, panel de marca y `PasswordInput`
+  (`9209ef7`); pantallas de cuenta con `AuthShell`, pantalla inicial con fondo de marca con parallax, botones con hover
+  escalado, marquee del logo y `"Bienvenido a Paso de Lanchas"` letra por letra, skeletons de carga en toda la app
+  (`src/components/ui/skeleton.tsx`), textos `"Coatzacoalcos y Villa Allende"` sin la flecha `⇄` y sistema de diseño en
+  `design-system/paso-de-lanchas/MASTER.md` (`5934821`); inicio del pasajero (`/pasajero`) con tarjeta `"Tu saldo"`,
+  botón `"Mostrar mi QR"`, avisos del servicio con ícono ilustrado en BD (`announcement_icon`) y parpadeo cada 5 min,
+  mapa en vivo incrustado y girado al rumbo de la ruta (≈ 37°) con trazo real de OpenStreetMap y popup por embarcación,
+  tablero `"Muelles ahora"`, 3 accesos rápidos, apartado dedicado `/pasajero/notificaciones`, nueva barra inferior de 6
+  ítems (Inicio, QR, Vehículos, Saldo, Notificaciones solo con la campana e insignia en vivo, y Cuenta), seed actualizado con capacidades
+  confirmadas y script `npm run dev:demo`.
 
 ## Stack (versiones instaladas)
 
@@ -124,7 +136,9 @@ src/application/<modulo>/     casos de uso (AbordarConQR, RecargarSaldo…) + pu
 src/infrastructure/<modulo>/  repositorios Prisma, pasarela de pagos, firma de QR
 src/infrastructure/db/        cliente de Prisma compartido
 src/app/                      páginas por rol (pasajero, chofer, admin, superadmin) + rutas API delgadas
+src/components/               componentes compartidos (auth, brand, forms, navigation, ui/skeleton)
 src/lib/env.ts                variables de entorno validadas con Zod
+design-system/                sistema de diseño generado (paso-de-lanchas/MASTER.md)
 prisma/                       schema.prisma, migraciones y seed.ts
 tests/e2e, tests/integration  Playwright y pruebas contra la base de pruebas
 docs/                         contexto, entorno, módulos, ADR y script SQL de consulta
@@ -160,6 +174,7 @@ npm run dev                app en http://localhost:3000 (salud: /api/health)
 npm run db:migrate         aplica/crea migraciones en la BD local (-- --name descripcion para crear una nueva)
 npm run db:seed            datos de ejemplo (cuentas de prueba al inicio de prisma/seed.ts)
 npm run dev:simular-viaje   simula una lancha cruzando (mapa en vivo); -- --terminar la detiene
+npm run dev:demo            prepara escenario realista en desarrollo y simula GPS en vivo (Ctrl+C para parar)
 npm run dev:aprobar-computadoras  autoriza en la BD local las computadoras pendientes (-- correo: solo las de esa cuenta)
 npm run db:studio          ver/editar datos locales con Prisma Studio
 npm run db:test:prepare    migra la BD de pruebas
@@ -222,6 +237,11 @@ npm run format             Prettier
 | 2026-11-30 | Cova | Revisión final de PR #80: el callback de cancelación se ejecuta dentro de la acción de `useActionState` para que no se pierda al revalidar; prueba E2E confirma mensaje, comprobante cancelado y cupo actualizado |
 | 2026-11-29 | Cova | Revisión PR #81: reintentos PENDING/REJECTED aceptan un nuevo `providerPaymentId`; una segunda aprobación con otro ID conserva el primer abono y registra `DOUBLE_PAYMENT_REFUND_NEEDED`; `package-lock.json` regenerado tras integrar `develop` |
 | 2026-11-30 | Cova | Revisión PR #81: un webhook aprobado para una recarga `REFUNDED` se rechaza y registra `PAYMENT_ALREADY_REFUNDED`, sin acreditar el monedero; pruebas unitarias y de integración |
+| 2026-12-02 | Omar (con Claude y Antigravity) | Rediseño del login (`9209ef7`): logo oficial, panel de marca responsivo, `PasswordInput` con mostrar/ocultar y estilos de formulario accesibles |
+| 2026-12-02 | Omar (con Claude y Antigravity) | Rediseño de cuenta e inicio (`5934821`): `AuthShell` en pantallas de cuenta, inicio público con marquee del logo y `TypewriterText`, skeletons de carga en toda la app (`src/components/ui/skeleton.tsx`), textos sin flecha `⇄` y sistema de diseño en `design-system/paso-de-lanchas/MASTER.md` |
+| 2026-12-02 | Omar (con Claude y Antigravity) | Rediseño del inicio del pasajero (`/pasajero`): encabezado con iniciales, tarjeta principal de QR, avisos y abordaje jerarquizados, mapa en vivo, tablero de muelles y notificaciones con `tabular-nums`, accesos rápidos con íconos sin códigos RF, avisos del servicio limitados a los 2 más recientes (el resto en "Ver N avisos más"; las suspensiones siempre visibles), entrada escalonada respetando `prefers-reduced-motion`, skeleton a medida y `BottomNav` con safe-area |
+| 2026-12-02 | Omar (con Claude y Antigravity) | Ronda full-stack de rediseño: fondo parallax y hover escalado en `/`; nuevo orden de `/pasajero` (saldo + QR + avisos + mapa incrustado girado ≈ 37° con trazo real OSM y popup + Muelles ahora + 3 accesos rápidos); enum `announcement_icon` en Prisma + migración `20261202190000_icono_de_avisos`, selector con vista previa en `/admin/avisos`, ilustraciones SVG animadas y parpadeo cada 5 min; `/pasajero/notificaciones` dedicado + `GET /api/pasajero/notificaciones/no-leidas` + barra inferior de 6 ítems con insignia; capacidades confirmadas (lanchas 40, transbordador 12 autos y 10 motos), coordenadas reales en seed y script `npm run dev:demo` |
+| 2026-12-03 | Omar (con Claude) | Barra inferior del pasajero: Notificaciones solo con la campana (a 375 px el texto se cortaba), nombre accesible "Notificaciones, N sin leer" (`iconOnly` en `BottomNav`) y etiquetas de 9.5 px a 11 px |
 
 ## Registro de errores y soluciones
 
@@ -252,14 +272,18 @@ npm run format             Prettier
 | 2026-11-28 | Borrar un usuario falla si la bitácora lo referencia | `audit_logs` es de solo inserción y guarda `user_id` | En pruebas, bitácora con `userId: null`; no borrar filas de `audit_logs` |
 | 2026-11-28 | E2E: falla el login "otra computadora" y `dev-e2e-boarding.ts` (`departures_one_active_per_vessel`) | Las pruebas manuales dejaron salidas activas y cambiaron el `dock_id` de los administradores del seed en la base de desarrollo | `npx prisma migrate reset` y `npm run db:seed`; al terminar pruebas manuales, no restaurar a mano |
 | 2026-11-28 | El conteo de `trip_locations` sube muy poco en una computadora | `watchPosition` solo emite cuando la posición cambia; una Mac fija casi no cambia | Probar con Chrome → DevTools → Sensors o con un celular en movimiento (HTTPS) |
+| 2026-12-02 | Playwright: `getByLabel("Contraseña")` encuentra dos elementos | El botón del ojo de `PasswordInput` tiene `aria-label` `"Mostrar contraseña"` | Buscar la etiqueta exacta: `getByLabel("Contraseña", { exact: true })`. |
+| 2026-12-02 | La suite completa de Playwright falla por tiempo de espera en pruebas distintas cada vez (p. ej. `page.goto("/admin")` > 30 s) aunque cada archivo pasa solo | `next dev` compila cada página bajo demanda y 4 workers lo saturan en Windows | Con `--workers=2` bajan las fallas (de 6 a 3) pero no desaparecen; probar contra build de producción. Pendiente de resolver. |
 
 
 ## Datos pendientes de confirmar en campo
 
-- **Coordenadas de los muelles:** las del seed caen en el centro de Coatzacoalcos, sobre tierra (se ve en el mapa en
-  vivo); hay que tomar las reales a la orilla del río en la visita de campo.
-- Capacidad real de cada lancha activa (hoy operan 2; el resto está embargado por el SAT).
-- Capacidad del transbordador en servicio (vehículos por tipo + personas); hoy opera 1, el otro está descompuesto.
+- **Coordenadas de los muelles (CONFIRMADO, OpenStreetMap 2026-12-02):** Terminal Coatzacoalcos `18.145843, -94.410690`
+  y Terminal Villa Allende `18.149288, -94.406965` (actualizadas en `prisma/seed.ts` y `src/domain/map/crossing-route.ts`).
+- **Capacidad de lanchas (CONFIRMADO por PO, 2026-12-02):** todas las lanchas = **40 pasajeros** (hoy operan 2; el resto
+  está embargado por el SAT).
+- **Capacidad del transbordador (CONFIRMADO por PO, 2026-12-02):** **12 automóviles y 10 motocicletas** (demás tipos de
+  vehículo y pasajeros por confirmar en campo; hoy opera 1, el otro está descompuesto).
 - **PENDIENTE:** si una lancha no se llena, ¿sale tras un tiempo máximo o espera siempre? (mientras, el admin puede cerrar el abordaje).
 - **PENDIENTE:** ¿el transbordador sale al llenarse o tiene horario fijo?
 - Horario de servicio por muelle, duración del cruce, ritmo de llegada de pasajeros.

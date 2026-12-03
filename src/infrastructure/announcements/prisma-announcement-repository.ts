@@ -23,6 +23,7 @@ function toAnnouncementRecord(row: AnnouncementWithRelations): AnnouncementRecor
     id: row.id,
     dockId: row.dockId,
     dockName: row.dock?.name ?? null,
+    icon: row.icon,
     title: row.title,
     message: row.message,
     startsAt: row.startsAt,
@@ -52,6 +53,7 @@ export class PrismaAnnouncementRepository implements AnnouncementRepository {
       const announcement = await tx.announcement.create({
         data: {
           dockId: data.dockId,
+          icon: data.icon,
           title: data.title,
           message: data.message,
           startsAt: data.startsAt,
@@ -69,6 +71,7 @@ export class PrismaAnnouncementRepository implements AnnouncementRepository {
           entityId: announcement.id,
           details: {
             title: announcement.title,
+            icon: announcement.icon,
             dockId: announcement.dockId,
             dockName: announcement.dock?.name ?? "Todos los muelles",
             startsAt: announcement.startsAt.toISOString(),

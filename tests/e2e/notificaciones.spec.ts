@@ -30,10 +30,14 @@ test("el pasajero recibe notificación al acreditarse una recarga, la marca como
   await expect(adminPage.getByRole("status")).toContainText("Recarga");
   await adminContext.close();
 
-  // 2. El pasajero entra a /pasajero, ve el contador de no leídas y marca la notificación como leída
+  // 2. El pasajero entra a /pasajero y abre Notificaciones desde la barra inferior
   await page.goto("/login");
   await login(page, "pasajero@pasolanchas.test");
   await expect(page).toHaveURL(/\/pasajero/);
+
+  const bottomNav = page.getByRole("navigation", { name: "Navegación principal" });
+  await bottomNav.getByRole("link", { name: /Notificaciones/i }).click();
+  await expect(page).toHaveURL(/\/pasajero\/notificaciones/);
 
   const notifSection = page.locator("section", {
     has: page.getByRole("heading", { name: "Notificaciones", exact: true }),
@@ -54,7 +58,7 @@ test("el pasajero recibe notificación al acreditarse una recarga, la marca como
   await expect(unreadRecharges).toHaveCount(before - 1);
 
   // 3. El pasajero abre Mi cuenta y desactiva/reactiva las notificaciones (RF-109)
-  await page.getByRole("link", { name: /Mi cuenta/i }).click();
+  await page.getByRole("link", { name: /Configurar notificaciones en Mi cuenta/i }).click();
   await expect(page).toHaveURL(/\/pasajero\/cuenta/);
 
   const toggle = page.getByRole("switch", { name: "Activar o desactivar notificaciones" });
@@ -113,6 +117,7 @@ test("el admin publica un aviso y solo los pasajeros con notificaciones activas 
   await page.goto("/login");
   await login(page, "pasajero@pasolanchas.test");
   await expect(page).toHaveURL(/\/pasajero/);
+  await page.goto("/pasajero/notificaciones");
 
   const activeNotifSection = page.locator("section", {
     has: page.getByRole("heading", { name: "Notificaciones", exact: true }),
@@ -127,6 +132,7 @@ test("el admin publica un aviso y solo los pasajeros con notificaciones activas 
   await verifyMutedPage.goto("/login");
   await login(verifyMutedPage, E2E_ACCOUNTS.muted.email, E2E_ACCOUNTS.muted.password);
   await expect(verifyMutedPage).toHaveURL(/\/pasajero/);
+  await verifyMutedPage.goto("/pasajero/notificaciones");
 
   const mutedNotifSection = verifyMutedPage.locator("section", {
     has: verifyMutedPage.getByRole("heading", { name: "Notificaciones", exact: true }),

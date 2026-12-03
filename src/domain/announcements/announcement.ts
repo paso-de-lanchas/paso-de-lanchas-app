@@ -5,6 +5,34 @@
 
 export const MEXICO_TIMEZONE = "America/Mexico_City";
 
+export const ANNOUNCEMENT_ICONS = [
+  "INFO",
+  "RAIN",
+  "STORM",
+  "WIND",
+  "FOG",
+  "WAVES",
+  "HEAT",
+  "MAINTENANCE",
+  "SCHEDULE",
+] as const;
+
+export type AnnouncementIcon = (typeof ANNOUNCEMENT_ICONS)[number];
+
+export const DEFAULT_ANNOUNCEMENT_ICON: AnnouncementIcon = "INFO";
+
+export const ANNOUNCEMENT_ICON_LABELS: Record<AnnouncementIcon, string> = {
+  INFO: "Información",
+  RAIN: "Lluvia",
+  STORM: "Tormenta",
+  WIND: "Viento / Norte",
+  FOG: "Niebla",
+  WAVES: "Oleaje",
+  HEAT: "Calor",
+  MAINTENANCE: "Mantenimiento",
+  SCHEDULE: "Horario",
+};
+
 /** México (hora del centro) es UTC-6 permanente desde 2022. */
 const MEXICO_UTC_OFFSET_HOURS = 6;
 

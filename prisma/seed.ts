@@ -17,6 +17,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { config } from "dotenv";
 
 import { PrismaClient } from "../src/generated/prisma/client";
+import { DOCK_COORDINATES } from "../src/domain/map/crossing-route";
 
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
@@ -31,16 +32,34 @@ async function main() {
   const passwordHash = await hash(SEED_PASSWORD);
   const now = new Date();
 
-  // --- Muelles
+  // --- Muelles (coordenadas reales de OpenStreetMap; se actualizan si ya existían)
   const coa = await prisma.dock.upsert({
     where: { code: "COA" },
-    update: {},
-    create: { code: "COA", name: "Coatzacoalcos", latitude: "18.149700", longitude: "-94.434900" },
+    update: {
+      name: "Coatzacoalcos",
+      latitude: DOCK_COORDINATES.COA.latitude.toFixed(6),
+      longitude: DOCK_COORDINATES.COA.longitude.toFixed(6),
+    },
+    create: {
+      code: "COA",
+      name: "Coatzacoalcos",
+      latitude: DOCK_COORDINATES.COA.latitude.toFixed(6),
+      longitude: DOCK_COORDINATES.COA.longitude.toFixed(6),
+    },
   });
   const val = await prisma.dock.upsert({
     where: { code: "VAL" },
-    update: {},
-    create: { code: "VAL", name: "Villa Allende", latitude: "18.143500", longitude: "-94.444300" },
+    update: {
+      name: "Villa Allende",
+      latitude: DOCK_COORDINATES.VAL.latitude.toFixed(6),
+      longitude: DOCK_COORDINATES.VAL.longitude.toFixed(6),
+    },
+    create: {
+      code: "VAL",
+      name: "Villa Allende",
+      latitude: DOCK_COORDINATES.VAL.latitude.toFixed(6),
+      longitude: DOCK_COORDINATES.VAL.longitude.toFixed(6),
+    },
   });
 
   // --- Horario de servicio (06:00 a 22:00 todos los días, a confirmar)
@@ -99,6 +118,12 @@ async function main() {
   const adminCoa = await user("admin.coa@pasolanchas.test", "Admin Coatzacoalcos", "ADMIN", coa.id);
   await user("admin.val@pasolanchas.test", "Admin Villa Allende", "ADMIN", val.id);
   const driver = await user("chofer1@pasolanchas.test", "Chofer de prueba", "DRIVER");
+  const driverRamon = await user("ramon.cruz@pasolanchas.test", "Ramón Cruz Hernández", "DRIVER");
+  const driverEduardo = await user(
+    "eduardo.lara@pasolanchas.test",
+    "Eduardo Lara Domínguez",
+    "DRIVER",
+  );
   // Como si el superadministrador acabara de crearla (#41): al entrar pide cambiar la contraseña.
   await user(
     "chofer.temporal@pasolanchas.test",
@@ -130,52 +155,71 @@ async function main() {
     },
   });
 
-  // --- Flota: 2 lanchas activas, 1 embargada y 2 transbordadores (uno descompuesto)
+  // --- Flota: 2 lanchas activas (40 lugares), 1 embargada y 2 transbordadores (uno descompuesto)
   const vessels = [
     {
       code: "L-01",
-      name: "Lancha 1",
+      name: "Lancha 01 «Tonalá»",
       kind: "BOAT",
       registration: "SEED-L01",
-      passengerCapacity: 20,
+      color: "Azul",
+      passengerCapacity: 40,
       status: "ACTIVE",
     },
     {
       code: "L-02",
-      name: "Lancha 2",
+      name: "Lancha 02 «Allende»",
       kind: "BOAT",
       registration: "SEED-L02",
-      passengerCapacity: 20,
+      color: "Roja",
+      passengerCapacity: 40,
       status: "ACTIVE",
     },
     {
       code: "L-03",
-      name: "Lancha 3",
+      name: "Lancha 03 «Coatza»",
       kind: "BOAT",
       registration: "SEED-L03",
-      passengerCapacity: 20,
+      color: "Verde",
+      passengerCapacity: 40,
       status: "SEIZED",
     },
     {
       code: "T-01",
-      name: "Transbordador 1",
+      name: "Transbordador 01 «Río Coatzacoalcos»",
       kind: "FERRY",
       registration: "SEED-T01",
+      color: "Blanco",
       passengerCapacity: 60,
       status: "ACTIVE",
     },
     {
       code: "T-02",
-      name: "Transbordador 2",
+      name: "Transbordador 02 «Grijalva»",
       kind: "FERRY",
       registration: "SEED-T02",
+      color: "Gris",
       passengerCapacity: 60,
       status: "OUT_OF_SERVICE",
     },
   ] as const;
 
+  const driverByVesselCode: Record<string, string> = {
+    "L-01": driver.id,
+    "L-02": driverRamon.id,
+    "T-01": driverEduardo.id,
+  };
+
   for (const v of vessels) {
-    const vessel = await prisma.vessel.upsert({ where: { code: v.code }, update: {}, create: v });
+    const vessel = await prisma.vessel.upsert({
+      where: { code: v.code },
+      update: {
+        name: v.name,
+        color: v.color,
+        passengerCapacity: v.passengerCapacity,
+      },
+      create: v,
+    });
     if (v.kind === "FERRY") {
       for (const [name, capacity] of [
         ["Automóvil", 12],
@@ -186,17 +230,24 @@ async function main() {
           where: {
             vesselId_vehicleTypeId: { vesselId: vessel.id, vehicleTypeId: vehicleTypes.get(name)! },
           },
-          update: {},
+          update: { capacity },
           create: { vesselId: vessel.id, vehicleTypeId: vehicleTypes.get(name)!, capacity },
         });
       }
     }
-    if (v.code === "L-01") {
-      const assigned = await prisma.vesselDriver.findFirst({
-        where: { vesselId: vessel.id, driverId: driver.id },
+    const assignedDriverId = driverByVesselCode[v.code];
+    if (assignedDriverId) {
+      const existingActive = await prisma.vesselDriver.findFirst({
+        where: {
+          unassignedAt: null,
+          OR: [{ vesselId: vessel.id }, { driverId: assignedDriverId }],
+        },
       });
-      if (!assigned)
-        await prisma.vesselDriver.create({ data: { vesselId: vessel.id, driverId: driver.id } });
+      if (!existingActive) {
+        await prisma.vesselDriver.create({
+          data: { vesselId: vessel.id, driverId: assignedDriverId },
+        });
+      }
     }
   }
 

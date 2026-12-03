@@ -11,6 +11,7 @@ const mockRepo: NotificationRepository = {
   listByUserId: vi.fn(),
   markAsRead: vi.fn(),
   markAllAsRead: vi.fn(),
+  countUnreadByUserId: vi.fn(),
   updatePreferences: vi.fn(),
 };
 

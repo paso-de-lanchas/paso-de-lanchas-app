@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { parseMexicoDateTimeInput } from "@/domain/announcements/announcement";
+import {
+  ANNOUNCEMENT_ICONS,
+  DEFAULT_ANNOUNCEMENT_ICON,
+  parseMexicoDateTimeInput,
+} from "@/domain/announcements/announcement";
 
 export const publishAnnouncementSchema = z.object({
   title: z
@@ -13,6 +17,13 @@ export const publishAnnouncementSchema = z.object({
     .trim()
     .min(5, "El mensaje debe tener al menos 5 caracteres.")
     .max(1000, "El mensaje no puede exceder 1,000 caracteres."),
+  icon: z.preprocess(
+    (value) =>
+      value === undefined || value === null || value === "" ? DEFAULT_ANNOUNCEMENT_ICON : value,
+    z.enum(ANNOUNCEMENT_ICONS, {
+      error: "El ícono seleccionado no es válido.",
+    }),
+  ),
   dockId: z
     .string()
     .trim()

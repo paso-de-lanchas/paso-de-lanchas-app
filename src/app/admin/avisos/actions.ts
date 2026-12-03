@@ -35,6 +35,7 @@ export async function publishAnnouncementAction(
       {
         title: formData.get("title"),
         message: formData.get("message"),
+        icon: formData.get("icon"),
         dockId: formData.get("dockId"),
         startsAtRaw: formData.get("startsAt"),
         endsAtRaw: formData.get("endsAt"),

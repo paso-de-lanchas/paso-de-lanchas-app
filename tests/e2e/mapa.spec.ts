@@ -33,13 +33,12 @@ test("el pasajero ve la lancha en camino con su llegada estimada", async ({ page
   await page.goto("/login");
   await login(page, "pasajero@pasolanchas.test");
   await expect(page).toHaveURL(/\/pasajero/);
-  await page.getByRole("link", { name: "Ver el mapa en vivo" }).click();
 
   await expect(page.getByRole("heading", { name: "Mapa en vivo" })).toBeVisible();
   const vessel = page.getByRole("listitem").filter({ hasText: "Lancha simulada" });
   await expect(vessel).toContainText("Coatzacoalcos → Villa Allende");
   await expect(vessel).toContainText(/Llega en\s*\d+ min|Por llegar/);
-  // El pasajero no ve la ocupación (eso es del admin, RF-081).
+  // El pasajero no ve la ocupación en la lista (eso es del admin, RF-081).
   await expect(vessel).not.toContainText("a bordo");
 
   // El mapa carga su worker sin errores (MapLibre 6 lo busca en /vendor).

@@ -97,6 +97,12 @@ export class PrismaNotificationRepository implements NotificationRepository {
     });
   }
 
+  async countUnreadByUserId(userId: string): Promise<number> {
+    return this.db.notification.count({
+      where: { userId, readAt: null },
+    });
+  }
+
   async markAsRead(notificationId: string, userId: string, readAt: Date): Promise<boolean> {
     const result = await this.db.notification.updateMany({
       where: {

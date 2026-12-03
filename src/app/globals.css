@@ -67,7 +67,8 @@ body {
 .pressable {
   transition:
     transform 160ms var(--ease-snappy),
-    background-color 150ms ease;
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 .pressable:active:not(:disabled) {
   transform: scale(0.97);
@@ -151,6 +152,258 @@ body {
   animation: home-cta-enter 280ms var(--ease-snappy) 430ms both;
 }
 
+/* Crecimiento sutil al pasar el puntero en los botones de la pantalla inicial (solo ratón). */
+.home-cta-hover {
+  transition:
+    transform 200ms var(--ease-snappy),
+    box-shadow 200ms var(--ease-snappy),
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-cta-hover:hover {
+    transform: scale(1.04);
+    box-shadow: 0 10px 26px rgb(4 22 36 / 0.28);
+  }
+}
+
+.home-cta-hover:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Parpadeo de atención cada 5 min (300 s) en avisos del servicio: 2–3 pulsos en los primeros ~2.4 s. */
+@keyframes notice-attention-flash {
+  0%,
+  0.9%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 1px 2px rgb(15 36 51 / 0.05);
+  }
+  0.15%,
+  0.45%,
+  0.72% {
+    transform: scale(1.018);
+    box-shadow:
+      0 0 0 4px var(--notice-ring, rgb(245 173 10 / 0.45)),
+      0 6px 18px rgb(15 36 51 / 0.12);
+  }
+  0.3%,
+  0.58% {
+    transform: scale(1);
+    box-shadow: 0 1px 2px rgb(15 36 51 / 0.05);
+  }
+}
+
+.notice-attention-warning {
+  --notice-ring: rgb(245 173 10 / 0.5);
+  animation: notice-attention-flash 300s var(--ease-snappy) 400ms infinite;
+}
+
+.notice-attention-danger {
+  --notice-ring: rgb(185 28 28 / 0.45);
+  animation: notice-attention-flash 300s var(--ease-snappy) 400ms infinite;
+}
+
+/* Microanimaciones de las ilustraciones de avisos (solo transform/opacity). */
+@keyframes notice-rain-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  25% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes notice-lightning {
+  0%,
+  68%,
+  74%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.96);
+  }
+  70%,
+  76% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes notice-wind-flow {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateX(-3px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(4px);
+  }
+}
+
+@keyframes notice-fog-drift {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: translateX(-3px);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translateX(3px);
+  }
+}
+
+@keyframes notice-wave-rock {
+  0%,
+  100% {
+    transform: translateX(-2px) translateY(0);
+  }
+  50% {
+    transform: translateX(3px) translateY(-1.5px);
+  }
+}
+
+@keyframes notice-sun-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes notice-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+.notice-anim-drop-1 {
+  animation: notice-rain-drop 1.4s ease-in infinite;
+}
+.notice-anim-drop-2 {
+  animation: notice-rain-drop 1.4s ease-in 0.45s infinite;
+}
+.notice-anim-drop-3 {
+  animation: notice-rain-drop 1.4s ease-in 0.9s infinite;
+}
+.notice-anim-bolt {
+  transform-origin: center;
+  animation: notice-lightning 3.2s ease-in-out infinite;
+}
+.notice-anim-wind-1 {
+  animation: notice-wind-flow 2.2s ease-in-out infinite;
+}
+.notice-anim-wind-2 {
+  animation: notice-wind-flow 2.2s ease-in-out 0.4s infinite;
+}
+.notice-anim-fog-1 {
+  animation: notice-fog-drift 3.4s ease-in-out infinite;
+}
+.notice-anim-fog-2 {
+  animation: notice-fog-drift 3.4s ease-in-out 0.9s infinite;
+}
+.notice-anim-wave-1 {
+  animation: notice-wave-rock 2.4s ease-in-out infinite;
+}
+.notice-anim-wave-2 {
+  animation: notice-wave-rock 2.4s ease-in-out 0.6s infinite;
+}
+.notice-anim-sun {
+  transform-origin: 32px 32px;
+  animation: notice-sun-spin 18s linear infinite;
+}
+.notice-anim-float {
+  animation: notice-float 2.8s ease-in-out infinite;
+}
+
+/* Pulso del marcador de embarcación y la insignia "En vivo" del mapa (solo transform/opacity). */
+@keyframes vessel-ping {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  75%,
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.vessel-marker-pulse {
+  animation: vessel-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes live-dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.55;
+  }
+}
+
+.live-dot-pulse {
+  animation: live-dot-pulse 1.8s ease-in-out infinite;
+}
+
+/* Entrada suave escalonada de secciones (solo al cargar, desactivada con reduce-motion). */
+@keyframes section-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.section-enter {
+  animation: section-enter 240ms var(--ease-snappy) both;
+}
+
+.enter-delay-1 {
+  animation-delay: 45ms;
+}
+
+.enter-delay-2 {
+  animation-delay: 90ms;
+}
+
+.enter-delay-3 {
+  animation-delay: 135ms;
+}
+
+.enter-delay-4 {
+  animation-delay: 180ms;
+}
+
+.enter-delay-5 {
+  animation-delay: 225ms;
+}
+
+.enter-delay-6 {
+  animation-delay: 270ms;
+}
+
 /* Brillo de los skeletons: solo transform sobre un pseudo-elemento. */
 @keyframes skeleton-shimmer {
   to {
@@ -187,8 +440,29 @@ body {
     animation: none;
   }
   .home-cta-1,
-  .home-cta-2 {
+  .home-cta-2,
+  .section-enter,
+  .notice-attention-warning,
+  .notice-attention-danger,
+  .notice-anim-drop-1,
+  .notice-anim-drop-2,
+  .notice-anim-drop-3,
+  .notice-anim-bolt,
+  .notice-anim-wind-1,
+  .notice-anim-wind-2,
+  .notice-anim-fog-1,
+  .notice-anim-fog-2,
+  .notice-anim-wave-1,
+  .notice-anim-wave-2,
+  .notice-anim-sun,
+  .notice-anim-float,
+  .vessel-marker-pulse,
+  .live-dot-pulse {
     animation: none;
+  }
+  .home-cta-hover:hover,
+  .home-cta-hover:active:not(:disabled) {
+    transform: none;
   }
   .skeleton-shimmer::after {
     display: none;

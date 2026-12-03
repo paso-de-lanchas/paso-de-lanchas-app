@@ -360,3 +360,45 @@ equireRole("ADMIN", "SUPERADMIN").
 ### 2026-11-30 — Revisión del PR #81: reenvíos de pagos devueltos
 - Si la recarga local está `REFUNDED`, un webhook aprobado se rechaza y registra `WEBHOOK_REJECTED` con motivo
   `PAYMENT_ALREADY_REFUNDED`; nunca vuelve a acreditar el monedero. Se cubre con pruebas unitarias y de integración.
+
+### 2026-12-02 — Rediseño del frontend (rama `feature/rediseno-frontend`)
+- **Objetivo:** que la app se vea y se sienta como producto terminado: diseño móvil primero (375 px), identidad visual
+  del logo, alto contraste para uso al sol en el muelle y accesibilidad (WCAG AA, áreas táctiles ≥ 44 px y lectores de
+  pantalla), aplicando las guías UI/UX Pro Max y Emil Kowalski.
+- **Decisiones:**
+  - Se mantienen las fuentes **Atkinson Hyperlegible** + **Space Grotesk** y los colores del logo (`--brand`, `--sea`,
+    `--sky`, `--sun`) por encima de lo que propuso `design-system/paso-de-lanchas/MASTER.md`.
+  - Animaciones exclusivamente con `transform` y `opacity` (curva `--ease-snappy`, duraciones cortas, sin `transition: all`),
+    respetando `prefers-reduced-motion` y sin animar actualizaciones periódicas ni acciones repetitivas.
+  - Skeletons de carga en toda la app (`src/components/ui/skeleton.tsx`) en lugar de textos visibles de `"Cargando…"`,
+    conservando el anuncio de estado solo para lectores de pantalla (`SkeletonRegion`).
+  - Se quitó la flecha `⇄` de los textos visibles (`"Coatzacoalcos y Villa Allende"`) y los códigos internos `(RF-…)` de
+    las descripciones visibles al pasajero.
+- **Pantallas rediseñadas hasta ahora:** login (`9209ef7`), pantallas de cuenta con `AuthShell` y pantalla inicial
+  pública con marquee del logo y `TypewriterText` + skeletons globales (`5934821`), y el tablero inicial del pasajero
+  (`/pasajero`, sus tarjetas de abordaje, avisos, notificaciones, tablero de muelles en vivo, accesos rápidos, skeleton
+  a medida y barra inferior `BottomNav` con safe-area).
+- **Hallazgo en pruebas E2E:** la suite completa de Playwright con 4 workers sobre `next dev` en Windows satura la
+  compilación bajo demanda y provoca tiempos de espera aleatorios (> 30 s en rutas como `/admin`) aunque cada archivo
+  pasa por separado; con `--workers=2` bajan las fallas (de 6 a 3) pero no desaparecen; falta probar contra build de producción (pendiente de resolver).
+- **Avisos del servicio en `/pasajero`:** con muchos avisos vigentes la página medía más de 13 000 px y enterraba el mapa,
+  los muelles y los accesos. Se muestran las suspensiones y los 2 avisos más recientes; el resto queda en un `<details>`
+  "Ver N avisos más" (sin JavaScript, accesible con teclado).
+- **Ronda full-stack de rediseño y operación realista (2026-12-02):**
+  - **Inicio público `/`:** fondo de marca con degradado marino y capas con parallax suave (rAF + lerp directo sobre refs,
+    quieto en táctil o `prefers-reduced-motion`) y botones con escala al pasar el puntero (`@media (hover: hover) and (pointer: fine)`).
+  - **Mapa en vivo como atractivo principal en `/pasajero`:** incrustado directamente en el inicio (~360 px de alto) con
+    coordenadas reales de OpenStreetMap (`src/domain/map/crossing-route.ts`), girado con el rumbo de la ruta (≈ 37°,
+    Coatzacoalcos abajo y Villa Allende arriba), línea punteada de cruce, marcadores con color/código/pulso, interpolación
+    suave entre consultas y popup accesible con detalles (sin exponer datos personales: solo nombre de pila del chofer).
+  - **Íconos de avisos en BD:** enum `AnnouncementIcon` (`announcement_icon`) y columna `announcements.icon` (migración
+    `20261202190000_icono_de_avisos`), selector accesible con vista previa en `/admin/avisos`, ilustraciones SVG animadas
+    y parpadeo de atención cada 5 minutos.
+  - **Notificaciones fuera del inicio y nueva barra inferior:** pantalla dedicada `/pasajero/notificaciones`, endpoint
+    ligero `GET /api/pasajero/notificaciones/no-leidas`, y barra inferior de 6 ítems (`Inicio`, `QR`, `Vehículos`, `Saldo`,
+    `Notificaciones` con insignia viva 1–9 / `+9`, `Cuenta`; se retira `Mapa`). El 2026-12-03, por decisión del PO, Notificaciones
+    queda solo con la campana (a 375 px el texto se cortaba); el nombre sigue para lectores de pantalla (`iconOnly` en
+    `BottomNav`) y las demás etiquetas suben de 9.5 px a 11 px.
+  - **Datos confirmados y demo en vivo:** capacidad de lanchas confirmada en 40 pasajeros y transbordador en 12 autos y
+    10 motos; coordenadas reales en `prisma/seed.ts`; nuevo script `npm run dev:demo` que limpia datos de prueba sin
+    tocar `audit_logs`, crea un escenario realista y simula viajes en vivo con `startTrip`, `recordLocation` y `finishTrip`.

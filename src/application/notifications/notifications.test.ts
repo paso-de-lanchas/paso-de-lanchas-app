@@ -57,6 +57,9 @@ function createFakeNotificationRepo(initialEnabled: Record<string, boolean> = { 
     async listByUserId(userId, limit = 50) {
       return items.filter((i) => i.userId === userId).slice(0, limit);
     },
+    async countUnreadByUserId(userId) {
+      return items.filter((i) => i.userId === userId && i.readAt === null).length;
+    },
     async markAsRead(notificationId, userId, readAt) {
       const target = items.find((i) => i.id === notificationId && i.userId === userId);
       if (!target || target.readAt !== null) return false;

@@ -46,6 +46,7 @@ export function createPublishAnnouncement(deps: PublishAnnouncementDeps) {
 
     return deps.repo.publish({
       dockId: parsed.data.dockId,
+      icon: parsed.data.icon,
       title: parsed.data.title,
       message: parsed.data.message,
       startsAt: schedule.startsAt,
