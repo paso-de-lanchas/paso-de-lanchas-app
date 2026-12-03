@@ -321,6 +321,7 @@ npm run format             Prettier
 | 2026-12-03 | "Cerrar sesión" del admin no hace nada si se presiona apenas carga la página | El esqueleto (fallback) de la barra superior también tenía un botón real que se reemplazaba al llegar los datos | Los esqueletos no llevan botones ni enlaces reales (`aria-hidden`) |
 | 2026-12-03 | El mensaje "Turno cerrado. Efectivo a entregar…" desaparece al cerrar la caja | `CloseShiftButton` tenía `key={activeShift?.id}`: al cerrarse el turno cambiaba la `key` y React lo volvía a montar, perdiendo el estado | Sin `key` que cambie con los datos en componentes que muestran el resultado de su propia acción |
 | 2026-12-03 | "Hydration failed" en `/admin/reportes` | Los `<title>` de las gráficas SVG mezclaban texto y variables (`{day.label}: Saldo {…}`); React 19 necesita una sola cadena dentro de `<title>` | Usar una plantilla: `<title>{`${a}: ${b}`}</title>` |
+| 2026-12-03 | Vercel no aplicaba las migraciones (Neon sin `announcements.icon` ni `cash_shifts.counted_cash`) | El *Build Command* era el predeterminado (`npm run build` → `next build`); `docs/ENTORNO_DESARROLLO.md` decía que migraba | Aplicadas a mano con la cadena directa de Neon y *Build Command* nuevo que migra solo en `VERCEL_ENV=production` (ver la guía) |
 
 
 ## Datos pendientes de confirmar en campo

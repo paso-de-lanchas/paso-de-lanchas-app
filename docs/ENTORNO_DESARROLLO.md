@@ -299,9 +299,16 @@ prisma/seed.ts                 ← datos de ejemplo (nunca datos reales)
 4. **GitHub Actions** levanta un PostgreSQL temporal, aplica todas las migraciones desde cero y corre las pruebas. Si
    falla, el PR no se puede fusionar.
 5. Cova (o quien revise de otra área) revisa el SQL de la migración.
-6. Al fusionar a `develop`, Vercel publica *staging* y ejecuta `prisma migrate deploy` contra la rama `staging` de Neon.
-7. Al cierre del sprint, `develop` → `main`: Vercel publica producción y aplica las mismas migraciones en la rama
-   `production` de Neon.
+6. Al publicarse en Vercel la rama configurada como **Production Branch**, el *Build Command* del proyecto aplica las
+   migraciones antes de compilar:
+   `if [ "$VERCEL_ENV" = "production" ]; then npx prisma migrate deploy; fi && npm run build`
+   (se configuró el 2026-12-03; antes el build solo hacía `next build` y **no** migraba). Las vistas previas de cada PR
+   (`VERCEL_ENV=preview`) **no** migran, para que un PR sin fusionar no cambie la base.
+7. Si `develop` no es la Production Branch de Vercel (o la vista previa usa otra base), aplica las migraciones a mano
+   con la cadena **directa** de Neon (la que no dice `-pooler`), y borra la variable al terminar:
+   `$env:DATABASE_URL = 'postgresql://…'; npx prisma migrate deploy; Remove-Item Env:DATABASE_URL`.
+   Todas las migraciones deben ser aditivas (columnas nuevas opcionales o con valor por defecto) para poder aplicarse
+   antes de fusionar sin romper la versión publicada.
 
 Cuando hagas `git pull` y entren migraciones de tus compañeros, ejecuta otra vez `npx prisma migrate dev` para ponerte
 al día.
