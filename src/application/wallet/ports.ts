@@ -5,6 +5,8 @@ import type { TopUpLimits } from "@/domain/wallet/wallet";
 export type WalletTransactionType =
   "TOPUP_CASH" | "TOPUP_ONLINE" | "FARE_CHARGE" | "REFUND" | "ADJUSTMENT";
 
+export type WalletTransactionFilter = "ALL" | "TRIPS" | "TOPUPS" | "REFUNDS" | "ADJUSTMENTS";
+
 export type WalletAdjustmentDirection = "CREDIT" | "DEBIT";
 
 export interface WalletRecord {
@@ -30,6 +32,12 @@ export interface WalletTransactionItem {
   reason: string | null;
   createdAt: Date;
   dockName: string | null;
+  vesselName?: string | null;
+  vesselKind?: "BOAT" | "FERRY" | null;
+  originDockName?: string | null;
+  destinationDockName?: string | null;
+  seatNumber?: number | null;
+  performedByName?: string | null;
 }
 
 export interface WalletTransactionPage {
@@ -38,6 +46,7 @@ export interface WalletTransactionPage {
   pageSize: number;
   totalItems: number;
   totalPages: number;
+  hasAdjustments?: boolean;
 }
 
 export interface WalletTransactionReceipt extends WalletTransactionItem {
@@ -72,7 +81,11 @@ export interface WalletRepository<TransactionContext = unknown> {
   findByUserId(userId: string): Promise<WalletRecord | null>;
   findPassengerByContact(contact: string): Promise<PassengerWalletSummary | null>;
   findPassengerById(userId: string): Promise<PassengerWalletSummary | null>;
-  listTransactions(userId: string, page: number): Promise<WalletTransactionPage>;
+  listTransactions(
+    userId: string,
+    page: number,
+    filter?: WalletTransactionFilter,
+  ): Promise<WalletTransactionPage>;
   findTransactionById(id: string): Promise<WalletTransactionReceipt | null>;
   getTopUpLimits(): Promise<TopUpLimits>;
   getCurrentGeneralBoatFare(at: Date): Promise<Money | null>;

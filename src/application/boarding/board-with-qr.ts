@@ -14,6 +14,7 @@ import {
 import type { FareCategory } from "@/domain/fares/fare";
 import { createFareStrategy } from "@/domain/fares/fare-strategy-factory";
 import type { DiscountType } from "@/domain/account/discount";
+import { parseQrPayload } from "@/domain/qr/qr-payload";
 
 import type { BoardingStore, BoardingVehicle, QrScanVerifier } from "./ports";
 
@@ -48,7 +49,7 @@ export interface BoardingConfirmation {
   balanceAfterCents: number;
   /** Si se cobró con descuento, para que el admin revise la credencial (RF-050). */
   discountType: DiscountType | null;
-  vehicle: { plate: string; vehicleTypeName: string } | null;
+  vehicle: { plate: string; vehicleTypeName: string; color?: string | null } | null;
   departureClosed: boolean;
 }
 
@@ -62,6 +63,7 @@ export interface BoardWithQrDeps<Tx> {
 const vehicleOption = (v: BoardingVehicle) => ({
   id: v.id,
   plate: v.plate,
+  color: v.color ?? null,
   description: v.description,
   vehicleTypeName: v.vehicleTypeName,
 });
@@ -114,6 +116,10 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
       );
     }
 
+    const qrVehicleId = scanned.vehicleId ?? parseQrPayload(input.qr)?.vehicleId;
+    const effectiveMode = qrVehicleId ? "VEHICLE" : input.mode;
+    const effectiveVehicleId = qrVehicleId ?? input.vehicleId;
+
     // Reintento solo si el saldo cambió al mismo tiempo (bloqueo optimista del monedero):
     // la transacción completa se repite desde cero, así que nunca hay cobro doble.
     return retryConcurrentUpdate(() =>
@@ -143,7 +149,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
         }
 
         let vehicle: BoardingVehicle | null = null;
-        if (input.mode === "VEHICLE") {
+        if (effectiveMode === "VEHICLE") {
           if (departure.vesselKind !== "FERRY") {
             throw new BoardingError(
               "VEHICLE_NOT_ALLOWED",
@@ -151,24 +157,25 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             );
           }
           const vehicles = await deps.store.listPassengerVehicles(tx, passenger.id);
-          if (vehicles.length === 0) {
-            throw new BoardingError(
-              "VEHICLE_NOT_FOUND",
-              `${passenger.fullName} no tiene vehículos registrados en su cuenta.`,
-            );
-          }
-          if (!input.vehicleId) {
+          if (effectiveVehicleId) {
+            vehicle = vehicles.find((v) => v.id === effectiveVehicleId) ?? null;
+            if (!vehicle) {
+              throw new BoardingError(
+                "VEHICLE_NOT_FOUND",
+                "Este vehículo no está registrado a nombre del pasajero.",
+              );
+            }
+          } else {
+            if (vehicles.length === 0) {
+              throw new BoardingError(
+                "VEHICLE_NOT_FOUND",
+                `${passenger.fullName} no tiene vehículos registrados en su cuenta.`,
+              );
+            }
             throw new BoardingError(
               "VEHICLE_CHOICE_REQUIRED",
               `Elige con qué vehículo cruza ${passenger.fullName}.`,
               { passengerName: passenger.fullName, vehicles: vehicles.map(vehicleOption) },
-            );
-          }
-          vehicle = vehicles.find((v) => v.id === input.vehicleId) ?? null;
-          if (!vehicle) {
-            throw new BoardingError(
-              "VEHICLE_NOT_FOUND",
-              "Ese vehículo no pertenece al pasajero o ya no está registrado.",
             );
           }
           assertVehicleSpace(
@@ -245,7 +252,11 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           balanceAfterCents: created.balanceAfter.cents,
           discountType,
           vehicle: vehicle
-            ? { plate: vehicle.plate, vehicleTypeName: vehicle.vehicleTypeName }
+            ? {
+                plate: vehicle.plate,
+                vehicleTypeName: vehicle.vehicleTypeName,
+                color: vehicle.color ?? null,
+              }
             : null,
           departureClosed: occupied.departureClosed,
         };

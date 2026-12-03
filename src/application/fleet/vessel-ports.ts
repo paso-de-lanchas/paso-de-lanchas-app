@@ -12,6 +12,13 @@ export interface VesselVehicleCapacityDetail {
   capacity: number;
 }
 
+export interface VesselAssignedDriver {
+  id: string;
+  fullName: string;
+}
+
+export type VesselActiveDepartureStatus = "QUEUED" | "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
+
 export interface VesselDetail {
   id: string;
   code: string;
@@ -24,6 +31,8 @@ export interface VesselDetail {
   status: VesselStatus;
   createdAt: Date;
   vehicleCapacities: VesselVehicleCapacityDetail[];
+  assignedDrivers?: VesselAssignedDriver[];
+  activeDepartureStatus?: VesselActiveDepartureStatus | null;
 }
 
 export interface CreateVesselData {

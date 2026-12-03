@@ -19,7 +19,12 @@ export function createQrScanVerifier(): QrScanVerifier {
         stepSeconds: await getQrStepSeconds(),
       });
       return result.valid
-        ? { userId: result.userId, credentialId: result.credentialId, timeStep: result.timeStep }
+        ? {
+            userId: result.userId,
+            credentialId: result.credentialId,
+            timeStep: result.timeStep,
+            ...(result.vehicleId ? { vehicleId: result.vehicleId } : {}),
+          }
         : null;
     },
   };

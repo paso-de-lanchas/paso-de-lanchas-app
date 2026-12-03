@@ -108,6 +108,41 @@ export class PrismaPaymentRepository implements PaymentRepository {
     return payment.status === "REFUNDED" ? "REJECTED" : payment.status;
   }
 
+  async getPaymentSummary(
+    paymentId: string,
+    userId: string,
+  ): Promise<{
+    id: string;
+    status: OnlinePaymentStatus;
+    amountCents: number;
+    createdAt: Date;
+    confirmedAt: Date | null;
+  } | null> {
+    if (!isUuid(paymentId)) return null;
+    const payment = await this.db.payment.findFirst({
+      where: {
+        id: paymentId,
+        provider: "MERCADO_PAGO",
+        wallet: { is: { userId } },
+      },
+      select: {
+        id: true,
+        status: true,
+        amount: true,
+        createdAt: true,
+        confirmedAt: true,
+      },
+    });
+    if (!payment) return null;
+    return {
+      id: payment.id,
+      status: payment.status === "REFUNDED" ? "REJECTED" : payment.status,
+      amountCents: Money.fromPesos(payment.amount).cents,
+      createdAt: payment.createdAt,
+      confirmedAt: payment.confirmedAt,
+    };
+  }
+
   async processProviderPayment(
     providerPayment: VerifiedProviderPayment,
     confirmedAt: Date,

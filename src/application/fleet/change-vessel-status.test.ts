@@ -123,4 +123,22 @@ describe("createChangeVesselStatus", () => {
 
     expect(repo.changeStatusWithHistory).toHaveBeenCalledTimes(1);
   });
+
+  it("impide poner en mantenimiento una embarcación en tránsito", async () => {
+    const repo = createMockRepository({
+      isInTransit: vi.fn().mockResolvedValue(true),
+    });
+    const changeStatus = createChangeVesselStatus(repo);
+
+    await expect(
+      changeStatus({
+        vesselId: "11111111-1111-4111-8111-111111111111",
+        toStatus: "MAINTENANCE",
+        reason: "Revisión de motor",
+        changedById: "33333333-3333-4333-8333-333333333333",
+      }),
+    ).rejects.toThrow(DomainError);
+
+    expect(repo.changeStatusWithHistory).not.toHaveBeenCalled();
+  });
 });

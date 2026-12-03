@@ -1,9 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import type { DockOption } from "@/application/announcements/ports";
+import { AnnouncementIllustration } from "@/components/announcements/announcement-illustration";
+import {
+  ANNOUNCEMENT_ICON_LABELS,
+  ANNOUNCEMENT_ICONS,
+  type AnnouncementIcon,
+  DEFAULT_ANNOUNCEMENT_ICON,
+} from "@/domain/announcements/announcement";
 
 import {
   type AnnouncementActionState,
@@ -14,6 +21,7 @@ import {
 export interface AdminAnnouncementItemView {
   id: string;
   scopeLabel: string;
+  icon: AnnouncementIcon;
   title: string;
   message: string;
   startsAtLabel: string;
@@ -39,7 +47,7 @@ function CloseAnnouncementButton({ announcementId }: { announcementId: string })
       <button
         type="submit"
         disabled={isPending}
-        className="border-line text-ink hover:border-brand hover:text-brand rounded-lg border bg-white px-3 py-1.5 text-xs font-bold transition disabled:opacity-50"
+        className="border-line text-ink hover:border-brand hover:text-brand cursor-pointer rounded-lg border bg-white px-3 py-1.5 text-xs font-bold transition-colors duration-150 disabled:opacity-50"
       >
         {isPending ? "Finalizando..." : "Finalizar ahora"}
       </button>
@@ -54,6 +62,15 @@ function CloseAnnouncementButton({ announcementId }: { announcementId: string })
 
 export function AnnouncementManager({ docks, announcements }: AnnouncementManagerProps) {
   const [state, formAction, isPending] = useActionState(publishAnnouncementAction, initialState);
+  const [selectedIcon, setSelectedIcon] = useState<AnnouncementIcon>(DEFAULT_ANNOUNCEMENT_ICON);
+  const [previewTitle, setPreviewTitle] = useState("");
+  const [previewMessage, setPreviewMessage] = useState("");
+  const [previewDockId, setPreviewDockId] = useState("ALL");
+
+  const previewScope =
+    previewDockId === "ALL"
+      ? "Todos los muelles"
+      : `Muelle ${docks.find((dock) => dock.id === previewDockId)?.name ?? "asignado"}`;
 
   return (
     <div className="space-y-6">
@@ -83,6 +100,43 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
             </p>
           ) : null}
 
+          <fieldset className="space-y-2">
+            <legend className="text-ink text-xs font-bold">Ícono del aviso</legend>
+            <div
+              role="radiogroup"
+              aria-label="Ícono del aviso"
+              className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+            >
+              {ANNOUNCEMENT_ICONS.map((icon) => {
+                const checked = selectedIcon === icon;
+                return (
+                  <label
+                    key={icon}
+                    className={
+                      "pressable focus-within:ring-brand-accent/40 flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition-colors duration-150 focus-within:ring-2 " +
+                      (checked
+                        ? "border-brand bg-brand/8 text-brand font-bold"
+                        : "border-line text-ink-muted hover:border-brand/40 bg-white font-medium")
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="icon"
+                      value={icon}
+                      checked={checked}
+                      onChange={() => setSelectedIcon(icon)}
+                      className="sr-only"
+                    />
+                    <AnnouncementIllustration icon={icon} className="size-8 shrink-0" />
+                    <span className="text-[11px] leading-tight">
+                      {ANNOUNCEMENT_ICON_LABELS[icon]}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
           <div>
             <label htmlFor="announcement-title" className="text-ink block text-xs font-bold">
               Título del aviso <span className="text-red-600">*</span>
@@ -94,6 +148,8 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
               required
               minLength={3}
               maxLength={120}
+              value={previewTitle}
+              onChange={(event) => setPreviewTitle(event.target.value)}
               placeholder="Ej. Demoras por viento del norte"
               className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm focus:outline-none"
             />
@@ -110,6 +166,8 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
               minLength={5}
               maxLength={1000}
               rows={3}
+              value={previewMessage}
+              onChange={(event) => setPreviewMessage(event.target.value)}
               placeholder="Describe la situación operativa, recomendaciones o cambios temporales..."
               className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm focus:outline-none"
             />
@@ -123,7 +181,8 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
               <select
                 id="announcement-dock"
                 name="dockId"
-                defaultValue="ALL"
+                value={previewDockId}
+                onChange={(event) => setPreviewDockId(event.target.value)}
                 className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3 py-2.5 text-sm focus:outline-none"
               >
                 <option value="ALL">Todos los muelles</option>
@@ -166,10 +225,30 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
             </div>
           </div>
 
+          {/* Vista previa de cómo verá el pasajero el aviso */}
+          <div className="space-y-1.5">
+            <p className="text-ink-muted text-xs font-bold">Vista previa para el pasajero</p>
+            <div className="border-warning-ink/25 bg-warning-bg text-warning-ink flex items-center justify-between gap-3 rounded-2xl border p-4">
+              <div className="min-w-0 flex-1">
+                <span className="bg-warning-ink/15 text-warning-ink rounded-md px-2 py-0.5 text-[11px] font-bold">
+                  {previewScope}
+                </span>
+                <p className="font-heading mt-1.5 text-[15px] leading-snug font-bold">
+                  {previewTitle.trim() || "Título del aviso"}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed">
+                  {previewMessage.trim() ||
+                    "Así verán los pasajeros el mensaje junto con la ilustración elegida."}
+                </p>
+              </div>
+              <AnnouncementIllustration icon={selectedIcon} className="size-15 shrink-0" />
+            </div>
+          </div>
+
           <button
             type="submit"
             disabled={isPending}
-            className="bg-brand hover:bg-brand-accent w-full rounded-xl px-4 py-3 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
+            className="pressable bg-brand hover:bg-brand-accent w-full cursor-pointer rounded-xl px-4 py-3 text-sm font-bold text-white transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isPending ? "Publicando aviso..." : "Publicar aviso"}
           </button>
@@ -205,35 +284,45 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
                 key={item.id}
                 className="border-line flex flex-col justify-between gap-3 rounded-2xl border bg-white p-4 shadow-xs sm:flex-row sm:items-start"
               >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={
-                        item.status === "ACTIVE"
-                          ? "bg-success-bg text-success-ink rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                          : item.status === "SCHEDULED"
-                            ? "rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900"
-                            : "bg-surface text-ink-muted rounded-full px-2.5 py-0.5 text-[11px] font-bold"
-                      }
-                    >
-                      {item.status === "ACTIVE"
-                        ? "Vigente"
-                        : item.status === "SCHEDULED"
-                          ? "Programado"
-                          : "Finalizado"}
-                    </span>
-                    <span className="bg-brand/10 text-brand rounded-md px-2 py-0.5 text-[11px] font-bold">
-                      {item.scopeLabel}
-                    </span>
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <div className="bg-warning-bg/70 flex size-12 shrink-0 items-center justify-center rounded-xl">
+                    <AnnouncementIllustration icon={item.icon} className="size-10" />
                   </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={
+                          item.status === "ACTIVE"
+                            ? "bg-success-bg text-success-ink rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                            : item.status === "SCHEDULED"
+                              ? "rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900"
+                              : "bg-surface text-ink-muted rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                        }
+                      >
+                        {item.status === "ACTIVE"
+                          ? "Vigente"
+                          : item.status === "SCHEDULED"
+                            ? "Programado"
+                            : "Finalizado"}
+                      </span>
+                      <span className="bg-brand/10 text-brand rounded-md px-2 py-0.5 text-[11px] font-bold">
+                        {item.scopeLabel}
+                      </span>
+                      <span className="bg-surface text-ink-muted rounded-md px-2 py-0.5 text-[11px] font-semibold">
+                        {ANNOUNCEMENT_ICON_LABELS[item.icon]}
+                      </span>
+                    </div>
 
-                  <p className="font-heading text-ink text-base font-bold">{item.title}</p>
-                  <p className="text-ink text-sm">{item.message}</p>
-                  <p className="text-ink-muted text-[11px]">
-                    Inicio: {item.startsAtLabel}
-                    {item.endsAtLabel ? ` · Fin: ${item.endsAtLabel}` : " · Sin fecha de cierre"} ·
-                    Publicado por {item.createdByName}
-                  </p>
+                    <p className="font-heading text-ink text-base font-bold">{item.title}</p>
+                    <p className="text-ink text-sm">{item.message}</p>
+                    <p className="text-ink-muted text-[11px]">
+                      Inicio: {item.startsAtLabel}
+                      {item.endsAtLabel
+                        ? ` · Fin: ${item.endsAtLabel}`
+                        : " · Sin fecha de cierre"}{" "}
+                      · Publicado por {item.createdByName}
+                    </p>
+                  </div>
                 </div>
 
                 {item.canClose ? (

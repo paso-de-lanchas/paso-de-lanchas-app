@@ -50,3 +50,7 @@ export const transactionPageSchema = z.coerce
   .int("La página debe ser un número entero.")
   .min(1, "La página debe ser mayor que cero.")
   .max(10_000, "La página solicitada está fuera de rango.");
+
+export const transactionFilterSchema = z
+  .enum(["ALL", "TRIPS", "TOPUPS", "REFUNDS", "ADJUSTMENTS"])
+  .catch("ALL");

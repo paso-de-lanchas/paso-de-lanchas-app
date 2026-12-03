@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ANNOUNCEMENT_ICON_LABELS,
+  ANNOUNCEMENT_ICONS,
+  DEFAULT_ANNOUNCEMENT_ICON,
   formatAnnouncementDateTime,
   isAnnouncementActive,
   isSuspensionActive,
@@ -104,5 +107,13 @@ describe("announcement domain rules", () => {
     const formatted = formatAnnouncementDateTime(new Date("2026-11-28T16:30:00.000Z"));
     expect(formatted).toContain("10:30");
     expect(formatted).not.toContain("16:30");
+  });
+
+  it("expone el catálogo de 9 íconos de avisos con etiqueta en español y valor por defecto INFO", () => {
+    expect(ANNOUNCEMENT_ICONS).toHaveLength(9);
+    expect(DEFAULT_ANNOUNCEMENT_ICON).toBe("INFO");
+    for (const icon of ANNOUNCEMENT_ICONS) {
+      expect(ANNOUNCEMENT_ICON_LABELS[icon].length).toBeGreaterThan(0);
+    }
   });
 });

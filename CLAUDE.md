@@ -58,13 +58,19 @@ repositorio:
 - **Dinero:** tarifas con vigencia e historial en `/admin/tarifas` (#14); saldo, historial, recarga en efectivo,
   reembolsos y ajustes en `/admin/recargas` y `/pasajero/saldo` (#37, bitácora en la misma transacción).
 - **Pasajero:** galería de vehículos (#40), información en vivo de muelles, horarios, tarifas y mis viajes (#48, #62), bandeja de notificaciones y preferencias (#74).
-- **QR dinámico (#20):** el celular genera el código TOTP sin internet; `verifyQr` devuelve `userId`, `credentialId` y
-  `timeStep` y **no** marca el código como usado (eso lo hace el abordaje). Una credencial revocada se renueva sola con
-  internet; cerrar sesión borra `qr:*` del celular. Requiere `QR_SIGNING_SECRET` (ver Stack).
+- **QR dinámico (#20):** el celular genera el código TOTP sin internet (`PL1.<credencial>.<código6>` y sufijo opcional
+  `.V<uuidSinGuiones>` cuando el pasajero elige uno de sus vehículos para el transbordador); `verifyQr` verifica solo el
+  TOTP y devuelve `userId`, `credentialId`, `timeStep` y (si viene) `vehicleId`, sin marcar el código como usado (eso lo
+  hace el abordaje). `/pasajero/qr` guarda credencial, preferencia, vehículos y tarifas en IndexedDB (`qr:*`), muestra
+  cuenta regresiva con barra suave, estado sin conexión y pasa automáticamente a `"¡Listo, abordaste!"` al detectar el
+  escaneo (consulta `GET /api/pasajero/abordaje` cada 4 s). Una credencial revocada se renueva sola con internet; cerrar
+  sesión borra `qr:*` del celular. Requiere `QR_SIGNING_SECRET` (ver Stack).
 - **Escaneo del QR (#44):** `/admin/taquilla` (cámara con html5-qrcode o lector USB). Una sola transacción bloquea
-  la salida que aborda en el muelle del admin (`SELECT … FOR UPDATE`), revisa cupo, calcula la tarifa con la Strategy
-  de #15, cobra del saldo, crea la venta y el abordaje con lugar consecutivo, credencial y paso de tiempo; si la
-  salida se llena la cierra y pasa la siguiente de la fila. El pasajero ve su lugar en `/pasajero` (cada 5 s).
+  la salida que aborda en el muelle del admin (`SELECT … FOR UPDATE`), revisa cupo, valida si el QR trae vehículo que
+  exista, esté activo y pertenezca al pasajero (sin preguntar al admin; el admin lo verifica a la vista en la
+  confirmación), calcula la tarifa con la Strategy de #15, cobra del saldo, crea la venta y el abordaje con lugar
+  consecutivo, credencial y paso de tiempo; si la salida se llena la cierra y pasa la siguiente de la fila. El pasajero
+  ve su lugar en `/pasajero` (cada 5 s) y en vivo dentro de `/pasajero/qr` (cada 4 s).
 - **Taquilla: venta y cancelación (#45):** venta de 1 a `max_tickets_per_sale` boletos en efectivo, con categorías
   vigentes, lugares consecutivos y código único por boleto; usa el mismo bloqueo de muelle/salida y control de cupo
   del QR. La cancelación pide motivo, marca el abordaje `CANCELLED`, libera el cupo y reembolsa a saldo o registra
@@ -94,6 +100,47 @@ repositorio:
   comparte su GPS mientras está "En tránsito". Terminar usa `createReturnDeparture` (#46) vía
   `composeFinishTrip` (`src/infrastructure/trips/`): cierra el viaje y encola la salida de regreso en una sola transacción.
   El admin puede iniciar y terminar como respaldo y ve un aviso si un viaje supera `max_trip_minutes`.
+- **Rediseño del frontend (rama `feature/rediseno-frontend`, 2026-12-02):** aplicando las guías UI/UX Pro Max y Emil
+  Kowalski (móvil primero, tokens del logo, Atkinson Hyperlegible + Space Grotesk, animaciones solo con
+  `transform`/`opacity` y respeto a `prefers-reduced-motion`). Login con logo, panel de marca y `PasswordInput`
+  (`9209ef7`); pantallas de cuenta con `AuthShell`, pantalla inicial con fondo de marca con parallax, botones con hover
+  escalado, marquee del logo y `"Bienvenido a Paso de Lanchas"` letra por letra, skeletons de carga en toda la app
+  (`src/components/ui/skeleton.tsx`), textos `"Coatzacoalcos y Villa Allende"` sin la flecha `⇄` y sistema de diseño en
+  `design-system/paso-de-lanchas/MASTER.md` (`5934821`); inicio del pasajero (`/pasajero`) con tarjeta `"Tu saldo"`,
+  botón `"Mostrar mi QR"`, avisos del servicio con ícono ilustrado en BD (`announcement_icon`) y parpadeo cada 5 min,
+  mapa en vivo incrustado y girado al rumbo de la ruta (≈ 37°) con trazo real de OpenStreetMap y popup por embarcación,
+  tablero `"Muelles ahora"`, 3 accesos rápidos, apartado dedicado `/pasajero/notificaciones`, nueva barra inferior de 6
+  ítems (Inicio, QR, Vehículos, Saldo, Notificaciones solo con la campana e insignia en vivo, y Cuenta), seed actualizado con capacidades
+  confirmadas y script `npm run dev:demo`; íconos SVG de vehículos por tipo y color (`vehicle-appearance.ts`,
+  `VehicleIcon`) integrados en `/pasajero/vehiculos`, `/pasajero/qr`, confirmación de abordaje y taquilla; pantallas
+  `/pasajero/vehiculos`, `/pasajero/saldo` (con filtros por tipo y filas expandibles) y `/pasajero/saldo/recargar`
+  (montos rápidos, pago real en Checkout Pro y vistas de regreso) rediseñadas.
+- **Rediseño de administración — parte 1: operación diaria y Reportes #75 (2026-12-03):** marco de administración
+  (`src/app/admin/layout.tsx`, `admin-nav.tsx`) con barra superior azul marino, insignia de muelle, computadora
+  autorizada y navegación agrupada (Operación diaria · Gestión · Análisis); tablero operativo del turno en `/admin`;
+  taquilla (`/admin/taquilla`) con escaneo rápido sin animaciones lentas, venta en efectivo por contadores con cálculo
+  de cambio e impresión de boletos y cancelación de abordajes conservada; operación del muelle (`/admin/operacion`) y
+  lista de pasajeros (`/admin/operacion/[id]`) con filtros, teléfono enmascarado, `VehicleIcon`, impresión y exportación
+  CSV protegida (`GET /api/admin/salidas/[id]/pasajeros.csv`); recargas (`/admin/recargas`) con búsqueda por correo,
+  celular o QR, montos rápidos, cambio, ajustes y últimas recargas del turno; corte de caja (`/admin/caja`) con conteo
+  declarado, diferencia y nota persistidos en BD (migración `20261203120000_conteo_corte_de_caja`), movimientos del
+  turno y CSV; módulo completo de **Reportes (#75)** en `/admin/reportes` (dominio, caso de uso con RBAC por muelle,
+  agregaciones SQL en hora de México, gráficas SVG accesibles con tablas equivalentes y `GET /api/admin/reportes/export.csv`).
+  Inventario de pantallas en `docs/rediseno/admin-inventario.md`.
+- **Rediseño de administración — parte 2: gestión del muelle y arqueo ciego (2026-12-03):** arqueo ciego en
+  `/admin/caja` (campo de efectivo contado vacío, sin revelar el efectivo esperado ni montos de movimientos antes de
+  declarar el conteo; `evaluateBlindCount` en `src/application/cash/cash-desk.ts` cierra directo si cuadra o devuelve
+  esperado/faltante/sobrante exigiendo nota obligatoria; `/api/admin/caja/corte.csv` solo exporta turnos cerrados);
+  gestión de flota (`/admin/flota`, `/admin/flota/nueva`, `/admin/flota/[id]`) con `VesselIcon`, KPIs por estado,
+  chofer asignado, estado en operación y regla que impide sacar de servicio o poner en mantenimiento una embarcación en
+  tránsito; choferes (`/admin/choferes` y `/admin/choferes/[id]`) con indicador «En viaje ahora», viajes de hoy e
+  historial de últimos viajes; tarifas (`/admin/tarifas`) con fecha de inicio programable, confirmación Antes → Después
+  y autor en historial; descuentos (`/admin/descuentos`) con vista maestro-detalle, filtros (pendientes, aprobados
+  vigentes, por vencer en ≤ 30 días, rechazados/vencidos), accesos rápidos de vigencia y bitácora transaccional; horario
+  semanal por muelle (`update-service-hours`, `set-service-suspension`) unificado con avisos a pasajeros en
+  `/admin/avisos` conservando el selector de íconos de clima y la compatibilidad con `avisos.spec.ts`; y mapa en vivo
+  del admin (`/admin/mapa`) en 2 columnas con lista lateral, ocupación, chofer y alerta cuando un viaje supera
+  `max_trip_minutes`.
 
 ## Stack (versiones instaladas)
 
@@ -124,7 +171,9 @@ src/application/<modulo>/     casos de uso (AbordarConQR, RecargarSaldo…) + pu
 src/infrastructure/<modulo>/  repositorios Prisma, pasarela de pagos, firma de QR
 src/infrastructure/db/        cliente de Prisma compartido
 src/app/                      páginas por rol (pasajero, chofer, admin, superadmin) + rutas API delgadas
+src/components/               componentes compartidos (auth, brand, forms, navigation, ui/skeleton)
 src/lib/env.ts                variables de entorno validadas con Zod
+design-system/                sistema de diseño generado (paso-de-lanchas/MASTER.md)
 prisma/                       schema.prisma, migraciones y seed.ts
 tests/e2e, tests/integration  Playwright y pruebas contra la base de pruebas
 docs/                         contexto, entorno, módulos, ADR y script SQL de consulta
@@ -160,6 +209,7 @@ npm run dev                app en http://localhost:3000 (salud: /api/health)
 npm run db:migrate         aplica/crea migraciones en la BD local (-- --name descripcion para crear una nueva)
 npm run db:seed            datos de ejemplo (cuentas de prueba al inicio de prisma/seed.ts)
 npm run dev:simular-viaje   simula una lancha cruzando (mapa en vivo); -- --terminar la detiene
+npm run dev:demo            prepara escenario realista en desarrollo y simula GPS en vivo (Ctrl+C para parar)
 npm run dev:aprobar-computadoras  autoriza en la BD local las computadoras pendientes (-- correo: solo las de esa cuenta)
 npm run db:studio          ver/editar datos locales con Prisma Studio
 npm run db:test:prepare    migra la BD de pruebas
@@ -222,6 +272,16 @@ npm run format             Prettier
 | 2026-11-30 | Cova | Revisión final de PR #80: el callback de cancelación se ejecuta dentro de la acción de `useActionState` para que no se pierda al revalidar; prueba E2E confirma mensaje, comprobante cancelado y cupo actualizado |
 | 2026-11-29 | Cova | Revisión PR #81: reintentos PENDING/REJECTED aceptan un nuevo `providerPaymentId`; una segunda aprobación con otro ID conserva el primer abono y registra `DOUBLE_PAYMENT_REFUND_NEEDED`; `package-lock.json` regenerado tras integrar `develop` |
 | 2026-11-30 | Cova | Revisión PR #81: un webhook aprobado para una recarga `REFUNDED` se rechaza y registra `PAYMENT_ALREADY_REFUNDED`, sin acreditar el monedero; pruebas unitarias y de integración |
+| 2026-12-02 | Omar (con Claude y Antigravity) | Rediseño del login (`9209ef7`): logo oficial, panel de marca responsivo, `PasswordInput` con mostrar/ocultar y estilos de formulario accesibles |
+| 2026-12-02 | Omar (con Claude y Antigravity) | Rediseño de cuenta e inicio (`5934821`): `AuthShell` en pantallas de cuenta, inicio público con marquee del logo y `TypewriterText`, skeletons de carga en toda la app (`src/components/ui/skeleton.tsx`), textos sin flecha `⇄` y sistema de diseño en `design-system/paso-de-lanchas/MASTER.md` |
+| 2026-12-02 | Omar (con Claude y Antigravity) | Rediseño del inicio del pasajero (`/pasajero`): encabezado con iniciales, tarjeta principal de QR, avisos y abordaje jerarquizados, mapa en vivo, tablero de muelles y notificaciones con `tabular-nums`, accesos rápidos con íconos sin códigos RF, avisos del servicio limitados a los 2 más recientes (el resto en "Ver N avisos más"; las suspensiones siempre visibles), entrada escalonada respetando `prefers-reduced-motion`, skeleton a medida y `BottomNav` con safe-area |
+| 2026-12-02 | Omar (con Claude y Antigravity) | Ronda full-stack de rediseño: fondo parallax y hover escalado en `/`; nuevo orden de `/pasajero` (saldo + QR + avisos + mapa incrustado girado ≈ 37° con trazo real OSM y popup + Muelles ahora + 3 accesos rápidos); enum `announcement_icon` en Prisma + migración `20261202190000_icono_de_avisos`, selector con vista previa en `/admin/avisos`, ilustraciones SVG animadas y parpadeo cada 5 min; `/pasajero/notificaciones` dedicado + `GET /api/pasajero/notificaciones/no-leidas` + barra inferior de 6 ítems con insignia; capacidades confirmadas (lanchas 40, transbordador 12 autos y 10 motos), coordenadas reales en seed y script `npm run dev:demo` |
+| 2026-12-03 | Omar (con Claude) | Barra inferior del pasajero: Notificaciones solo con la campana (a 375 px el texto se cortaba), nombre accesible "Notificaciones, N sin leer" (`iconOnly` en `BottomNav`) y etiquetas de 9.5 px a 11 px |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de `/pasajero/qr` (`QR.dc.html` y `Abordado.dc.html`): selector Peatón/Con vehículo con caché offline en IndexedDB (`qr:*`), vehículo opcional dentro del QR (`PL1.<credencial>.<código6>.V<uuidSinGuiones>`) validado en servidor dentro de la transacción de `boardWithQr`, verificación visible en taquilla, confirmación en vivo `"¡Listo, abordaste!"` (polling cada 4 s) y enlace con scroll suave a `/pasajero#mapa-en-vivo`; `flujo-completo.spec.ts` verifica que el pasajero ve la confirmación sin recargar tras el escaneo |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Íconos de vehículos por tipo y color (`src/domain/vehicles/vehicle-appearance.ts` y `VehicleIcon`) integrados en `/pasajero/vehiculos` (rediseñado con selector visual, vista previa en vivo y eliminación con confirmación), `/pasajero/qr`, `"¡Listo, abordaste!"` y taquilla; rediseño de `/pasajero/saldo` (tarjeta `"Saldo actual"`, filtros en servidor por tipo con `aria-pressed`, movimientos agrupados por día en hora de México y filas expandibles con enlace al comprobante) y `/pasajero/saldo/recargar` (montos rápidos, cálculo de viajes con tarifa vigente, mensajes claros sin detalles técnicos, vistas de regreso aprobada/pendiente/rechazada y objetos planos `TopUpLimitsView`) |
+| 2026-12-03 | Omar (con Claude) | Mi cuenta: botón rojo "Cerrar sesión" junto al nombre y correo (`LogoutButton variant="danger"`; en celular solo el ícono, con el texto para lectores de pantalla) |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 1 (operación diaria) y Reportes (#75): marco con barra superior azul marino y navegación agrupada, tablero `/admin`, taquilla (`/admin/taquilla` con contadores, cambio e impresión), operación y lista de pasajeros (`/admin/operacion/[id]` con filtros, teléfono enmascarado y CSV), recargas (`/admin/recargas` con QR, cambio y últimas recargas del turno), corte de caja (`/admin/caja` con conteo declarado, diferencia y migración `20261203120000_conteo_corte_de_caja`), y Reportes (`/admin/reportes` con agregaciones en hora de México, gráficas SVG accesibles y CSV protegido); inventario en `docs/rediseno/admin-inventario.md` |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 2 (gestión del muelle) y arqueo ciego: arqueo ciego en `/admin/caja` (`evaluateBlindCount` en `cash-desk.ts`, sin revelar esperado antes del conteo y nota obligatoria en diferencias), flota (`/admin/flota` con `VesselIcon`, KPIs, chofer/operación en vivo y bloqueo de cambio de estado en tránsito), choferes (`/admin/choferes` con viajes de hoy, en viaje ahora e historial de viajes), tarifas (`/admin/tarifas` con vigencia programable, confirmación Antes → Después y autor en historial), descuentos (`/admin/descuentos` con vista maestro-detalle, aprobados vigentes/por vencer y bitácora transaccional), horario semanal + suspensión + servicio extraordinario unificados con avisos en `/admin/avisos`, mapa en vivo del admin en 2 columnas con alertas de `max_trip_minutes`, `dev-demo.ts` enriquecido y nueva E2E `flota.spec.ts` |
 
 ## Registro de errores y soluciones
 
@@ -252,14 +312,26 @@ npm run format             Prettier
 | 2026-11-28 | Borrar un usuario falla si la bitácora lo referencia | `audit_logs` es de solo inserción y guarda `user_id` | En pruebas, bitácora con `userId: null`; no borrar filas de `audit_logs` |
 | 2026-11-28 | E2E: falla el login "otra computadora" y `dev-e2e-boarding.ts` (`departures_one_active_per_vessel`) | Las pruebas manuales dejaron salidas activas y cambiaron el `dock_id` de los administradores del seed en la base de desarrollo | `npx prisma migrate reset` y `npm run db:seed`; al terminar pruebas manuales, no restaurar a mano |
 | 2026-11-28 | El conteo de `trip_locations` sube muy poco en una computadora | `watchPosition` solo emite cuando la posición cambia; una Mac fija casi no cambia | Probar con Chrome → DevTools → Sensors o con un celular en movimiento (HTTPS) |
+| 2026-12-02 | Playwright: `getByLabel("Contraseña")` encuentra dos elementos | El botón del ojo de `PasswordInput` tiene `aria-label` `"Mostrar contraseña"` | Buscar la etiqueta exacta: `getByLabel("Contraseña", { exact: true })`. |
+| 2026-12-02 | La suite completa de Playwright falla por tiempo de espera en pruebas distintas cada vez (p. ej. `page.goto("/admin")` > 30 s) aunque cada archivo pasa solo | `next dev` compila cada página bajo demanda y 4 workers lo saturan en Windows | Con `--workers=2` bajan las fallas (de 6 a 3) pero no desaparecen; probar contra build de producción. Pendiente de resolver. |
+| 2026-12-03 | `departures-queue.spec.ts` falla ("Cerrar abordaje" sigue visible) y `flujo-completo` no corre | `npm run dev:demo` y Playwright comparten la base de desarrollo: la prueba cierra el abordaje de la lancha de la demo y la suya sube a abordando | Detener `dev:demo` y borrar las salidas activas antes de correr Playwright; al terminar, volver a lanzar `npm run dev:demo` (limpia al iniciar) |
+| 2026-12-03 | "Only plain objects… can be passed to Client Components" al abrir /pasajero/saldo/recargar | la página pasaba los límites como instancias de `Money` a `TopUpForm` (cliente) desde el PR #81 | convertirlos en el servidor a texto (`TopUpLimitsView`); nunca pasar clases a componentes de cliente |
+| 2026-12-03 | Las recargas en línea no arrancan | `.env.local` usaba `MERCADOPAGO_ACCESS_TOKEN`/`MERCADOPAGO_WEBHOOK_SECRET` y el código lee `MP_ACCESS_TOKEN`/`MP_WEBHOOK_SECRET` (como `.env.example`) | usar los nombres de `.env.example` |
+| 2026-12-03 | `/admin/flota` (y choferes, tarifas, descuentos) truena con "uncached data during prerendering" | Leen la sesión arriba de la página sin `<Suspense>` propio; el layout viejo envolvía todo y lo ocultaba | `loading.tsx` en cada segmento (o componente interno + `<Suspense>` en `page.tsx`); el `<Suspense>` del layout no cuenta para la navegación instantánea |
+| 2026-12-03 | "Cerrar sesión" del admin no hace nada si se presiona apenas carga la página | El esqueleto (fallback) de la barra superior también tenía un botón real que se reemplazaba al llegar los datos | Los esqueletos no llevan botones ni enlaces reales (`aria-hidden`) |
+| 2026-12-03 | El mensaje "Turno cerrado. Efectivo a entregar…" desaparece al cerrar la caja | `CloseShiftButton` tenía `key={activeShift?.id}`: al cerrarse el turno cambiaba la `key` y React lo volvía a montar, perdiendo el estado | Sin `key` que cambie con los datos en componentes que muestran el resultado de su propia acción |
+| 2026-12-03 | "Hydration failed" en `/admin/reportes` | Los `<title>` de las gráficas SVG mezclaban texto y variables (`{day.label}: Saldo {…}`); React 19 necesita una sola cadena dentro de `<title>` | Usar una plantilla: `<title>{`${a}: ${b}`}</title>` |
+| 2026-12-03 | Vercel no aplicaba las migraciones (Neon sin `announcements.icon` ni `cash_shifts.counted_cash`) | El *Build Command* era el predeterminado (`npm run build` → `next build`); `docs/ENTORNO_DESARROLLO.md` decía que migraba | Aplicadas a mano con la cadena directa de Neon y *Build Command* nuevo que migra solo en `VERCEL_ENV=production` (ver la guía) |
 
 
 ## Datos pendientes de confirmar en campo
 
-- **Coordenadas de los muelles:** las del seed caen en el centro de Coatzacoalcos, sobre tierra (se ve en el mapa en
-  vivo); hay que tomar las reales a la orilla del río en la visita de campo.
-- Capacidad real de cada lancha activa (hoy operan 2; el resto está embargado por el SAT).
-- Capacidad del transbordador en servicio (vehículos por tipo + personas); hoy opera 1, el otro está descompuesto.
+- **Coordenadas de los muelles (CONFIRMADO, OpenStreetMap 2026-12-02):** Terminal Coatzacoalcos `18.145843, -94.410690`
+  y Terminal Villa Allende `18.149288, -94.406965` (actualizadas en `prisma/seed.ts` y `src/domain/map/crossing-route.ts`).
+- **Capacidad de lanchas (CONFIRMADO por PO, 2026-12-02):** todas las lanchas = **40 pasajeros** (hoy operan 2; el resto
+  está embargado por el SAT).
+- **Capacidad del transbordador (CONFIRMADO por PO, 2026-12-02):** **12 automóviles y 10 motocicletas** (demás tipos de
+  vehículo y pasajeros por confirmar en campo; hoy opera 1, el otro está descompuesto).
 - **PENDIENTE:** si una lancha no se llena, ¿sale tras un tiempo máximo o espera siempre? (mientras, el admin puede cerrar el abordaje).
 - **PENDIENTE:** ¿el transbordador sale al llenarse o tiene horario fijo?
 - Horario de servicio por muelle, duración del cruce, ritmo de llegada de pasajeros.

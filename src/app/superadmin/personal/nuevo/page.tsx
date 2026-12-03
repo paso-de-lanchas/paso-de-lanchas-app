@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { SectionLoading } from "@/components/section-loading";
+import { SkeletonForm, SkeletonHeader, SkeletonRegion } from "@/components/ui/skeleton";
 import { requireRole } from "@/lib/auth/require-role";
 import { listDocks } from "@/lib/superadmin/staff";
 
@@ -13,7 +13,16 @@ export const metadata: Metadata = { title: "Nueva cuenta del personal | Superadm
 /** Alta de administrador o chofer (RF-116, RF-117). */
 export default function NewStaffPage() {
   return (
-    <Suspense fallback={<SectionLoading />}>
+    <Suspense
+      fallback={
+        <main className="mx-auto w-full max-w-md px-4 py-8">
+          <SkeletonRegion label="Cargando formulario…" className="space-y-6">
+            <SkeletonHeader />
+            <SkeletonForm fields={4} />
+          </SkeletonRegion>
+        </main>
+      }
+    >
       <NewStaff />
     </Suspense>
   );

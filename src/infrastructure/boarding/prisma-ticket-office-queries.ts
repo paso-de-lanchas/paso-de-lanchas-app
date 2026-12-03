@@ -81,6 +81,8 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
           ticketCode: true,
           fareCategory: true,
           amountCharged: true,
+          createdAt: true,
+          passenger: { select: { fullName: true } },
           sale: { select: { paymentMethod: true } },
           departure: {
             select: {
@@ -95,6 +97,8 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
         id: row.id,
         seatNumber: row.seatNumber,
         ticketCode: row.ticketCode,
+        passengerName: row.passenger?.fullName ?? null,
+        createdAt: row.createdAt.toISOString(),
         fareCategory: row.fareCategory,
         amountCents: Money.fromPesos(row.amountCharged).cents,
         departureStatus: row.departure.status,

@@ -3,10 +3,14 @@
 import { revalidatePath } from "next/cache";
 
 import { createAdjustBalance } from "@/application/wallet/adjust-balance";
+import type { PassengerWalletSummary } from "@/application/wallet/ports";
 import { createSearchPassenger } from "@/application/wallet/search-passenger";
 import { createTopUpCash } from "@/application/wallet/top-up-cash";
-import type { PassengerWalletSummary } from "@/application/wallet/ports";
+import { isDiscountActive } from "@/domain/account/discount";
 import { DomainError } from "@/domain/shared/domain-error";
+import { maskPhone } from "@/domain/shared/mask-contact";
+import { createQrScanVerifier } from "@/infrastructure/boarding/qr-scan-verifier";
+import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 import { getCurrentSessionDeviceId } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
@@ -16,10 +20,16 @@ export interface WalletActionState {
   message?: string;
   transactionId?: string;
   balanceAfterCents?: number;
+  amountCents?: number;
+}
+
+export interface PassengerSearchResult extends PassengerWalletSummary {
+  phoneMasked: string | null;
+  categoryLabel: string;
 }
 
 export interface PassengerSearchActionState extends WalletActionState {
-  passenger?: PassengerWalletSummary;
+  passenger?: PassengerSearchResult;
 }
 
 function toActionError(error: unknown): WalletActionState {
@@ -29,6 +39,18 @@ function toActionError(error: unknown): WalletActionState {
   throw error;
 }
 
+async function resolveCategoryLabel(userId: string): Promise<string> {
+  const latest = await prisma.discountRequest.findFirst({
+    where: { userId, status: "APPROVED" },
+    orderBy: { reviewedAt: "desc" },
+    select: { discountType: true, status: true, validUntil: true },
+  });
+  if (latest && isDiscountActive(latest, new Date())) {
+    return latest.discountType === "STUDENT" ? "Tarifa estudiante" : "Tarifa INAPAM";
+  }
+  return "Tarifa general";
+}
+
 export async function searchPassengerAction(
   _previousState: PassengerSearchActionState,
   formData: FormData,
@@ -36,16 +58,38 @@ export async function searchPassengerAction(
   await assertRole("ADMIN");
   try {
     const repo = new PrismaWalletRepository();
-    const passenger = await createSearchPassenger(repo)({
-      contact: formData.get("contact"),
-    });
+    const rawContact = String(formData.get("contact") ?? "").trim();
+    let passenger: PassengerWalletSummary | null = null;
+
+    if (rawContact.startsWith("PL1.")) {
+      const scanned = await createQrScanVerifier().verify(rawContact);
+      if (!scanned) {
+        return {
+          status: "error",
+          message: "El código QR no es válido o ya venció. Pide al pasajero que lo abra de nuevo.",
+        };
+      }
+      passenger = await repo.findPassengerById(scanned.userId);
+    } else {
+      passenger = await createSearchPassenger(repo)({ contact: rawContact });
+    }
+
     if (!passenger) {
       return {
         status: "error",
-        message: "No se encontró un pasajero activo con ese correo o celular.",
+        message: "No se encontró un pasajero activo con ese correo, celular o QR.",
       };
     }
-    return { status: "success", passenger };
+
+    const categoryLabel = await resolveCategoryLabel(passenger.id);
+    return {
+      status: "success",
+      passenger: {
+        ...passenger,
+        phoneMasked: maskPhone(passenger.phone),
+        categoryLabel,
+      },
+    };
   } catch (error) {
     return toActionError(error);
   }
@@ -73,12 +117,14 @@ export async function topUpCashAction(
       { adminId: admin.id, deviceId },
     );
     revalidatePath("/admin/recargas");
+    revalidatePath("/admin/caja");
     revalidatePath("/pasajero/saldo");
     return {
       status: "success",
       message: "Recarga aplicada correctamente.",
       transactionId: transaction.id,
       balanceAfterCents: transaction.balanceAfterCents,
+      amountCents: transaction.amountCents,
     };
   } catch (error) {
     return toActionError(error);
@@ -107,9 +153,10 @@ export async function adjustBalanceAction(
     revalidatePath("/pasajero/saldo");
     return {
       status: "success",
-      message: "Movimiento aplicado correctamente.",
+      message: "Ajuste aplicado y registrado en la bitácora.",
       transactionId: transaction.id,
       balanceAfterCents: transaction.balanceAfterCents,
+      amountCents: transaction.amountCents,
     };
   } catch (error) {
     return toActionError(error);

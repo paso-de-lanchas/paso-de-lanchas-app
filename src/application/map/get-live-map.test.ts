@@ -18,13 +18,18 @@ const docks: MapDock[] = [
 function departure(overrides: Partial<InTransitDeparture>): InTransitDeparture {
   return {
     departureId: "dep",
+    vesselCode: "L-01",
     vesselName: "Lancha 1",
     vesselKind: "BOAT",
+    vesselColor: "Azul",
+    driverFullName: "Ramón Cruz Hernández",
     originDockId: "coa",
     destinationDockId: "val",
     departedAt: secondsAgo(5 * 60),
     occupiedSeats: 12,
-    passengerCapacity: 20,
+    passengerCapacity: 40,
+    vehiclesOccupied: null,
+    vehiclesCapacity: null,
     lastLocation: null,
     ...overrides,
   };
@@ -61,11 +66,14 @@ describe("mapa en vivo", () => {
     ]);
     const [vessel] = map.vessels;
     expect(vessel).toMatchObject({
+      vesselCode: "L-01",
       vesselName: "Lancha 1",
+      vesselColor: "Azul",
+      driverFirstName: "Ramón",
       originDockName: "Coatzacoalcos",
       destinationDockName: "Villa Allende",
       occupiedSeats: 12,
-      passengerCapacity: 20,
+      passengerCapacity: 40,
       position: { latitude: 18.1466, longitude: -94.4396, heading: 230 },
       stale: false,
       lastUpdateLabel: "hace 4 s",
@@ -128,5 +136,17 @@ describe("mapa en vivo", () => {
       destinationDockName: "—",
       arrival: { minutes: null, basis: "NONE" },
     });
+  });
+
+  it("marca overdue cuando un viaje supera max_trip_minutes", async () => {
+    const map = await getLiveMap([
+      departure({ departureId: "normal", departedAt: secondsAgo(10 * 60) }),
+      departure({ departureId: "tardado", departedAt: secondsAgo(75 * 60) }),
+    ]);
+    const normal = map.vessels.find((v) => v.departureId === "normal");
+    const tardado = map.vessels.find((v) => v.departureId === "tardado");
+    expect(normal?.overdue).toBe(false);
+    expect(tardado?.overdue).toBe(true);
+    expect(tardado?.minutesInTransit).toBe(75);
   });
 });

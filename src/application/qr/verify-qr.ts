@@ -20,7 +20,8 @@ export type VerifyQrDeps = {
 };
 
 export type VerifyQrResult =
-  { valid: true; userId: string; credentialId: string; timeStep: number } | { valid: false };
+  | { valid: true; userId: string; credentialId: string; timeStep: number; vehicleId?: string }
+  | { valid: false };
 
 const INVALID: VerifyQrResult = { valid: false };
 
@@ -59,5 +60,11 @@ export async function verifyQr(raw: unknown, deps: VerifyQrDeps): Promise<Verify
   }
 
   if (matched === null) return INVALID;
-  return { valid: true, userId: credential.userId, credentialId: credential.id, timeStep: matched };
+  return {
+    valid: true,
+    userId: credential.userId,
+    credentialId: credential.id,
+    timeStep: matched,
+    ...(payload.vehicleId ? { vehicleId: payload.vehicleId } : {}),
+  };
 }

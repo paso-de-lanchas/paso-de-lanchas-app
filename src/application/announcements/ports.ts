@@ -1,3 +1,5 @@
+import type { AnnouncementIcon } from "@/domain/announcements/announcement";
+
 export interface DockOption {
   id: string;
   code: string;
@@ -13,6 +15,7 @@ export interface AnnouncementRecord {
   id: string;
   dockId: string | null;
   dockName: string | null;
+  icon: AnnouncementIcon;
   title: string;
   message: string;
   startsAt: Date;
@@ -32,6 +35,7 @@ export interface ActiveDockSuspensionRecord {
 
 export interface CreateAnnouncementData {
   dockId: string | null;
+  icon: AnnouncementIcon;
   title: string;
   message: string;
   startsAt: Date;

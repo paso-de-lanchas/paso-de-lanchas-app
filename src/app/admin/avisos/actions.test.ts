@@ -23,6 +23,7 @@ const mockNotificationRepo: NotificationRepository = {
   listByUserId: vi.fn(),
   markAsRead: vi.fn(),
   markAllAsRead: vi.fn(),
+  countUnreadByUserId: vi.fn(),
   updatePreferences: vi.fn(),
 };
 
@@ -88,6 +89,7 @@ describe("publishAnnouncementAction (RF-107)", () => {
       endsAt: null,
       createdById: ADMIN_ID,
       createdByName: "Admin Coatzacoalcos",
+      icon: "INFO",
     });
     vi.mocked(mockNotificationRepo.createForEnabledPassengers).mockResolvedValueOnce(4);
 
@@ -125,6 +127,7 @@ describe("publishAnnouncementAction (RF-107)", () => {
       endsAt: null,
       createdById: ADMIN_ID,
       createdByName: "Admin Coatzacoalcos",
+      icon: "INFO",
     });
 
     const formData = new FormData();

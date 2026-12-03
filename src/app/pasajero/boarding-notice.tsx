@@ -1,5 +1,6 @@
 "use client";
 
+import { CircleCheck, Ship } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
@@ -44,18 +45,35 @@ export function BoardingNotice({ initial }: { initial: PassengerBoardingView | n
     <section
       role="status"
       aria-label="Tu abordaje"
-      className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-5 text-emerald-950"
+      className="border-success-ink/25 bg-success-bg text-success-ink rounded-2xl border-2 p-5 shadow-[0_2px_12px_rgb(30_77_46/0.10)]"
     >
-      <p className="text-xs font-semibold uppercase">Ya abordaste</p>
-      <p className="mt-1 text-4xl font-bold">Lugar {boarding.seatNumber}</p>
-      <p className="mt-2 text-sm font-semibold">
-        {boarding.vesselName}: {boarding.originDockName} → {boarding.destinationDockName}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase">
+          <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
+          Ya abordaste
+        </span>
+        <span className="bg-success-ink/12 text-success-ink rounded-full px-2.5 py-0.5 text-xs font-bold">
+          {STATUS_LABELS[boarding.departureStatus]}
+        </span>
+      </div>
+
+      <p className="font-heading mt-2 text-4xl leading-none font-bold tracking-[-0.02em] tabular-nums">
+        Lugar {boarding.seatNumber}
       </p>
-      <p className="text-xs">
-        {STATUS_LABELS[boarding.departureStatus]} · Pagaste{" "}
-        {currency.format(boarding.amountCents / 100)}
-        {boarding.vehiclePlate ? ` · Vehículo ${boarding.vehiclePlate}` : ""}
-      </p>
+
+      <div className="border-success-ink/15 mt-3 flex flex-col gap-1 border-t pt-3">
+        <p className="flex items-center gap-1.5 text-sm font-bold">
+          <Ship className="size-4 shrink-0" aria-hidden="true" />
+          <span>
+            {boarding.vesselName}: {boarding.originDockName} → {boarding.destinationDockName}
+          </span>
+        </p>
+        <p className="text-success-ink/85 text-xs tabular-nums">
+          {STATUS_LABELS[boarding.departureStatus]} · Pagaste{" "}
+          {currency.format(boarding.amountCents / 100)}
+          {boarding.vehiclePlate ? ` · Vehículo ${boarding.vehiclePlate}` : ""}
+        </p>
+      </div>
     </section>
   );
 }

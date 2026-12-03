@@ -5,10 +5,16 @@ import { revalidatePath } from "next/cache";
 import { createCloseAnnouncement } from "@/application/announcements/close-announcement";
 import { createPublishAnnouncement } from "@/application/announcements/publish-announcement";
 import { createNotifyServiceAnnouncement } from "@/application/notifications/notify-service-announcement";
+import { createSetExtraService } from "@/application/schedule/set-extra-service";
+import { createSetServiceSuspension } from "@/application/schedule/set-service-suspension";
+import { createUpdateServiceHours } from "@/application/schedule/update-service-hours";
 import { systemClock } from "@/application/shared/ports";
 import { DomainError } from "@/domain/shared/domain-error";
 import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
+import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
+import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaNotificationRepository } from "@/infrastructure/notifications/prisma-notification-repository";
+import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
 import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
 
@@ -35,6 +41,7 @@ export async function publishAnnouncementAction(
       {
         title: formData.get("title"),
         message: formData.get("message"),
+        icon: formData.get("icon"),
         dockId: formData.get("dockId"),
         startsAtRaw: formData.get("startsAt"),
         endsAtRaw: formData.get("endsAt"),
@@ -105,5 +112,121 @@ export async function closeAnnouncementAction(
       return { status: "error", message: error.message };
     }
     return { status: "error", message: "No se pudo finalizar el aviso." };
+  }
+}
+
+export async function updateServiceHoursAction(
+  _prevState: AnnouncementActionState,
+  formData: FormData,
+): Promise<AnnouncementActionState> {
+  const admin = await assertRole("ADMIN");
+  try {
+    const { dockId: actorDockId } = await getCurrentStaffPost(admin.id);
+    const dockId = String(formData.get("dockId") ?? "").trim();
+    const hours = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+      weekday,
+      opensAt: String(formData.get(`opensAt_${weekday}`) ?? "").trim(),
+      closesAt: String(formData.get(`closesAt_${weekday}`) ?? "").trim(),
+    }));
+
+    const repo = new PrismaScheduleIncidentRepository(prisma);
+    await createUpdateServiceHours(repo)({
+      dockId,
+      actorUserId: admin.id,
+      actorDockId,
+      hours,
+    });
+
+    revalidatePath("/admin/avisos");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/pasajero");
+    return { status: "success", message: "Horario semanal guardado correctamente." };
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return { status: "error", message: error.message };
+    }
+    return { status: "error", message: "No se pudo guardar el horario de servicio." };
+  }
+}
+
+export async function toggleServiceSuspensionAction(
+  _prevState: AnnouncementActionState,
+  formData: FormData,
+): Promise<AnnouncementActionState> {
+  const admin = await assertRole("ADMIN");
+  try {
+    const { dockId: actorDockId } = await getCurrentStaffPost(admin.id);
+    const dockId = String(formData.get("dockId") ?? "").trim();
+    const suspended = String(formData.get("suspended") ?? "") === "true";
+    const reason = String(formData.get("reason") ?? "").trim();
+
+    const repo = new PrismaScheduleIncidentRepository(prisma);
+    await createSetServiceSuspension(
+      repo,
+      systemClock,
+      prismaAuditLogger(prisma),
+    )({
+      dockId,
+      suspended,
+      reason,
+      actorUserId: admin.id,
+      actorDockId,
+    });
+
+    revalidatePath("/admin/avisos");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/pasajero");
+    return {
+      status: "success",
+      message: suspended
+        ? "Servicio suspendido en tu muelle. Se bloquean abordajes y se avisa a los pasajeros."
+        : "Servicio reanudado en tu muelle.",
+    };
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return { status: "error", message: error.message };
+    }
+    return { status: "error", message: "No se pudo actualizar la suspensión del servicio." };
+  }
+}
+
+export async function toggleExtraServiceAction(
+  _prevState: AnnouncementActionState,
+  formData: FormData,
+): Promise<AnnouncementActionState> {
+  const admin = await assertRole("ADMIN");
+  try {
+    const { dockId: actorDockId } = await getCurrentStaffPost(admin.id);
+    const dockId = String(formData.get("dockId") ?? "").trim();
+    const enabled = String(formData.get("enabled") ?? "") === "true";
+    const reason = String(formData.get("reason") ?? "").trim();
+
+    const repo = new PrismaScheduleIncidentRepository(prisma);
+    await createSetExtraService(
+      repo,
+      systemClock,
+      prismaAuditLogger(prisma),
+    )({
+      dockId,
+      enabled,
+      reason,
+      actorUserId: admin.id,
+      actorDockId,
+    });
+
+    revalidatePath("/admin/avisos");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/pasajero");
+    return {
+      status: "success",
+      message: enabled
+        ? "Servicio extraordinario habilitado en tu muelle."
+        : "Servicio extraordinario desactivado.",
+    };
+  } catch (error) {
+    if (error instanceof DomainError) {
+      return { status: "error", message: error.message };
+    }
+    return { status: "error", message: "No se pudo actualizar el servicio extraordinario." };
   }
 }

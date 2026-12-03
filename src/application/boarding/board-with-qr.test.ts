@@ -4,6 +4,7 @@ import type { AuditEntry, ChangeAudit } from "@/application/shared/ports";
 import { InputError } from "@/application/shared/input-error";
 import { BoardingError } from "@/domain/boarding/boarding";
 import type { FareOption } from "@/domain/fares/fare-strategy";
+import { buildQrPayload } from "@/domain/qr/qr-payload";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 
@@ -466,5 +467,89 @@ describe("abordar el transbordador con vehículo", () => {
     expect(
       (await errorOf(board({ qr: "QR-ANA", mode: "VEHICLE", vehicleId: CAR_ID }, ADMIN))).code,
     ).toBe("VEHICLE_NOT_ALLOWED");
+  });
+
+  it("si el QR trae un vehículo del pasajero, aborda en modo VEHICLE sin preguntar al admin", async () => {
+    const qrWithCar = buildQrPayload({
+      credentialId: "cred-ana",
+      code: "123456",
+      vehicleId: CAR_ID,
+    });
+    board = createBoardWithQr<"tx">({
+      verifier: new FakeVerifier(new Map([[qrWithCar, { ...qrAna, vehicleId: CAR_ID }]])),
+      store,
+      auditLogger: { log: async (entry) => void rejectedAudits.push(entry) },
+      clock: { now: () => NOW },
+    });
+
+    // El admin escanea sin cambiar el radio (mode por defecto: PEDESTRIAN).
+    const result = await board({ qr: qrWithCar }, ADMIN);
+    expect(result).toMatchObject({
+      fareCategory: "VEHICLE",
+      amountCents: 1500,
+      vehicle: { plate: "YZA-123", vehicleTypeName: "Automóvil" },
+    });
+    expect(store.state.vehicleSpace.get(1)?.occupied).toBe(1);
+    expect(store.state.boardings[0]?.vehicleId).toBe(CAR_ID);
+  });
+
+  it("si el QR trae un vehículo ajeno o inactivo, rechaza con mensaje claro y no cobra", async () => {
+    const foreignId = "44444444-4444-4444-8444-444444444444";
+    const qrWithForeign = buildQrPayload({
+      credentialId: "cred-ana",
+      code: "123456",
+      vehicleId: foreignId,
+    });
+    board = createBoardWithQr<"tx">({
+      verifier: new FakeVerifier(new Map([[qrWithForeign, { ...qrAna, vehicleId: foreignId }]])),
+      store,
+      auditLogger: { log: async (entry) => void rejectedAudits.push(entry) },
+      clock: { now: () => NOW },
+    });
+
+    const error = await errorOf(board({ qr: qrWithForeign }, ADMIN));
+    expect(error.code).toBe("VEHICLE_NOT_FOUND");
+    expect(error.message).toBe("Este vehículo no está registrado a nombre del pasajero.");
+    expect(store.state.balances.get("ana")).toBe(10_000);
+    expect(store.state.boardings).toHaveLength(0);
+  });
+
+  it("si el QR trae un vehículo pero el pasajero no tiene ninguno activo, no cobra", async () => {
+    store.state.vehicles.set("ana", []);
+    const qrWithCar = buildQrPayload({
+      credentialId: "cred-ana",
+      code: "123456",
+      vehicleId: CAR_ID,
+    });
+    board = createBoardWithQr<"tx">({
+      verifier: new FakeVerifier(new Map([[qrWithCar, { ...qrAna, vehicleId: CAR_ID }]])),
+      store,
+      auditLogger: { log: async (entry) => void rejectedAudits.push(entry) },
+      clock: { now: () => NOW },
+    });
+
+    const error = await errorOf(board({ qr: qrWithCar }, ADMIN));
+    expect(error.code).toBe("VEHICLE_NOT_FOUND");
+    expect(error.message).toBe("Este vehículo no está registrado a nombre del pasajero.");
+    expect(store.state.balances.get("ana")).toBe(10_000);
+  });
+
+  it("si el QR trae vehículo pero la embarcación abordando es una lancha, rechaza sin cobrar", async () => {
+    store.state.departure!.vesselKind = "BOAT";
+    const qrWithCar = buildQrPayload({
+      credentialId: "cred-ana",
+      code: "123456",
+      vehicleId: CAR_ID,
+    });
+    board = createBoardWithQr<"tx">({
+      verifier: new FakeVerifier(new Map([[qrWithCar, { ...qrAna, vehicleId: CAR_ID }]])),
+      store,
+      auditLogger: { log: async (entry) => void rejectedAudits.push(entry) },
+      clock: { now: () => NOW },
+    });
+
+    const error = await errorOf(board({ qr: qrWithCar }, ADMIN));
+    expect(error.code).toBe("VEHICLE_NOT_ALLOWED");
+    expect(store.state.balances.get("ana")).toBe(10_000);
   });
 });

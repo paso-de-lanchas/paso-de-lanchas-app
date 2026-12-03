@@ -1,8 +1,11 @@
+import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { AuthShell } from "@/components/auth/auth-shell";
+import { standaloneLinkClass } from "@/components/form-fields";
 import { LogoutButton } from "@/components/logout-button";
 import { SectionLoading } from "@/components/section-loading";
 import { homePathFor } from "@/domain/auth/roles";
@@ -31,26 +34,28 @@ async function ChangePassword() {
   const temporary = user.mustChangePassword;
 
   return (
-    <main className="mx-auto flex w-full max-w-sm flex-col items-center gap-8 px-4 py-12 text-center">
-      <div className="flex w-full items-center justify-between gap-4">
-        {temporary ? (
-          <span />
-        ) : (
-          <Link href={homePathFor(user.role)} className="text-brand-accent font-bold underline">
-            Volver
-          </Link>
-        )}
-        <LogoutButton />
-      </div>
-      <div className="flex flex-col items-center gap-2">
-        <h1 className="font-heading text-brand text-3xl font-bold">Cambia tu contraseña</h1>
-        <p className="text-ink-muted">
-          {temporary
-            ? "Tu contraseña es temporal. Elige una nueva para continuar."
-            : `Hola, ${user.fullName}. Escribe tu contraseña actual y la nueva.`}
-        </p>
-      </div>
+    <AuthShell
+      title="Cambia tu contraseña"
+      subtitle={
+        temporary
+          ? "Tu contraseña es temporal. Elige una nueva para continuar."
+          : `Hola, ${user.fullName}. Escribe tu contraseña actual y la nueva.`
+      }
+      topBar={
+        <>
+          {temporary ? (
+            <span />
+          ) : (
+            <Link href={homePathFor(user.role)} className={`${standaloneLinkClass} text-sm`}>
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Volver
+            </Link>
+          )}
+          <LogoutButton />
+        </>
+      }
+    >
       <ChangePasswordForm temporary={temporary} />
-    </main>
+    </AuthShell>
   );
 }

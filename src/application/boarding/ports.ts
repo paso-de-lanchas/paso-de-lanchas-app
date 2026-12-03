@@ -10,6 +10,8 @@ export interface ScannedQr {
   userId: string;
   credentialId: string;
   timeStep: number;
+  /** Vehículo elegido por el pasajero en su QR (sin firma TOTP; se valida en servidor). */
+  vehicleId?: string;
 }
 
 /** Verifica el texto del QR. Devuelve null si no es válido (sin decir por qué). */
@@ -44,6 +46,7 @@ export interface BoardingVehicle {
   vehicleTypeId: number;
   vehicleTypeName: string;
   plate: string;
+  color?: string | null;
   description: string;
 }
 

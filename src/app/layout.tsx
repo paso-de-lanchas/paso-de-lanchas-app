@@ -18,12 +18,15 @@ const headingFont = Space_Grotesk({
 
 export const metadata: Metadata = {
   title: { default: "Paso de Lanchas", template: "%s · Paso de Lanchas" },
-  description: "Paso de lanchas y transbordador Coatzacoalcos ⇄ Villa Allende",
+  description: "Paso de lanchas y transbordador Coatzacoalcos y Villa Allende",
   applicationName: "Paso de Lanchas",
 };
 
 export const viewport: Viewport = {
   themeColor: "#0B3C5D",
+  // La app ocupa toda la pantalla (incluida la zona del notch); el contenido respeta
+  // env(safe-area-inset-*) donde hace falta.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

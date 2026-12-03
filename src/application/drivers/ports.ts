@@ -7,6 +7,18 @@ export interface DriverAccount {
   deletedAt: Date | null;
 }
 
+export interface DriverTripItem {
+  id: string;
+  vesselCode: string;
+  vesselName: string;
+  originDockName: string;
+  destinationDockName: string;
+  occupiedSeats: number;
+  status: string;
+  departedAt: Date | null;
+  arrivedAt: Date | null;
+}
+
 export interface DriverSummary {
   id: string;
   email: string;
@@ -14,6 +26,9 @@ export interface DriverSummary {
   phone: string | null;
   photoUrl: string | null;
   status: string;
+  inTransitNow?: boolean;
+  tripsToday?: number;
+  recentTrips?: DriverTripItem[];
   activeAssignments: Array<{
     id: string;
     vesselId: string;

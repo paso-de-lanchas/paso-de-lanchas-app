@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 
+import { LogoutButton } from "@/components/logout-button";
 import { PrivacyNoticeContent } from "@/components/privacy-notice";
 import { getProfileInitials } from "@/domain/account/passenger-profile";
 
@@ -54,6 +55,7 @@ export function ProfileForm({ profile }: ProfileFormProps) {
               Pasajero activo
             </span>
           </div>
+          <LogoutButton variant="danger" />
         </div>
 
         <div className="border-line mt-4 border-t pt-4">

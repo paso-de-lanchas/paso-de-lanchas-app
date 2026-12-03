@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { createGetLiveMap } from "@/application/map/get-live-map";
 import { LiveMap } from "@/components/live-map/live-map";
+import { SkeletonMap } from "@/components/ui/skeleton";
 import { createPrismaLiveMapRepository } from "@/infrastructure/map/prisma-live-map-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -28,7 +29,7 @@ export default function PassengerMapPage() {
           Dónde vienen las embarcaciones y cuánto les falta para llegar. Se actualiza solo.
         </p>
       </header>
-      <Suspense fallback={<p className="text-ink-muted text-sm">Cargando mapa…</p>}>
+      <Suspense fallback={<SkeletonMap />}>
         <PassengerMap />
       </Suspense>
     </main>

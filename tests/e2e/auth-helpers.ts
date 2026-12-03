@@ -13,7 +13,7 @@ export const DEVICE_PENDING = "Esta computadora todavía no está autorizada";
 
 export async function login(page: Page, email: string, password = SEED_PASSWORD) {
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Contraseña").fill(password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
 }
 

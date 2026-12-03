@@ -183,6 +183,20 @@ enum OverrideType {
   @@map("override_type")
 }
 
+enum AnnouncementIcon {
+  INFO
+  RAIN
+  STORM
+  WIND
+  FOG
+  WAVES
+  HEAT
+  MAINTENANCE
+  SCHEDULE
+
+  @@map("announcement_icon")
+}
+
 // -----------------------------------------------------------------------------
 // Usuarios y acceso
 // -----------------------------------------------------------------------------
@@ -384,13 +398,14 @@ model DockServiceOverride {
 }
 
 model Announcement {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  dockId      String?   @map("dock_id") @db.Uuid // NULL = ambos muelles
-  title       String    @db.VarChar(120)
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dockId      String?          @map("dock_id") @db.Uuid // NULL = ambos muelles
+  icon        AnnouncementIcon @default(INFO) @map("icon")
+  title       String           @db.VarChar(120)
   message     String
-  startsAt    DateTime  @default(now()) @map("starts_at") @db.Timestamptz(6)
-  endsAt      DateTime? @map("ends_at") @db.Timestamptz(6)
-  createdById String    @map("created_by") @db.Uuid
+  startsAt    DateTime         @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime?        @map("ends_at") @db.Timestamptz(6)
+  createdById String           @map("created_by") @db.Uuid
 
   dock      Dock? @relation(fields: [dockId], references: [id], onDelete: Cascade)
   createdBy User  @relation(fields: [createdById], references: [id], onDelete: Restrict)
@@ -545,13 +560,15 @@ model Payment {
 }
 
 model CashShift {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  adminId   String    @map("admin_id") @db.Uuid
-  dockId    String    @map("dock_id") @db.Uuid
-  deviceId  String    @map("device_id") @db.Uuid
-  openedAt  DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
-  closedAt  DateTime? @map("closed_at") @db.Timestamptz(6)
-  cashTotal Decimal?  @map("cash_total") @db.Decimal(10, 2)
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adminId        String    @map("admin_id") @db.Uuid
+  dockId         String    @map("dock_id") @db.Uuid
+  deviceId       String    @map("device_id") @db.Uuid
+  openedAt       DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt       DateTime? @map("closed_at") @db.Timestamptz(6)
+  cashTotal      Decimal?  @map("cash_total") @db.Decimal(10, 2)
+  countedCash    Decimal?  @map("counted_cash") @db.Decimal(10, 2)
+  differenceNote String?   @map("difference_note")
 
   admin        User                @relation(fields: [adminId], references: [id], onDelete: Restrict)
   dock         Dock                @relation(fields: [dockId], references: [id], onDelete: Restrict)

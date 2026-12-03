@@ -185,18 +185,24 @@ describe.skipIf(!prisma)("corte de caja en PostgreSQL", () => {
 
   it("al cerrar guarda el total y la bitácora; no se cierra dos veces", async () => {
     const close = createCloseCashShift(repo);
-    const closed = await close({ adminId, deviceId: null });
-    expect(closed.cut.total.toDecimalString()).toBe("170.00");
+    // Arqueo ciego: el admin declara lo que contó; si cuadra ($170.00), cierra directo.
+    const closed = await close({ adminId, deviceId: null, countedCashCents: 17000 });
+    expect(closed.status).toBe("CLOSED");
+    if (closed.status !== "CLOSED") throw new Error("debía cerrar");
+    expect(closed.shift.cut.total.toDecimalString()).toBe("170.00");
 
     const row = await db.cashShift.findUniqueOrThrow({ where: { id: shiftId } });
     expect(row.closedAt).not.toBeNull();
     expect(row.cashTotal?.toString()).toBe("170");
+    expect(row.countedCash?.toString()).toBe("170");
     const audit = await db.auditLog.findFirst({
       where: { action: "CASH_SHIFT_CLOSED", entityId: shiftId },
     });
     expect(audit?.details).toMatchObject({ totalCents: 17000 });
 
-    await expect(close({ adminId, deviceId: null })).rejects.toThrow(DomainError);
+    await expect(close({ adminId, deviceId: null, countedCashCents: 17000 })).rejects.toThrow(
+      DomainError,
+    );
     expect((await repo.findLastClosedShift(adminId))?.id).toBe(shiftId);
   });
 

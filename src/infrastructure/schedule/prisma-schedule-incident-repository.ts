@@ -10,6 +10,7 @@ import type {
   CreateDockServiceOverrideInput,
   DockServiceOverrideRecord,
   ScheduleRepository,
+  WeeklyServiceHourInput,
 } from "@/application/schedule/ports";
 import type {
   IncidentActionType,
@@ -335,6 +336,42 @@ export class PrismaScheduleIncidentRepository implements ScheduleRepository, Inc
       opensAt: r.opensAt,
       closesAt: r.closesAt,
     }));
+  }
+
+  async upsertServiceHours(params: {
+    dockId: string;
+    hours: WeeklyServiceHourInput[];
+    actorUserId: string;
+  }): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      for (const item of params.hours) {
+        const opensAt = new Date(`1970-01-01T${item.opensAt}:00.000Z`);
+        const closesAt = new Date(`1970-01-01T${item.closesAt}:00.000Z`);
+        await tx.serviceHour.upsert({
+          where: { dockId_weekday: { dockId: params.dockId, weekday: item.weekday } },
+          update: { opensAt, closesAt },
+          create: {
+            dockId: params.dockId,
+            weekday: item.weekday,
+            opensAt,
+            closesAt,
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.actorUserId,
+          action: "SERVICE_HOURS_UPDATED",
+          entity: "service_hours",
+          entityId: params.dockId,
+          details: {
+            dockId: params.dockId,
+            daysCount: params.hours.length,
+          },
+        }),
+      });
+    });
   }
 
   async listActiveOverridesByDock(dockId: string, now: Date): Promise<DockServiceOverrideRecord[]> {

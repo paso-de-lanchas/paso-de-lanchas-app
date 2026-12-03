@@ -114,7 +114,7 @@ Nombres de carpeta por módulo (en inglés, como el código):
 | Tarifas y descuentos | `fares` | fares, discount_requests | Tarifas, Descuentos |
 | Horario y avisos | `schedule` | service_hours, dock_service_overrides, announcements | Horario y avisos |
 | Notificaciones | `notifications` | notifications, push_subscriptions | — |
-| Reportes | `reports` | sales, boardings, wallet_transactions, cash_shifts | Reportes |
+| Reportes | `reports` | sales, boardings, wallet_transactions, cash_shifts | Reportes (`/admin/reportes`, #75 listo) |
 | Superadministración | `superadmin` | users, authorized_devices | Superadmin |
 | Auditoría | `audit` | audit_logs | Bitácora |
 | App instalable | `pwa` | — | — |

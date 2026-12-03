@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { getProfileByEmail } from "@/application/account/get-profile";
+import { Skeleton, SkeletonCard, SkeletonForm, SkeletonRegion } from "@/components/ui/skeleton";
 import { PrismaAccountRepository } from "@/infrastructure/account/prisma-account-repository";
 import { PrismaNotificationRepository } from "@/infrastructure/notifications/prisma-notification-repository";
 import { requireRole } from "@/lib/auth/require-role";
@@ -57,10 +58,18 @@ async function AccountContent() {
 
 function AccountSkeleton() {
   return (
-    <div aria-busy="true" className="space-y-5">
-      <div className="border-line h-36 animate-pulse rounded-2xl border bg-white" />
-      <div className="border-line h-80 animate-pulse rounded-2xl border bg-white" />
-    </div>
+    <SkeletonRegion label="Cargando cuenta…" className="space-y-5">
+      <div className="border-line flex items-center gap-4 rounded-2xl border bg-white p-5 shadow-xs">
+        <Skeleton className="size-16 shrink-0 rounded-full" />
+        <div className="flex-1 space-y-2">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-3.5 w-48" />
+          <Skeleton className="h-5 w-24 rounded-full" />
+        </div>
+      </div>
+      <SkeletonForm fields={3} />
+      <SkeletonCard lines={2} />
+    </SkeletonRegion>
   );
 }
 

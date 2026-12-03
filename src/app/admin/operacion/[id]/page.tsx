@@ -1,18 +1,18 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { z } from "zod";
-import { requireRole } from "@/lib/auth/require-role";
+
+import { createListDepartureBoardings } from "@/application/departures/list-departure-boardings";
+import { SkeletonHeader, SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
-import { createListDepartureBoardings } from "@/application/departures/list-departure-boardings";
+import { requireRole } from "@/lib/auth/require-role";
+
 import { DepartureDetailClient } from "./detail-client";
 
 const idSchema = z.string().uuid();
 
-export default async function AdminDepartureDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+async function DepartureDetailContent({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireRole("ADMIN");
   const { id } = await params;
   const parsedId = idSchema.safeParse(id);
@@ -36,31 +36,62 @@ export default async function AdminDepartureDetailPage({
     notFound();
   }
 
-  const [docks, boardings] = await Promise.all([
+  const [docks, boardings, meta] = await Promise.all([
     repo.listDocks(),
     createListDepartureBoardings(repo)({
       departureId: departure.id,
       actorDockId,
+    }),
+    prisma.departure.findUnique({
+      where: { id: departure.id },
+      select: {
+        vessel: { select: { name: true, code: true, kind: true } },
+        driver: { select: { fullName: true } },
+      },
     }),
   ]);
 
   const dockMap = new Map(docks.map((d) => [d.id, d.name]));
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <DepartureDetailClient
         departure={{
           id: departure.id,
+          vesselName: meta?.vessel.name ?? "Embarcación",
+          vesselCode: meta?.vessel.code ?? "",
+          vesselKind: meta?.vessel.kind ?? "BOAT",
+          driverName: meta?.driver?.fullName ?? null,
           originDockName: dockMap.get(departure.originDockId) ?? departure.originDockId,
           destinationDockName:
             dockMap.get(departure.destinationDockId) ?? departure.destinationDockId,
           status: departure.status,
           passengerCapacity: departure.passengerCapacity,
           occupiedSeats: departure.occupiedSeats,
+          boardingStartedAt: departure.boardingStartedAt
+            ? departure.boardingStartedAt.toISOString()
+            : null,
           cancelReason: departure.cancelReason ?? null,
         }}
         boardings={boardings}
       />
     </main>
+  );
+}
+
+export default function AdminDepartureDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+          <SkeletonRegion label="Cargando lista de pasajeros…" className="space-y-5">
+            <SkeletonHeader />
+            <SkeletonTable rows={6} cols={6} />
+          </SkeletonRegion>
+        </main>
+      }
+    >
+      <DepartureDetailContent params={params} />
+    </Suspense>
   );
 }

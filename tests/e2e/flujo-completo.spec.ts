@@ -35,7 +35,7 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   await passenger.getByLabel("Nombre completo").fill("Pasajera de punta a punta");
   await passenger.getByLabel("Correo electrónico").fill(email);
   await passenger.getByLabel("Celular").fill("921 555 0199");
-  await passenger.getByLabel("Contraseña").fill(password);
+  await passenger.getByLabel("Contraseña", { exact: true }).fill(password);
   await passenger.getByLabel("Leí y acepto el aviso de privacidad").check();
   await passenger.getByRole("button", { name: "Crear cuenta" }).click();
   await expect(passenger.getByText("Revisa tu correo")).toBeVisible();
@@ -93,6 +93,12 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   await expect(boarded).toContainText("Pasajera de punta a punta");
   await expect(boarded).toContainText("Lugar 1");
 
+  // 5b. Sin recargar, el QR del pasajero cambia solo a la confirmación del abordaje.
+  await expect(passenger.getByRole("heading", { name: "¡Listo, abordaste!" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(passenger.getByText("Tu lugar", { exact: true })).toBeVisible();
+
   // 6. El chofer inicia y termina el viaje; queda la salida de regreso.
   const driverContext = await browser.newContext();
   const driver = await driverContext.newPage();
@@ -111,7 +117,10 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   await expect(passenger.getByRole("heading", { name: "Mis viajes" })).toBeVisible();
   await expect(passenger.getByText("Lugar #1")).toBeVisible();
   await passenger.goto("/pasajero/saldo");
-  await expect(passenger.getByText("$40.00")).toBeVisible();
+  // El historial también muestra "saldo $40.00" junto a cada movimiento: se busca en la tarjeta.
+  await expect(
+    passenger.getByRole("region", { name: "Saldo actual" }).getByText("$40.00"),
+  ).toBeVisible();
 
   await Promise.all([passengerContext.close(), staffContext.close(), driverContext.close()]);
 });

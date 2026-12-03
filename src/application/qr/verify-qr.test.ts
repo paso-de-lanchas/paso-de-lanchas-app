@@ -108,4 +108,30 @@ describe("verifyQr", () => {
     const result = await verifyQr(await payloadAt(0), deps);
     expect(JSON.stringify(result)).not.toContain(secret);
   });
+
+  it("verifica solo el TOTP cuando el QR trae vehículo y devuelve vehicleId", async () => {
+    const { deps, id, secret } = await setup();
+    const vehicleId = "11111111-1111-4111-8111-111111111111";
+    const code = await codeForTimeStep(secret, CURRENT, STEP);
+    const payload = buildQrPayload({ credentialId: id, code, vehicleId });
+
+    const result = await verifyQr(payload, deps);
+    expect(result).toEqual({
+      valid: true,
+      userId: "user-1",
+      credentialId: id,
+      timeStep: CURRENT,
+      vehicleId,
+    });
+  });
+
+  it("rechaza un QR con vehículo válido si el código TOTP no corresponde", async () => {
+    const { deps, id } = await setup();
+    const payload = buildQrPayload({
+      credentialId: id,
+      code: "000000",
+      vehicleId: "11111111-1111-4111-8111-111111111111",
+    });
+    expect(await verifyQr(payload, deps)).toEqual({ valid: false });
+  });
 });

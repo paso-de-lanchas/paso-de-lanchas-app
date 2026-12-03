@@ -18,13 +18,22 @@ export interface PassengerBoardingView {
   seatNumber: number;
   vesselName: string;
   vesselKind: VesselKind;
+  vesselColor: string | null;
+  passengerCapacity: number;
+  occupiedSeats: number;
   originDockName: string;
   destinationDockName: string;
+  driverFirstName: string | null;
   fareCategory: FareCategory;
   amountCents: number;
+  balanceAfterCents: number | null;
   departureStatus: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
   boardedAt: string;
   vehiclePlate: string | null;
+  vehicleTypeName: string | null;
+  vehicleColor: string | null;
+  estimatedDepartureMinutes: number | null;
+  estimatedDepartureLabel: string | null;
 }
 
 export interface BoardingQueries {

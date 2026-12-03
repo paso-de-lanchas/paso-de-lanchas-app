@@ -3,7 +3,10 @@ import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 
-const fareRelations = { vehicleType: { select: { name: true } } } as const;
+const fareRelations = {
+  vehicleType: { select: { name: true } },
+  createdBy: { select: { fullName: true } },
+} as const;
 
 function toFare(row: Prisma.FareGetPayload<{ include: typeof fareRelations }>) {
   return {
@@ -16,6 +19,7 @@ function toFare(row: Prisma.FareGetPayload<{ include: typeof fareRelations }>) {
     validFrom: row.validFrom,
     validTo: row.validTo,
     createdById: row.createdById,
+    createdByName: row.createdBy?.fullName ?? null,
   };
 }
 

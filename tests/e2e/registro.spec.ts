@@ -14,7 +14,7 @@ test("un pasajero se registra, confirma su correo e inicia sesión", async ({ pa
   await page.getByLabel("Nombre completo").fill("Pasajera Nueva");
   await page.getByLabel("Correo electrónico").fill(email);
   await page.getByLabel("Celular").fill("921 123 4567");
-  await page.getByLabel("Contraseña").fill(password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByLabel("Leí y acepto el aviso de privacidad").check();
   await page.getByRole("button", { name: "Crear cuenta" }).click();
   await expect(page.getByText("Revisa tu correo")).toBeVisible();
@@ -22,7 +22,7 @@ test("un pasajero se registra, confirma su correo e inicia sesión", async ({ pa
   // Sin confirmar, todavía no puede entrar.
   await page.goto("/login");
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Contraseña").fill(password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
   await expect(page.getByText("Confirma tu correo con el enlace")).toBeVisible();
 
@@ -41,7 +41,7 @@ test("un pasajero se registra, confirma su correo e inicia sesión", async ({ pa
 
   await page.goto("/login");
   await page.getByLabel("Correo electrónico").fill(email);
-  await page.getByLabel("Contraseña").fill(password);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
   await expect(page).toHaveURL(/\/pasajero$/);
 });
@@ -51,7 +51,7 @@ test("el registro marca los datos inválidos sin perder lo escrito", async ({ pa
   await page.getByLabel("Nombre completo").fill("Ana Pérez");
   await page.getByLabel("Correo electrónico").fill("ana@pasolanchas.test");
   await page.getByLabel("Celular").fill("12345");
-  await page.getByLabel("Contraseña").fill("soloLetras");
+  await page.getByLabel("Contraseña", { exact: true }).fill("soloLetras");
   await page.getByLabel("Leí y acepto el aviso de privacidad").check();
   await page.getByRole("button", { name: "Crear cuenta" }).click();
 
@@ -67,7 +67,7 @@ test("con un correo ya registrado la respuesta es la misma", async ({ page }) =>
   await page.getByLabel("Nombre completo").fill("Alguien");
   await page.getByLabel("Correo electrónico").fill("pasajero@pasolanchas.test");
   await page.getByLabel("Celular").fill("9211234567");
-  await page.getByLabel("Contraseña").fill("lancha2026");
+  await page.getByLabel("Contraseña", { exact: true }).fill("lancha2026");
   await page.getByLabel("Leí y acepto el aviso de privacidad").check();
   await page.getByRole("button", { name: "Crear cuenta" }).click();
   await expect(page.getByText("Revisa tu correo")).toBeVisible();

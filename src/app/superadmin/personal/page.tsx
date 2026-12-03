@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
-import { SectionLoading } from "@/components/section-loading";
+import { SkeletonHeader, SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
 import { ACCOUNT_STATUSES, STAFF_ROLES } from "@/domain/staff/staff-rules";
 import { requireRole } from "@/lib/auth/require-role";
 import { listStaff } from "@/lib/superadmin/staff";
@@ -17,7 +17,16 @@ const selectClass = "border-line text-ink rounded-xl border bg-white px-3 py-2 t
 /** Lista de administradores y choferes con filtros por rol y estado (RF-116 a RF-118). */
 export default function StaffListPage({ searchParams }: PageProps<"/superadmin/personal">) {
   return (
-    <Suspense fallback={<SectionLoading />}>
+    <Suspense
+      fallback={
+        <main className="mx-auto w-full max-w-5xl px-4 py-8">
+          <SkeletonRegion label="Cargando personal…" className="space-y-6">
+            <SkeletonHeader hasSubtitle={false} />
+            <SkeletonTable rows={5} cols={5} showFilters />
+          </SkeletonRegion>
+        </main>
+      }
+    >
       <StaffList searchParams={searchParams} />
     </Suspense>
   );

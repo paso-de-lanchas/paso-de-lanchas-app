@@ -18,6 +18,7 @@ import {
   getMexicoTodayUtcMidnight,
 } from "@/domain/account/discount";
 import { DomainError } from "@/domain/shared/domain-error";
+import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
 
 const UPLOADS_ROOT = path.resolve(process.cwd(), "uploads");
@@ -160,6 +161,24 @@ export class PrismaDiscountRepository implements DiscountRepository {
     }));
   }
 
+  async listAllForAdmin(): Promise<PendingDiscountItem[]> {
+    const rows = await prisma.discountRequest.findMany({
+      orderBy: [{ createdAt: "desc" }],
+      take: 150,
+      include: {
+        user: { select: { fullName: true, email: true } },
+        reviewedBy: { select: { fullName: true } },
+      },
+    });
+
+    return rows.map((row) => ({
+      ...mapToDomain(row),
+      passengerName: row.user.fullName,
+      passengerEmail: row.user.email,
+      reviewedByName: row.reviewedBy?.fullName ?? null,
+    }));
+  }
+
   async create(data: CreateDiscountRequestData): Promise<DiscountRequest> {
     const row = await prisma.discountRequest.create({
       data: {
@@ -178,28 +197,45 @@ export class PrismaDiscountRepository implements DiscountRepository {
     validUntil: Date,
     reviewedAt: Date,
   ): Promise<DiscountRequest> {
-    const updated = await prisma.discountRequest.updateMany({
-      where: { id: requestId, status: "PENDING" },
-      data: {
-        status: "APPROVED",
-        reviewedById: adminId,
-        reviewedAt,
-        validUntil,
-        rejectionReason: null,
-      },
-    });
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.discountRequest.updateMany({
+        where: { id: requestId, status: "PENDING" },
+        data: {
+          status: "APPROVED",
+          reviewedById: adminId,
+          reviewedAt,
+          validUntil,
+          rejectionReason: null,
+        },
+      });
 
-    if (updated.count === 0) {
-      throw new DomainError(
-        "DISCOUNT_ALREADY_REVIEWED",
-        "Esta solicitud ya fue revisada anteriormente.",
-      );
-    }
+      if (updated.count === 0) {
+        throw new DomainError(
+          "DISCOUNT_ALREADY_REVIEWED",
+          "Esta solicitud ya fue revisada anteriormente.",
+        );
+      }
 
-    const row = await prisma.discountRequest.findUniqueOrThrow({
-      where: { id: requestId },
+      const row = await tx.discountRequest.findUniqueOrThrow({
+        where: { id: requestId },
+      });
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: adminId,
+          action: "DISCOUNT_APPROVED",
+          entity: "discount_requests",
+          entityId: requestId,
+          details: {
+            passengerId: row.userId,
+            discountType: row.discountType,
+            validUntil: validUntil.toISOString().slice(0, 10),
+          },
+        }),
+      });
+
+      return mapToDomain(row);
     });
-    return mapToDomain(row);
   }
 
   async reject(
@@ -208,28 +244,45 @@ export class PrismaDiscountRepository implements DiscountRepository {
     rejectionReason: string,
     reviewedAt: Date,
   ): Promise<DiscountRequest> {
-    const updated = await prisma.discountRequest.updateMany({
-      where: { id: requestId, status: "PENDING" },
-      data: {
-        status: "REJECTED",
-        reviewedById: adminId,
-        reviewedAt,
-        rejectionReason,
-        validUntil: null,
-      },
-    });
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.discountRequest.updateMany({
+        where: { id: requestId, status: "PENDING" },
+        data: {
+          status: "REJECTED",
+          reviewedById: adminId,
+          reviewedAt,
+          rejectionReason,
+          validUntil: null,
+        },
+      });
 
-    if (updated.count === 0) {
-      throw new DomainError(
-        "DISCOUNT_ALREADY_REVIEWED",
-        "Esta solicitud ya fue revisada anteriormente.",
-      );
-    }
+      if (updated.count === 0) {
+        throw new DomainError(
+          "DISCOUNT_ALREADY_REVIEWED",
+          "Esta solicitud ya fue revisada anteriormente.",
+        );
+      }
 
-    const row = await prisma.discountRequest.findUniqueOrThrow({
-      where: { id: requestId },
+      const row = await tx.discountRequest.findUniqueOrThrow({
+        where: { id: requestId },
+      });
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: adminId,
+          action: "DISCOUNT_REJECTED",
+          entity: "discount_requests",
+          entityId: requestId,
+          details: {
+            passengerId: row.userId,
+            discountType: row.discountType,
+            rejectionReason,
+          },
+        }),
+      });
+
+      return mapToDomain(row);
     });
-    return mapToDomain(row);
   }
 
   async markExpiredBefore(now: Date): Promise<number> {

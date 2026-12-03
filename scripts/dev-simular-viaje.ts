@@ -12,6 +12,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { config } from "dotenv";
 
 import { PrismaClient } from "../src/generated/prisma/client";
+import { interpolateRoutePoint } from "../src/domain/map/crossing-route";
 
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
@@ -74,15 +75,12 @@ async function prepareDeparture() {
   return { departure, coa, val };
 }
 
-function pointAt(
-  progress: number,
-  from: { latitude: unknown; longitude: unknown },
-  to: { latitude: unknown; longitude: unknown },
-) {
-  const lerp = (a: unknown, b: unknown) => Number(a) + (Number(b) - Number(a)) * progress;
+function pointAt(progress: number) {
+  const point = interpolateRoutePoint(progress, false);
   return {
-    latitude: lerp(from.latitude, to.latitude).toFixed(6),
-    longitude: lerp(from.longitude, to.longitude).toFixed(6),
+    latitude: point.latitude.toFixed(6),
+    longitude: point.longitude.toFixed(6),
+    heading: String(point.heading),
   };
 }
 
@@ -98,7 +96,7 @@ async function main() {
     return;
   }
 
-  const { departure, coa, val } = await prepareDeparture();
+  const { departure } = await prepareDeparture();
   const onceIndex = args.indexOf("--once");
 
   if (onceIndex >= 0) {
@@ -106,7 +104,7 @@ async function main() {
     await prisma.tripLocation.create({
       data: {
         departureId: departure.id,
-        ...pointAt(progress, coa, val),
+        ...pointAt(progress),
         speedKmh: SPEED_KMH.toFixed(1),
       },
     });
@@ -121,7 +119,7 @@ async function main() {
     await prisma.tripLocation.create({
       data: {
         departureId: departure.id,
-        ...pointAt(progress, coa, val),
+        ...pointAt(progress),
         speedKmh: SPEED_KMH.toFixed(1),
       },
     });

@@ -41,6 +41,7 @@ class InMemoryAnnouncementRepository implements AnnouncementRepository {
       id: `33333333-3333-4333-8333-${String(this.announcements.length + 1).padStart(12, "0")}`,
       dockId: data.dockId,
       dockName: dock?.name ?? null,
+      icon: data.icon,
       title: data.title,
       message: data.message,
       startsAt: data.startsAt,
@@ -112,6 +113,7 @@ describe("announcements application use cases", () => {
     const globalNotice = await publishAnnouncement(adminCoa, {
       title: "Aviso por norte fuerte",
       message: "El cruce puede presentar demoras por rachas de viento.",
+      icon: "WIND",
       dockId: "ALL",
       startsAtRaw: "",
       endsAtRaw: "2026-11-28T18:00",
@@ -119,6 +121,7 @@ describe("announcements application use cases", () => {
 
     expect(globalNotice.dockId).toBeNull();
     expect(globalNotice.dockName).toBeNull();
+    expect(globalNotice.icon).toBe("WIND");
     expect(globalNotice.startsAt.toISOString()).toBe("2026-11-28T16:00:00.000Z");
     expect(globalNotice.endsAt?.toISOString()).toBe("2026-11-29T00:00:00.000Z");
 
@@ -131,6 +134,7 @@ describe("announcements application use cases", () => {
     });
 
     expect(dockNotice.dockName).toBe("Coatzacoalcos");
+    expect(dockNotice.icon).toBe("INFO");
     expect(dockNotice.endsAt).toBeNull();
     expect(repo.auditEvents).toHaveLength(2);
     expect(repo.auditEvents[0]?.action).toBe("ANNOUNCEMENT_PUBLISHED");
@@ -183,6 +187,15 @@ describe("announcements application use cases", () => {
         endsAtRaw: "2026-11-28T11:00",
       }),
     ).rejects.toThrow(DomainError);
+
+    await expect(
+      publishAnnouncement(adminCoa, {
+        title: "Aviso con ícono inválido",
+        message: "El ícono no pertenece al catálogo.",
+        icon: "TSUNAMI",
+        dockId: "ALL",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ANNOUNCEMENT_INPUT" });
 
     await expect(
       publishAnnouncement(
@@ -251,6 +264,7 @@ describe("announcements application use cases", () => {
         id: "a-active",
         dockId: DOCK_COA,
         dockName: "Coatzacoalcos",
+        icon: "WAVES",
         title: "Oleaje moderado",
         message: "Abordar con precaución.",
         startsAt: new Date("2026-11-28T15:00:00.000Z"),
@@ -262,6 +276,7 @@ describe("announcements application use cases", () => {
         id: "a-expired",
         dockId: null,
         dockName: null,
+        icon: "INFO",
         title: "Aviso pasado",
         message: "Ya venció.",
         startsAt: new Date("2026-11-28T10:00:00.000Z"),
@@ -273,6 +288,7 @@ describe("announcements application use cases", () => {
         id: "a-future",
         dockId: null,
         dockName: null,
+        icon: "RAIN",
         title: "Aviso futuro",
         message: "Aún no empieza.",
         startsAt: new Date("2026-11-28T18:00:00.000Z"),
@@ -296,6 +312,7 @@ describe("announcements application use cases", () => {
 
     expect(notices.announcements).toHaveLength(1);
     expect(notices.announcements[0]?.title).toBe("Oleaje moderado");
+    expect(notices.announcements[0]?.icon).toBe("WAVES");
     expect(notices.announcements[0]?.scopeLabel).toBe("Muelle Coatzacoalcos");
 
     expect(notices.suspensions).toHaveLength(1);

@@ -21,7 +21,7 @@ export function emailLayout(paragraphs: string[], button: { label: string; url: 
     `<p><a href="${escapeHtml(button.url)}" style="display:inline-block;padding:12px 20px;` +
     `background:#0b3c5d;color:#ffffff;border-radius:12px;text-decoration:none;font-weight:bold">` +
     `${escapeHtml(button.label)}</a></p>`;
-  const footer = `<p style="color:#4a5b68;font-size:13px">Paso de Lanchas · Coatzacoalcos ⇄ Villa Allende</p>`;
+  const footer = `<p style="color:#4a5b68;font-size:13px">Paso de Lanchas · Coatzacoalcos y Villa Allende</p>`;
   return `<div style="font-family:system-ui,sans-serif;color:#0f2433;max-width:480px">${body}${action}${footer}</div>`;
 }
 

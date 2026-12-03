@@ -1,3 +1,4 @@
+import { mexicoDayRange } from "@/domain/cash/cash-cut";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/infrastructure/db/prisma";
 import type {
@@ -131,11 +132,14 @@ export class PrismaDriverRepository implements DriverRepository {
       photoUrl: string | null;
       status: string;
     }>,
+    includeRecentTrips = false,
   ): Promise<DriverSummary[]> {
     if (users.length === 0) return [];
 
     const driverIds = users.map((u) => u.id);
-    const [assignments, vessels] = await Promise.all([
+    const { from, toExclusive } = mexicoDayRange(new Date());
+
+    const [assignments, vessels, todayAndActiveDepartures, recentTripsRows] = await Promise.all([
       this.db.vesselDriver.findMany({
         where: { driverId: { in: driverIds } },
         orderBy: { assignedAt: "desc" },
@@ -143,6 +147,39 @@ export class PrismaDriverRepository implements DriverRepository {
       this.db.vessel.findMany({
         select: { id: true, code: true, name: true },
       }),
+      this.db.departure.findMany({
+        where: {
+          driverId: { in: driverIds },
+          OR: [
+            { status: "IN_TRANSIT" },
+            {
+              departedAt: { gte: from, lt: toExclusive },
+              status: { in: ["IN_TRANSIT", "FINISHED"] },
+            },
+          ],
+        },
+        select: { driverId: true, status: true, departedAt: true },
+      }),
+      includeRecentTrips && driverIds.length === 1
+        ? this.db.departure.findMany({
+            where: {
+              driverId: driverIds[0],
+              status: { in: ["IN_TRANSIT", "FINISHED"] },
+            },
+            orderBy: [{ departedAt: "desc" }, { createdAt: "desc" }],
+            take: 10,
+            select: {
+              id: true,
+              status: true,
+              occupiedSeats: true,
+              departedAt: true,
+              arrivedAt: true,
+              vessel: { select: { code: true, name: true } },
+              originDock: { select: { name: true } },
+              destinationDock: { select: { name: true } },
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
     const vesselMap = new Map(vessels.map((v) => [v.id, v]));
@@ -155,12 +192,37 @@ export class PrismaDriverRepository implements DriverRepository {
         id: a.id,
         vesselId: a.vesselId,
         vesselCode: vessel?.code ?? "EMB",
-        vesselName: vessel?.name ?? "EmbarcaciÃ³n",
+        vesselName: vessel?.name ?? "Embarcación",
         assignedAt: a.assignedAt,
         unassignedAt: a.unassignedAt,
       });
       byDriver.set(a.driverId, list);
     }
+
+    const inTransitDrivers = new Set<string>();
+    const tripsTodayByDriver = new Map<string, number>();
+
+    for (const dep of todayAndActiveDepartures) {
+      if (!dep.driverId) continue;
+      if (dep.status === "IN_TRANSIT") {
+        inTransitDrivers.add(dep.driverId);
+      }
+      if (dep.departedAt && dep.departedAt >= from && dep.departedAt < toExclusive) {
+        tripsTodayByDriver.set(dep.driverId, (tripsTodayByDriver.get(dep.driverId) ?? 0) + 1);
+      }
+    }
+
+    const recentTrips = recentTripsRows.map((row) => ({
+      id: row.id,
+      vesselCode: row.vessel.code,
+      vesselName: row.vessel.name,
+      originDockName: row.originDock.name,
+      destinationDockName: row.destinationDock.name,
+      occupiedSeats: row.occupiedSeats,
+      status: row.status,
+      departedAt: row.departedAt,
+      arrivedAt: row.arrivedAt,
+    }));
 
     return users.map((row) => {
       const history = byDriver.get(row.id) ?? [];
@@ -181,6 +243,9 @@ export class PrismaDriverRepository implements DriverRepository {
         phone: row.phone,
         photoUrl: row.photoUrl,
         status: row.status,
+        inTransitNow: inTransitDrivers.has(row.id),
+        tripsToday: tripsTodayByDriver.get(row.id) ?? 0,
+        ...(includeRecentTrips ? { recentTrips } : {}),
         activeAssignments,
         assignmentHistory: history,
       };
@@ -235,7 +300,7 @@ export class PrismaDriverRepository implements DriverRepository {
     });
 
     if (!row) return null;
-    const [summary] = await this.hydrateDrivers([row]);
+    const [summary] = await this.hydrateDrivers([row], true);
     return summary ?? null;
   }
 

@@ -87,13 +87,19 @@ export interface DepartureBoardingItem {
   seatNumber: number;
   passengerName: string;
   passengerId: string | null;
+  passengerPhoneMasked?: string | null;
   isTicketOffice: boolean;
+  paymentMethod?: "BALANCE" | "CASH";
   fareCategory: string;
   amountCharged: string;
+  ticketCode?: string | null;
+  createdAt?: string;
   status: "BOARDED" | "CANCELLED" | "REASSIGNED";
   vehicleId: string | null;
   vehicleLabel: string | null;
   vehiclePlate: string | null;
+  vehicleTypeName?: string | null;
+  vehicleColor?: string | null;
 }
 
 export interface DepartureBoardingForCancel {

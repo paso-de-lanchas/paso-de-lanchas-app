@@ -4,6 +4,16 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 
+import {
+  FormAlert,
+  inputClass,
+  labelClass,
+  linkClass,
+  standaloneLinkClass,
+  SubmitButton,
+} from "@/components/form-fields";
+import { PasswordInput } from "@/components/forms/password-input";
+
 import { loginAction, type LoginState } from "./actions";
 
 export function LoginForm() {
@@ -11,49 +21,56 @@ export function LoginForm() {
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
 
   return (
-    <form action={formAction} className="flex w-full flex-col gap-4">
+    <form action={formAction} className="flex w-full flex-col gap-5">
       <input type="hidden" name="next" value={next} />
-      <label className="flex flex-col gap-1 text-left font-bold">
-        Correo electrónico
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="email" className={labelClass}>
+          Correo electrónico
+        </label>
         <input
+          id="email"
           name="email"
           type="email"
+          inputMode="email"
           autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
           required
           maxLength={120}
+          // El correo se conserva si falla el intento; la contraseña no.
           defaultValue={state.email}
-          className="border-line h-12 rounded-xl border bg-white px-3 font-normal"
+          placeholder="tucorreo@ejemplo.com"
+          className={inputClass}
         />
-      </label>
-      <label className="flex flex-col gap-1 text-left font-bold">
-        Contraseña
-        <input
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="password" className={labelClass}>
+          Contraseña
+        </label>
+        <PasswordInput
+          id="password"
           name="password"
-          type="password"
           autoComplete="current-password"
           required
           maxLength={256}
-          className="border-line h-12 rounded-xl border bg-white px-3 font-normal"
+          className={inputClass}
         />
-      </label>
-      <Link href="/recuperar" className="text-brand-accent self-end text-sm font-bold underline">
-        ¿Olvidaste tu contraseña?
-      </Link>
-      {state.error && (
-        <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">
-          {state.error}
-        </p>
-      )}
-      <button
-        type="submit"
-        disabled={pending}
-        className="bg-brand flex h-14 items-center justify-center rounded-2xl text-lg font-bold text-white disabled:opacity-60"
-      >
-        {pending ? "Entrando…" : "Iniciar sesión"}
-      </button>
-      <p className="text-ink-muted text-center text-sm">
+        <Link href="/recuperar" className={`${standaloneLinkClass} self-end text-sm`}>
+          ¿Olvidaste tu contraseña?
+        </Link>
+      </div>
+
+      <FormAlert message={state.error} tone={state.tone} />
+
+      <SubmitButton pending={pending} pendingLabel="Entrando…">
+        Iniciar sesión
+      </SubmitButton>
+
+      <p className="text-ink-muted text-center text-[15px]">
         ¿No tienes cuenta?{" "}
-        <Link href="/registro" className="text-brand-accent font-bold underline">
+        <Link href="/registro" className={linkClass}>
           Crea una
         </Link>
       </p>

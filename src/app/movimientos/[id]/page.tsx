@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { createGetTransaction } from "@/application/wallet/get-transaction";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -105,8 +106,25 @@ export default function WalletTransactionReceiptPage(props: PageProps<"/movimien
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex w-full max-w-lg flex-1 items-center px-4 py-6">
-          <p className="text-ink-muted text-sm">Cargando comprobante...</p>
+        <main className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 py-6">
+          <SkeletonRegion label="Cargando comprobante…" className="space-y-4">
+            <Skeleton className="h-3.5 w-20" />
+            <div className="border-line space-y-5 rounded-2xl border bg-white p-5 shadow-xs">
+              <div className="border-line flex flex-col items-center gap-2 border-b border-dashed pb-4">
+                <Skeleton className="h-3.5 w-36" />
+                <Skeleton className="h-6 w-44" />
+                <Skeleton className="mt-1 h-8 w-28" />
+              </div>
+              <div className="space-y-3">
+                {Array.from({ length: 6 }, (_, index) => (
+                  <div key={index} className="flex justify-between gap-4">
+                    <Skeleton className="h-4 w-28" />
+                    <Skeleton className="h-4 w-36" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </SkeletonRegion>
         </main>
       }
     >
