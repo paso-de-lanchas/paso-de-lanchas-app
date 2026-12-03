@@ -145,25 +145,11 @@ export async function changeVesselStatusAction(
   try {
     const statusRepo = new PrismaVesselStatusRepository(prisma);
     const changeVesselStatus = createChangeVesselStatus(statusRepo);
-    const historyEntry = await changeVesselStatus({
+    await changeVesselStatus({
       vesselId,
       toStatus: rawToStatus as VesselStatus,
       reason,
       changedById: user.id,
-    });
-
-    const auditLogger = prismaAuditLogger(prisma);
-    await auditLogger.log({
-      userId: user.id,
-      action: "VESSEL_STATUS_CHANGED",
-      entity: "vessels",
-      entityId: vesselId,
-      details: {
-        fromStatus: historyEntry.fromStatus,
-        toStatus: historyEntry.toStatus,
-        reason: historyEntry.reason,
-        historyId: historyEntry.id,
-      },
     });
   } catch (error) {
     if (error instanceof DomainError) {

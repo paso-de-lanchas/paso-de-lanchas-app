@@ -137,4 +137,16 @@ describe("mapa en vivo", () => {
       arrival: { minutes: null, basis: "NONE" },
     });
   });
+
+  it("marca overdue cuando un viaje supera max_trip_minutes", async () => {
+    const map = await getLiveMap([
+      departure({ departureId: "normal", departedAt: secondsAgo(10 * 60) }),
+      departure({ departureId: "tardado", departedAt: secondsAgo(75 * 60) }),
+    ]);
+    const normal = map.vessels.find((v) => v.departureId === "normal");
+    const tardado = map.vessels.find((v) => v.departureId === "tardado");
+    expect(normal?.overdue).toBe(false);
+    expect(tardado?.overdue).toBe(true);
+    expect(tardado?.minutesInTransit).toBe(75);
+  });
 });

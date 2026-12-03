@@ -45,6 +45,7 @@ export interface LiveMapRepository {
   /** Salidas "En tránsito" con su ÚLTIMA ubicación (sin datos personales sensibles). */
   listInTransit(): Promise<InTransitDeparture[]>;
   getCrossingMinutes(): Promise<number>;
+  getMaxTripMinutes?(): Promise<number>;
 }
 
 export interface LiveVessel {
@@ -66,23 +67,31 @@ export interface LiveVessel {
   stale: boolean;
   lastUpdateLabel: string | null;
   arrival: ArrivalEstimate;
+  minutesInTransit: number | null;
+  overdue: boolean;
 }
 
 export interface LiveMap {
   docks: MapDock[];
   vessels: LiveVessel[];
+  maxTripMinutes: number;
   generatedAt: string;
 }
+
+const DEFAULT_MAX_TRIP_MINUTES = 60;
 
 /** Mapa en vivo: muelles y embarcaciones en tránsito con su llegada estimada (RF-077 a RF-081). */
 export function createGetLiveMap(deps: { repo: LiveMapRepository; clock?: Clock }) {
   const clock = deps.clock ?? systemClock;
 
   return async function getLiveMap(): Promise<LiveMap> {
-    const [docks, departures, crossingMinutes] = await Promise.all([
+    const [docks, departures, crossingMinutes, maxTripMinutes] = await Promise.all([
       deps.repo.listDocks(),
       deps.repo.listInTransit(),
       deps.repo.getCrossingMinutes(),
+      deps.repo.getMaxTripMinutes
+        ? deps.repo.getMaxTripMinutes()
+        : Promise.resolve(DEFAULT_MAX_TRIP_MINUTES),
     ]);
     const now = clock.now();
     const dockById = new Map(docks.map((dock) => [dock.id, dock]));
@@ -91,6 +100,10 @@ export function createGetLiveMap(deps: { repo: LiveMapRepository; clock?: Clock 
       const destination = dockById.get(d.destinationDockId);
       const location = d.lastLocation && isValidPoint(d.lastLocation) ? d.lastLocation : null;
       const stale = !location || isStale(location.recordedAt, now);
+      const minutesInTransit = d.departedAt
+        ? Math.max(0, Math.floor((now.getTime() - d.departedAt.getTime()) / 60_000))
+        : null;
+      const overdue = minutesInTransit !== null && minutesInTransit > maxTripMinutes;
       return {
         departureId: d.departureId,
         vesselCode: d.vesselCode,
@@ -122,6 +135,8 @@ export function createGetLiveMap(deps: { repo: LiveMapRepository; clock?: Clock 
               now,
             })
           : { minutes: null, label: "Calculando…", basis: "NONE" },
+        minutesInTransit,
+        overdue,
       };
     });
 
@@ -132,6 +147,6 @@ export function createGetLiveMap(deps: { repo: LiveMapRepository; clock?: Clock 
         (b.arrival.minutes ?? Number.MAX_SAFE_INTEGER),
     );
 
-    return { docks, vessels, generatedAt: now.toISOString() };
+    return { docks, vessels, maxTripMinutes, generatedAt: now.toISOString() };
   };
 }

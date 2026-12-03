@@ -19,8 +19,19 @@ export interface CreateDockServiceOverrideInput {
   createdById: string;
 }
 
+export interface WeeklyServiceHourInput {
+  weekday: number;
+  opensAt: string;
+  closesAt: string;
+}
+
 export interface ScheduleRepository {
   listServiceHoursByDock(dockId: string): Promise<ServiceHourWindow[]>;
+  upsertServiceHours?(params: {
+    dockId: string;
+    hours: WeeklyServiceHourInput[];
+    actorUserId: string;
+  }): Promise<void>;
   listActiveOverridesByDock(dockId: string, now: Date): Promise<DockServiceOverrideRecord[]>;
   createOverride(input: CreateDockServiceOverrideInput): Promise<DockServiceOverrideRecord>;
   closeActiveOverrides(params: {

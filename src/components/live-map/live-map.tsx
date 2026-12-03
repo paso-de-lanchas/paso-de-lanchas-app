@@ -2,7 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import { Car, Clock, Navigation, Ship, Users, X } from "lucide-react";
+import { AlertTriangle, Car, Clock, Navigation, Ship, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { LiveMap as LiveMapData, LiveVessel } from "@/application/map/get-live-map";
@@ -179,11 +179,14 @@ export function LiveMap({
   initial,
   showOccupancy,
   embedded = false,
+  layout = "stack",
 }: {
   initial: LiveMapData;
   showOccupancy: boolean;
   /** true cuando va incrustado en el inicio del pasajero (~360 px de alto). */
   embedded?: boolean;
+  /** "sidebar" coloca la lista de embarcaciones a un lado en escritorio (vista de administración). */
+  layout?: "stack" | "sidebar";
 }) {
   const [data, setData] = useState(initial);
   const [mapReady, setMapReady] = useState(false);
@@ -421,13 +424,19 @@ export function LiveMap({
     }
   }, [data]);
 
-  const mapHeightClass = embedded ? "h-[360px]" : "h-[55vh] min-h-80";
+  const isSidebar = layout === "sidebar";
+  const overdueVessels = showOccupancy ? data.vessels.filter((v) => v.overdue) : [];
+  const mapHeightClass = embedded
+    ? "h-[360px]"
+    : isSidebar
+      ? "h-[60vh] min-h-[440px]"
+      : "h-[55vh] min-h-80";
 
-  return (
-    <div className="flex flex-col gap-3.5">
+  const mapBox = (
+    <div className="flex flex-col gap-3">
       {mapError ? (
         <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
-          Este equipo no puede mostrar el mapa. Abajo está la misma información en lista.
+          Este equipo no puede mostrar el mapa. La misma información está disponible en la lista.
         </p>
       ) : (
         <div
@@ -542,31 +551,102 @@ export function LiveMap({
           Sin conexión: se muestra la última información recibida.
         </p>
       )}
+    </div>
+  );
 
-      <section aria-labelledby="in-transit-heading" className="flex flex-col gap-2">
-        <h3
+  const listSection = (
+    <section
+      aria-labelledby="in-transit-heading"
+      className={`flex flex-col gap-2.5 ${
+        isSidebar ? "border-line rounded-2xl border bg-white p-4 shadow-xs" : ""
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2
           id="in-transit-heading"
           className="font-heading text-ink text-sm font-bold tracking-wide uppercase"
         >
           En camino ({data.vessels.length})
-        </h3>
-        {data.vessels.length === 0 ? (
-          <p className="text-ink-muted text-sm">
-            Ninguna embarcación está cruzando en este momento.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {data.vessels.map((v) => (
-              <li
-                key={v.departureId}
-                className="border-line flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-white p-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-ink font-bold">{v.vesselName}</p>
-                  <p className="text-ink-muted text-xs">
-                    {v.originDockName} → {v.destinationDockName}
-                    {showOccupancy && ` · ${v.occupiedSeats}/${v.passengerCapacity} a bordo`}
-                  </p>
+        </h2>
+        {showOccupancy && (
+          <span className="text-ink-muted text-[11px] font-semibold">Actualiza cada 7 s</span>
+        )}
+      </div>
+      {data.vessels.length === 0 ? (
+        <p className="text-ink-muted text-sm">Ninguna embarcación está cruzando en este momento.</p>
+      ) : (
+        <ul className="flex flex-col gap-2.5">
+          {data.vessels.map((v) => {
+            const pct =
+              v.passengerCapacity > 0
+                ? Math.min(100, Math.round((v.occupiedSeats / v.passengerCapacity) * 100))
+                : 0;
+            const isSelected = selectedId === v.departureId;
+            return (
+              <li key={v.departureId}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(v.departureId)}
+                  className={`flex w-full cursor-pointer flex-col gap-2 rounded-2xl border bg-white p-3 text-left transition-colors ${
+                    v.overdue && showOccupancy
+                      ? "border-[#a32020] bg-red-50/40"
+                      : isSelected
+                        ? "border-brand-accent ring-brand-accent/40 ring-2"
+                        : "border-line hover:border-brand/40"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="bg-surface text-ink border-line rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-bold">
+                          {v.vesselCode}
+                        </span>
+                        <p className="text-ink truncate font-bold">{v.vesselName}</p>
+                      </div>
+                      <p className="text-ink-muted mt-0.5 text-xs">
+                        {v.originDockName} → {v.destinationDockName}
+                      </p>
+                      {showOccupancy && v.driverFirstName && (
+                        <p className="text-ink-muted text-xs">Chofer: {v.driverFirstName}</p>
+                      )}
+                    </div>
+                    <p className="text-brand shrink-0 text-right text-xs font-bold tabular-nums">
+                      Llega en
+                      <span className="block text-lg leading-tight">{v.arrival.label}</span>
+                    </p>
+                  </div>
+
+                  {showOccupancy && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs tabular-nums">
+                        <span className="text-ink font-semibold">
+                          {v.occupiedSeats}/{v.passengerCapacity} a bordo
+                          {v.vesselKind === "FERRY" &&
+                          v.vehiclesCapacity !== null &&
+                          v.vehiclesCapacity > 0
+                            ? ` · ${v.vehiclesOccupied ?? 0}/${v.vehiclesCapacity} veh.`
+                            : ""}
+                        </span>
+                        {v.minutesInTransit !== null && (
+                          <span className="text-ink-muted">{v.minutesInTransit} min</span>
+                        )}
+                      </div>
+                      <div className="bg-surface h-2 w-full overflow-hidden rounded-full">
+                        <div
+                          className="bg-brand-accent h-full rounded-full"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {showOccupancy && v.overdue && (
+                    <p className="text-danger-ink flex items-center gap-1 text-xs font-bold">
+                      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                      Supera el máximo ({data.maxTripMinutes} min) · confirmar con chofer
+                    </p>
+                  )}
+
                   {v.stale && (
                     <p className="text-xs text-amber-800">
                       {v.lastUpdateLabel
@@ -574,16 +654,43 @@ export function LiveMap({
                         : "Todavía no llega su ubicación"}
                     </p>
                   )}
-                </div>
-                <p className="text-brand text-right text-sm font-bold tabular-nums">
-                  Llega en
-                  <span className="block text-xl">{v.arrival.label}</span>
-                </p>
+                </button>
               </li>
-            ))}
-          </ul>
-        )}
-      </section>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      {overdueVessels.length > 0 && (
+        <div
+          role="alert"
+          aria-label="Alerta de viaje demorado"
+          className="bg-danger-bg text-danger-ink flex flex-wrap items-center gap-3 rounded-2xl border-2 border-[#a32020] p-4 text-sm font-bold"
+        >
+          <AlertTriangle className="size-5 shrink-0" aria-hidden="true" />
+          <p>
+            {overdueVessels.length === 1
+              ? `${overdueVessels[0].vesselName} supera el tiempo máximo de cruce (${data.maxTripMinutes} min).`
+              : `${overdueVessels.length} embarcaciones superan el tiempo máximo de cruce (${data.maxTripMinutes} min).`}
+          </p>
+        </div>
+      )}
+
+      {isSidebar ? (
+        <div className="grid items-start gap-5 lg:grid-cols-12">
+          <div className="lg:col-span-8">{mapBox}</div>
+          <div className="lg:col-span-4">{listSection}</div>
+        </div>
+      ) : (
+        <>
+          {mapBox}
+          {listSection}
+        </>
+      )}
     </div>
   );
 }

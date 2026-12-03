@@ -37,6 +37,7 @@ export interface ChangeVesselStatusInput {
 
 export interface VesselStatusRepository {
   findVesselById(vesselId: string): Promise<VesselRecord | null>;
+  isInTransit?(vesselId: string): Promise<boolean>;
   changeStatusWithHistory(params: {
     vesselId: string;
     fromStatus: VesselStatus;

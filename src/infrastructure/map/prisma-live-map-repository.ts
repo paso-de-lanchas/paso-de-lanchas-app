@@ -109,5 +109,11 @@ export function createPrismaLiveMapRepository(db: PrismaClient = prisma): LiveMa
       const value = Number(setting?.value);
       return Number.isFinite(value) && value > 0 ? value : DEFAULT_CROSSING_MINUTES;
     },
+
+    async getMaxTripMinutes(): Promise<number> {
+      const setting = await db.systemSetting.findUnique({ where: { key: "max_trip_minutes" } });
+      const value = Number(setting?.value);
+      return Number.isFinite(value) && value > 0 ? value : 60;
+    },
   };
 }

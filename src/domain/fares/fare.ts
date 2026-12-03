@@ -17,6 +17,7 @@ export interface FareDefinition {
 export interface Fare extends FareDefinition {
   id: string;
   vehicleTypeName: string | null;
+  createdByName?: string | null;
 }
 
 export function createFare(input: FareDefinition): FareDefinition {

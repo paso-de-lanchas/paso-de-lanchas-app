@@ -46,6 +46,13 @@ export function createChangeVesselStatus(repo: VesselStatusRepository) {
 
     const nextStatus = transitionVesselStatus(vessel.status, input.toStatus);
 
+    if (nextStatus !== "ACTIVE" && repo.isInTransit && (await repo.isInTransit(vessel.id))) {
+      throw new DomainError(
+        "VESSEL_IN_TRANSIT",
+        "No se puede sacar de servicio ni poner en mantenimiento una embarcación que está en tránsito.",
+      );
+    }
+
     return repo.changeStatusWithHistory({
       vesselId: vessel.id,
       fromStatus: vessel.status,

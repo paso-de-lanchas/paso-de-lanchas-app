@@ -82,7 +82,7 @@ function CutTable({ shift, label }: { shift: CashShiftView; label: string }) {
                       ? "text-success-ink"
                       : shift.differenceCents < 0
                         ? "text-danger-ink"
-                        : "text-warning-ink"
+                        : "text-success-ink"
                   }`}
                 >
                   {shift.differenceCents === 0
@@ -129,53 +129,52 @@ async function CashDeskContent() {
               : `${admin.fullName} · sin turno de caja abierto en este momento`}
           </p>
         </div>
-        {(desk.open || desk.lastClosed) && (
+        {desk.lastClosed && (
           <a
             href="/api/admin/caja/corte.csv"
             className="border-line-strong text-ink hover:bg-surface inline-flex min-h-11 items-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold print:hidden"
           >
             <Download className="size-4" aria-hidden="true" />
-            Exportar CSV
+            Exportar último corte CSV
           </a>
         )}
       </header>
 
-      {/* Tarjetas KPI del turno abierto */}
+      {/* Tarjetas KPI del turno abierto (arqueo ciego: sin revelar montos esperados) */}
       {activeShift && (
         <section
-          aria-label="Resumen de efectivo del turno"
+          aria-label="Resumen de operaciones del turno"
           className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
         >
           <div className="border-line rounded-2xl border bg-white p-4 shadow-xs">
             <p className="text-ink-muted text-xs font-semibold">Recargas en efectivo</p>
             <p className="font-heading text-ink mt-1 text-3xl font-bold tabular-nums">
-              {activeShift.cut.cashTopUps.amount.format()}
+              {activeShift.cut.cashTopUps.count}
             </p>
             <p className="text-ink-muted mt-1 text-xs">
-              {activeShift.cut.cashTopUps.count}{" "}
-              {activeShift.cut.cashTopUps.count === 1 ? "recarga" : "recargas"}
+              {activeShift.cut.cashTopUps.count === 1 ? "operación" : "operaciones"} · monto oculto
+              hasta conteo
             </p>
           </div>
 
           <div className="border-line rounded-2xl border bg-white p-4 shadow-xs">
             <p className="text-ink-muted text-xs font-semibold">Boletos de taquilla</p>
             <p className="font-heading text-ink mt-1 text-3xl font-bold tabular-nums">
-              {activeShift.cut.ticketSales.amount.format()}
+              {activeShift.cut.ticketSales.count}
             </p>
             <p className="text-ink-muted mt-1 text-xs">
-              {activeShift.cut.ticketSales.count} boletos
               {activeShift.cut.cashRefunds.count > 0
-                ? ` · −${activeShift.cut.cashRefunds.amount.format()} devueltos`
-                : ""}
+                ? `${activeShift.cut.cashRefunds.count} ${activeShift.cut.cashRefunds.count === 1 ? "devolución" : "devoluciones"} en efectivo`
+                : "Sin devoluciones en efectivo"}
             </p>
           </div>
 
           <div className="bg-brand rounded-2xl p-4 text-white shadow-xs">
-            <p className="text-xs font-semibold text-white/80">Efectivo esperado en caja</p>
-            <p className="font-heading mt-1 text-3xl font-bold tabular-nums">
-              {activeShift.cut.total.format()}
+            <p className="text-xs font-semibold text-white/80">Arqueo ciego activo</p>
+            <p className="font-heading mt-1 text-xl font-bold">Cuenta tu efectivo</p>
+            <p className="mt-1 text-xs text-white/80">
+              El esperado se muestra solo tras declarar tu conteo o al cerrar
             </p>
-            <p className="mt-1 text-xs text-white/80">Recargas + boletos − devoluciones</p>
           </div>
 
           <div className="border-line rounded-2xl border bg-white p-4 shadow-xs">
@@ -200,7 +199,28 @@ async function CashDeskContent() {
             Corte y cierre de turno
           </h2>
           {activeShift ? (
-            <CutTable shift={activeShift} label="Corte del turno abierto" />
+            <table className="w-full text-sm" aria-label="Operaciones del turno abierto">
+              <tbody className="divide-line divide-y">
+                <tr>
+                  <td className="text-ink py-2.5">Recargas en efectivo</td>
+                  <td className="text-ink py-2.5 text-right font-semibold tabular-nums">
+                    {activeShift.cut.cashTopUps.count}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink py-2.5">Boletos de taquilla en efectivo</td>
+                  <td className="text-ink py-2.5 text-right font-semibold tabular-nums">
+                    {activeShift.cut.ticketSales.count}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="text-ink py-2.5">Devoluciones en efectivo</td>
+                  <td className="text-ink py-2.5 text-right font-semibold tabular-nums">
+                    {activeShift.cut.cashRefunds.count}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           ) : (
             <p className="text-ink-muted text-sm">
               No tienes un turno de caja abierto. Se abre automáticamente con tu primera recarga o
@@ -209,10 +229,7 @@ async function CashDeskContent() {
           )}
 
           {/* Siempre montado: así el mensaje del cierre no se pierde cuando el turno desaparece. */}
-          <CloseShiftButton
-            hasOpenShift={activeShift !== null}
-            expectedCents={activeShift?.cut.total.cents ?? 0}
-          />
+          <CloseShiftButton hasOpenShift={activeShift !== null} />
 
           {desk.lastClosed && (
             <div className="border-line mt-2 border-t pt-4">
@@ -231,6 +248,9 @@ async function CashDeskContent() {
           <h2 className="font-heading text-ink text-xl font-bold">
             Movimientos en efectivo del turno
           </h2>
+          <p className="text-ink-muted text-xs">
+            Por arqueo ciego, los montos en efectivo no se muestran mientras el turno está abierto.
+          </p>
 
           {!activeShift || !activeShift.recentMovements?.length ? (
             <p className="text-ink-muted text-sm">
@@ -238,14 +258,13 @@ async function CashDeskContent() {
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[460px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-line text-ink-muted border-b text-xs font-bold uppercase">
                     <th className="py-2 pr-3">Hora</th>
                     <th className="py-2 pr-3">Tipo</th>
                     <th className="py-2 pr-3">Pasajero</th>
-                    <th className="py-2 pr-3">Folio</th>
-                    <th className="py-2 text-right">Monto</th>
+                    <th className="py-2">Folio</th>
                   </tr>
                 </thead>
                 <tbody className="divide-line divide-y">
@@ -256,16 +275,7 @@ async function CashDeskContent() {
                       </td>
                       <td className="text-ink py-2.5 pr-3 font-medium">{MOVEMENT_LABEL[m.kind]}</td>
                       <td className="text-ink py-2.5 pr-3">{m.passengerLabel}</td>
-                      <td className="text-ink-muted py-2.5 pr-3 font-mono text-xs">{m.folio}</td>
-                      <td
-                        className={`py-2.5 text-right font-bold tabular-nums ${
-                          m.amountCents < 0 ? "text-danger-ink" : "text-ink"
-                        }`}
-                      >
-                        {m.amountCents < 0
-                          ? `−${Money.fromCents(Math.abs(m.amountCents)).format()}`
-                          : Money.fromCents(m.amountCents).format()}
-                      </td>
+                      <td className="text-ink-muted py-2.5 font-mono text-xs">{m.folio}</td>
                     </tr>
                   ))}
                 </tbody>

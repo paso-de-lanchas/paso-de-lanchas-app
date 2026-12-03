@@ -61,13 +61,58 @@
 | Pantalla `/admin/reportes` con KPIs, gráficas SVG propias accesibles (barras por día, barras por hora, barras apiladas por forma de pago + tablas equivalentes para lectores de pantalla), filtros y tabla de detalle | Solo en prototipo (`AdminReportes.dc.html`) | Crear pantalla completa sin dependencias nuevas, respetando tokens de marca y `@media print`. |
 | Exportar CSV protegido (`GET /api/admin/reportes/export.csv`) | Solo en prototipo (`AdminReportes.dc.html`) | Crear ruta API delgada protegida con `requireApiRole("ADMIN", "SUPERADMIN")`, restringida al muelle del admin. |
 
-## 7. Otras pantallas de administración (fuera de alcance visual de esta ronda; se conservan intactas y enlazadas)
+## 7. Parte 2: gestión del muelle, arqueo ciego y mapa en vivo
 
-| Pantalla | Ruta existente | Estado en esta ronda |
+> Inventario de las pantallas de gestión y mejoras operativas de la parte 2. Se aplica la misma regla: **todo lo que hoy funciona se conserva** (validaciones, RBAC, bitácora, pruebas) y **lo que solo está en el prototipo se construye completo**.
+
+### 7.1 Arqueo ciego en corte de caja (`/admin/caja`)
+
+| Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
-| Gestión de flota | `/admin/flota` y `/admin/flota/[id]` | Se conserva intacta y enlazada en el grupo **Gestión**. |
-| Gestión de choferes | `/admin/choferes` y `/admin/choferes/[id]` | Se conserva intacta y enlazada en el grupo **Gestión**. |
-| Tarifas con vigencia | `/admin/tarifas` | Se conserva intacta y enlazada en el grupo **Gestión**. |
-| Revisión de descuentos | `/admin/descuentos` | Se conserva intacta y enlazada en el grupo **Gestión**. |
-| Horario y avisos | `/admin/avisos` | Se conserva intacta y enlazada en el grupo **Gestión** (con nombre de enlace `"Avisos"` para compatibilidad con pruebas). |
-| Mapa en vivo | `/admin/mapa` | Se conserva intacta y enlazada en el grupo **Análisis**. |
+| Ocultar efectivo esperado en el turno abierto antes de declarar el conteo (decisión del PO) | Cambio de regla de negocio sobre Parte 1 | El campo «Efectivo contado en caja (MXN)» empieza **vacío** y en el turno abierto se ocultan los totales de efectivo esperado (se conservan solo los conteos de operaciones y los cobros con saldo informativos). Al enviar, el servidor valida con Zod (≥ 0, máx. 2 decimales) y calcula esperado vs. contado en `cash-desk.ts`: si cuadra, cierra directo; si hay diferencia, responde pidiendo explicación (faltante en rojo / sobrante en verde) y solo entonces muestra el esperado; el cierre con diferencia exige nota obligatoria. `GET /api/admin/caja/corte.csv` solo exporta turnos cerrados para no filtrar el esperado de un turno abierto. |
+
+### 7.2 Flota (`/admin/flota`, `/admin/flota/nueva`, `/admin/flota/[id]`, `AdminFlota.dc.html`)
+
+| Pantalla / función | Estado | Detalle y plan en esta ronda |
+|---|---|---|
+| Contadores KPI por estado (Activas, En mantenimiento, Embargadas, Fuera de servicio) | Solo en prototipo (`AdminFlota.dc.html`) | Agregar tarjetas KPI por estado en `/admin/flota` calculadas sobre toda la flota. |
+| Tabla/lista de embarcaciones con muestra de color, ícono de lancha/transbordador, código, matrícula, capacidad (40 pasajeros / vehículos en transbordador), estado con insignia, chofer asignado y estado operativo en vivo | Parcial en app (faltaban muestra de color, ícono, chofer asignado y estado «En operación») | Ampliar `VesselSummary` y `PrismaVesselRepository.list` para incluir el chofer asignado activo y si la embarcación está en una salida activa (`QUEUED`/`BOARDING`/`BOARDING_CLOSED`/`IN_TRANSIT`). Crear ícono `VesselIcon` coherente con `VehicleIcon`. |
+| Filtros por tipo y estado | Solo en la app (`?kind=&status=`) | Conservar y adaptar al diseño con chips/selects claros y botón de limpiar. |
+| Alta y edición de embarcación (`/admin/flota/nueva` y `/admin/flota/[id]`) con selector visual de tipo, color con muestra en vivo y capacidades por tipo de vehículo en transbordador | Existe en ambos (`AdminFlota.dc.html` + #11) | Rediseñar `VesselForm` con selector visual Lancha/Transbordador, vista previa del color e ícono, y tarjetas por tipo de vehículo cuando es Transbordador. Conservar validaciones y bitácora. |
+| Cambio de estado con motivo obligatorio, historial de cambios y bloqueo si la embarcación está en tránsito (#12) | Existe en ambos (`AdminFlota.dc.html` + #12) | Rediseñar `VesselStatusForm` con botones visuales de los 4 estados y motivo obligatorio; verificar en servidor/repositorio que no se permita sacar de `ACTIVE` una embarcación `IN_TRANSIT`; corregir color de insignia `toStatus` en historial y envolver páginas en `<Suspense>`. |
+
+### 7.3 Choferes (`/admin/choferes`, `/admin/choferes/[id]`, `AdminChoferes.dc.html`)
+
+| Pantalla / función | Estado | Detalle y plan en esta ronda |
+|---|---|---|
+| Lista de choferes con avatar de iniciales, teléfono, embarcación asignada, estado de cuenta, indicador «En viaje ahora» y viajes de hoy | Parcial en app (existían nombre, correo, teléfono, embarcaciones asignadas y estado de cuenta; faltaban «En viaje ahora» y viajes de hoy) | Ampliar `DriverSummary` y `PrismaDriverRepository.listDrivers` con conteo de viajes de hoy (en hora de México) y si tiene un viaje `IN_TRANSIT` ahora. Conservar buscador y enlace «Gestionar». |
+| Detalle del chofer (`/admin/choferes/[id]`): editar datos, asignar/retirar embarcación (solo ACTIVAS, una asignación activa por chofer/embarcación) e historial de últimos viajes | Parcial en app (existía editar datos y asignar/retirar #13/#66; faltaba historial de últimos viajes del chofer) | Ampliar `DriverDetail` y `PrismaDriverRepository.getDriverDetail` con los últimos viajes del chofer (`departures` donde `driverId` coincide, con origen, destino, pasajeros y fecha) y viajes de hoy. Rediseñar `DriverDetailClient` conservando todas las validaciones y bitácora. |
+
+### 7.4 Tarifas (`/admin/tarifas`, `AdminTarifas.dc.html`)
+
+| Pantalla / función | Estado | Detalle y plan en esta ronda |
+|---|---|---|
+| Tarifas vigentes de Lancha (General/Estudiante/INAPAM) y Transbordador (Peatón y por tipo de vehículo) | Existe en ambos (`AdminTarifas.dc.html` + #14/#15) | Rediseñar en tarjetas claras con `tabular-nums`, `VehicleIcon` por tipo de vehículo y fecha de vigencia. |
+| Cambio de tarifa con fecha de inicio (`validFrom`) y confirmación antes/después | Parcial en app (el caso de uso `set-fare` ya soporta `validFrom`, pero el formulario solo cambiaba al instante y sin confirmación antes/después) | Rediseñar con formulario/modal de cambio que acepte fecha de inicio (inmediata o programada), muestre resumen claro de **Antes → Después** para confirmar antes de guardar, y conserve la regla de una tarifa vigente por combinación y la bitácora. |
+| Historial de tarifas (servicio, categoría, monto, vigente desde/hasta, quién registró) | Parcial en app (faltaba columna «Registró») | Ampliar `FareRecord` y `prismaFareRepository.listHistory` con `createdByName` para mostrar quién registró cada tarifa. |
+
+### 7.5 Descuentos (`/admin/descuentos`, `AdminDescuentos.dc.html`)
+
+| Pantalla / función | Estado | Detalle y plan en esta ronda |
+|---|---|---|
+| Solicitudes pendientes Estudiante/INAPAM con vista de credencial, aprobación con vigencia rápida (6 meses, 1 año o fecha específica) y rechazo con motivo obligatorio (#18) | Existe en ambos (`AdminDescuentos.dc.html` + #18) | Rediseñar en diseño maestro-detalle (lista lateral + panel de revisión con foto de credencial ampliable, accesos rápidos de vigencia y bloqueo de revisión simultánea). |
+| Filtros (Pendientes / Aprobados vigentes / Por vencer / Rechazados) y lista de descuentos aprobados vigentes y por vencer (≤ 30 días) | Solo en la parte 2 (ampliación pedida sobre #18) | Agregar consulta en `PrismaDiscountRepository` y caso de uso `listAdminDiscounts` para listar pendientes, aprobados vigentes (resaltando los próximos a vencer en ≤ 30 días) y recientes rechazados, con filtros por estado y tipo. |
+
+### 7.6 Horario de servicio y avisos (`/admin/avisos`, `AdminHorario.dc.html`)
+
+| Pantalla / función | Estado | Detalle y plan en esta ronda |
+|---|---|---|
+| Avisos a pasajeros (#73) con selector de ícono de clima, vista previa animada y cierre respetando muelle | Existe en ambos (`AdminHorario.dc.html` + #73) | Conservar la ruta `/admin/avisos`, el enlace `"Avisos"` en `AdminNav`, el heading `"Avisos a pasajeros"`, las etiquetas (`"Alcance"`, `"Título del aviso"`, `"Mensaje para los pasajeros"`), botones (`"Publicar aviso"`, `"Finalizar ahora"`) y el selector de íconos de clima + vista previa para mantener 100 % compatibilidad con `tests/e2e/avisos.spec.ts`. |
+| Edición del horario semanal por muelle (lunes a domingo, apertura/cierre) | Solo en prototipo (`AdminHorario.dc.html`; la tabla `service_hours` ya existe en Prisma) | Crear dominio/caso de uso/repositorio (`src/domain/schedule/`, `src/application/schedule/update-service-hours.ts`, `src/infrastructure/schedule/prisma-schedule-repository.ts`) para leer y actualizar `service_hours` del muelle del admin con validación Zod (`opensAt < closesAt`), transacción y bitácora (`SERVICE_HOURS_UPDATED`), respetando la regla `isWithinServiceHours` usada en la fila de salidas. |
+| Suspensión de servicio y servicio extraordinario (#47) | Existe en ambos (`AdminHorario.dc.html` + `/admin/operacion`) | Integrar en `/admin/avisos` el banner de suspensión activa con botón «Reanudar servicio», la acción de suspender por clima (creando override `SUSPENSION` + aviso automático) y el acceso/panel de servicio extraordinario (#47) vinculado a `/admin/operacion`. |
+
+### 7.7 Mapa en vivo del administrador (`/admin/mapa`, #72)
+
+| Pantalla / función | Estado | Detalle y plan en esta ronda |
+|---|---|---|
+| Mapa girado con MapLibre + OSM + ocupación visible para admin + lista lateral de embarcaciones en tránsito con llegada estimada, chofer y alerta de `max_trip_minutes` | Parcial en app (existía `/admin/mapa` con `LiveMap showOccupancy`, pero en columna única y sin alerta de `max_trip_minutes`) | Enriquecer `LiveVessel` con `departedAt` y `maxTripMinutes` (desde `system_settings`) o `exceededMaxTripMinutes` en `get-live-map`, y dar a `/admin/mapa` un layout de escritorio en 2 columnas (mapa principal + panel lateral de embarcaciones en tránsito con ocupación, chofer, ETA y alerta roja si el viaje supera `max_trip_minutes`). |

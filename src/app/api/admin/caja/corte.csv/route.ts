@@ -10,11 +10,14 @@ export async function GET(): Promise<Response> {
 
   const repo = new PrismaCashShiftRepository();
   const desk = await createGetCashDesk(repo)(auth.user.id);
-  const shift = desk.open ?? desk.lastClosed;
+  const shift = desk.lastClosed;
 
   if (!shift) {
     return Response.json(
-      { error: "NO_CASH_SHIFT", message: "No hay un turno de caja para exportar." },
+      {
+        error: "NO_CLOSED_CASH_SHIFT",
+        message: "Cierra el turno de caja antes de exportar el corte.",
+      },
       { status: 404 },
     );
   }

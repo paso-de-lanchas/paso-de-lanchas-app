@@ -127,6 +127,20 @@ repositorio:
   turno y CSV; módulo completo de **Reportes (#75)** en `/admin/reportes` (dominio, caso de uso con RBAC por muelle,
   agregaciones SQL en hora de México, gráficas SVG accesibles con tablas equivalentes y `GET /api/admin/reportes/export.csv`).
   Inventario de pantallas en `docs/rediseno/admin-inventario.md`.
+- **Rediseño de administración — parte 2: gestión del muelle y arqueo ciego (2026-12-03):** arqueo ciego en
+  `/admin/caja` (campo de efectivo contado vacío, sin revelar el efectivo esperado ni montos de movimientos antes de
+  declarar el conteo; `evaluateBlindCount` en `src/application/cash/cash-desk.ts` cierra directo si cuadra o devuelve
+  esperado/faltante/sobrante exigiendo nota obligatoria; `/api/admin/caja/corte.csv` solo exporta turnos cerrados);
+  gestión de flota (`/admin/flota`, `/admin/flota/nueva`, `/admin/flota/[id]`) con `VesselIcon`, KPIs por estado,
+  chofer asignado, estado en operación y regla que impide sacar de servicio o poner en mantenimiento una embarcación en
+  tránsito; choferes (`/admin/choferes` y `/admin/choferes/[id]`) con indicador «En viaje ahora», viajes de hoy e
+  historial de últimos viajes; tarifas (`/admin/tarifas`) con fecha de inicio programable, confirmación Antes → Después
+  y autor en historial; descuentos (`/admin/descuentos`) con vista maestro-detalle, filtros (pendientes, aprobados
+  vigentes, por vencer en ≤ 30 días, rechazados/vencidos), accesos rápidos de vigencia y bitácora transaccional; horario
+  semanal por muelle (`update-service-hours`, `set-service-suspension`) unificado con avisos a pasajeros en
+  `/admin/avisos` conservando el selector de íconos de clima y la compatibilidad con `avisos.spec.ts`; y mapa en vivo
+  del admin (`/admin/mapa`) en 2 columnas con lista lateral, ocupación, chofer y alerta cuando un viaje supera
+  `max_trip_minutes`.
 
 ## Stack (versiones instaladas)
 
@@ -267,6 +281,7 @@ npm run format             Prettier
 | 2026-12-03 | Omar (con Claude y Antigravity) | Íconos de vehículos por tipo y color (`src/domain/vehicles/vehicle-appearance.ts` y `VehicleIcon`) integrados en `/pasajero/vehiculos` (rediseñado con selector visual, vista previa en vivo y eliminación con confirmación), `/pasajero/qr`, `"¡Listo, abordaste!"` y taquilla; rediseño de `/pasajero/saldo` (tarjeta `"Saldo actual"`, filtros en servidor por tipo con `aria-pressed`, movimientos agrupados por día en hora de México y filas expandibles con enlace al comprobante) y `/pasajero/saldo/recargar` (montos rápidos, cálculo de viajes con tarifa vigente, mensajes claros sin detalles técnicos, vistas de regreso aprobada/pendiente/rechazada y objetos planos `TopUpLimitsView`) |
 | 2026-12-03 | Omar (con Claude) | Mi cuenta: botón rojo "Cerrar sesión" junto al nombre y correo (`LogoutButton variant="danger"`; en celular solo el ícono, con el texto para lectores de pantalla) |
 | 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 1 (operación diaria) y Reportes (#75): marco con barra superior azul marino y navegación agrupada, tablero `/admin`, taquilla (`/admin/taquilla` con contadores, cambio e impresión), operación y lista de pasajeros (`/admin/operacion/[id]` con filtros, teléfono enmascarado y CSV), recargas (`/admin/recargas` con QR, cambio y últimas recargas del turno), corte de caja (`/admin/caja` con conteo declarado, diferencia y migración `20261203120000_conteo_corte_de_caja`), y Reportes (`/admin/reportes` con agregaciones en hora de México, gráficas SVG accesibles y CSV protegido); inventario en `docs/rediseno/admin-inventario.md` |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 2 (gestión del muelle) y arqueo ciego: arqueo ciego en `/admin/caja` (`evaluateBlindCount` en `cash-desk.ts`, sin revelar esperado antes del conteo y nota obligatoria en diferencias), flota (`/admin/flota` con `VesselIcon`, KPIs, chofer/operación en vivo y bloqueo de cambio de estado en tránsito), choferes (`/admin/choferes` con viajes de hoy, en viaje ahora e historial de viajes), tarifas (`/admin/tarifas` con vigencia programable, confirmación Antes → Después y autor en historial), descuentos (`/admin/descuentos` con vista maestro-detalle, aprobados vigentes/por vencer y bitácora transaccional), horario semanal + suspensión + servicio extraordinario unificados con avisos en `/admin/avisos`, mapa en vivo del admin en 2 columnas con alertas de `max_trip_minutes`, `dev-demo.ts` enriquecido y nueva E2E `flota.spec.ts` |
 
 ## Registro de errores y soluciones
 

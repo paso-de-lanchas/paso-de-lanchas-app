@@ -15,6 +15,7 @@ const setFareInputSchema = z
     amount: z
       .string()
       .regex(/^\d{1,8}(\.\d{1,2})?$/, "Escribe un monto válido con hasta dos decimales."),
+    validFrom: z.string().trim().optional().nullable(),
   })
   .superRefine((input, context) => {
     const boatCategory = ["GENERAL", "STUDENT", "INAPAM"].includes(input.category);
@@ -53,12 +54,28 @@ export function createSetFare(deps: SetFareDeps) {
       );
     }
 
+    const now = deps.clock.now();
+    let validFrom = now;
+    if (parsed.data.validFrom) {
+      const candidate = new Date(parsed.data.validFrom);
+      if (!Number.isFinite(candidate.getTime())) {
+        throw new DomainError("INVALID_FARE_DATE", "La fecha de inicio de vigencia no es válida.");
+      }
+      if (candidate.getTime() < now.getTime() - 60_000) {
+        throw new DomainError(
+          "INVALID_FARE_DATE",
+          "La fecha de inicio de vigencia no puede estar en el pasado.",
+        );
+      }
+      validFrom = candidate;
+    }
+
     const fare = createFare({
       vesselKind: parsed.data.vesselKind,
       category: parsed.data.category,
       vehicleTypeId: parsed.data.vehicleTypeId,
       amount: Money.fromPesos(parsed.data.amount),
-      validFrom: deps.clock.now(),
+      validFrom,
       validTo: null,
       createdById,
     });

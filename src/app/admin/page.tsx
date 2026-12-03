@@ -180,14 +180,14 @@ async function AdminDashboardContent() {
         </div>
 
         <div className="border-line rounded-2xl border bg-white p-4 shadow-xs">
-          <p className="text-ink-muted text-xs font-semibold">Efectivo en tu turno</p>
-          <p className="font-heading text-brand mt-1 text-3xl font-bold tabular-nums">
-            {desk.open ? desk.open.cut.total.format() : "$0.00"}
+          <p className="text-ink-muted text-xs font-semibold">Turno de caja</p>
+          <p className="font-heading text-brand mt-1 text-2xl font-bold">
+            {desk.open ? "Abierto" : "Sin abrir"}
           </p>
           <p className="text-ink-muted mt-1 text-xs">
             {desk.open
-              ? `${desk.open.cut.cashTopUps.count} recargas · ${desk.open.cut.ticketSales.count} boletos`
-              : "Turno aún sin abrir"}
+              ? `${desk.open.cut.cashTopUps.count} recargas · ${desk.open.cut.ticketSales.count} boletos (arqueo ciego)`
+              : "Se abre con tu primera operación en efectivo"}
           </p>
         </div>
 

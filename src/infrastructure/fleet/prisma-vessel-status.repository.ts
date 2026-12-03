@@ -1,3 +1,4 @@
+import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { DomainError } from "@/domain/shared/domain-error";
 import type {
@@ -34,6 +35,14 @@ export class PrismaVesselStatusRepository implements VesselStatusRepository {
     };
   }
 
+  async isInTransit(vesselId: string): Promise<boolean> {
+    const active = await this.prisma.departure.findFirst({
+      where: { vesselId, status: "IN_TRANSIT" },
+      select: { id: true },
+    });
+    return active !== null;
+  }
+
   async changeStatusWithHistory(params: {
     vesselId: string;
     fromStatus: VesselStatus;
@@ -42,6 +51,19 @@ export class PrismaVesselStatusRepository implements VesselStatusRepository {
     changedById: string;
   }): Promise<VesselStatusHistoryEntry> {
     return this.prisma.$transaction(async (tx) => {
+      if (params.toStatus !== "ACTIVE") {
+        const inTransit = await tx.departure.findFirst({
+          where: { vesselId: params.vesselId, status: "IN_TRANSIT" },
+          select: { id: true },
+        });
+        if (inTransit) {
+          throw new DomainError(
+            "VESSEL_IN_TRANSIT",
+            "No se puede sacar de servicio ni poner en mantenimiento una embarcación que está en tránsito.",
+          );
+        }
+      }
+
       const updatedVessel = await tx.vessel.updateMany({
         where: {
           id: params.vesselId,
@@ -72,6 +94,21 @@ export class PrismaVesselStatusRepository implements VesselStatusRepository {
             select: { fullName: true },
           },
         },
+      });
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.changedById,
+          action: "VESSEL_STATUS_CHANGED",
+          entity: "vessels",
+          entityId: params.vesselId,
+          details: {
+            fromStatus: createdHistory.fromStatus,
+            toStatus: createdHistory.toStatus,
+            reason: createdHistory.reason,
+            historyId: createdHistory.id,
+          },
+        }),
       });
 
       return {

@@ -3,6 +3,7 @@ import type { DiscountRequest, DiscountType } from "@/domain/account/discount";
 export interface PendingDiscountItem extends DiscountRequest {
   passengerName: string;
   passengerEmail: string;
+  reviewedByName?: string | null;
 }
 
 export interface CreateDiscountRequestData {
@@ -16,6 +17,7 @@ export interface DiscountRepository {
   hasPendingByUserId(userId: string): Promise<boolean>;
   findById(requestId: string): Promise<DiscountRequest | null>;
   listPending(): Promise<PendingDiscountItem[]>;
+  listAllForAdmin?(): Promise<PendingDiscountItem[]>;
   create(data: CreateDiscountRequestData): Promise<DiscountRequest>;
   approve(
     requestId: string,

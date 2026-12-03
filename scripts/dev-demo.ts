@@ -56,7 +56,7 @@ if (parsedUrl.port === "5435") {
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
-const SEED_VESSEL_CODES = ["L-01", "L-02", "L-03", "T-01", "T-02"];
+const SEED_VESSEL_CODES = ["L-01", "L-02", "L-03", "L-04", "T-01", "T-02"];
 const STEP_MS = 3_000;
 const BOAT_CROSSING_MS = 45_000;
 const FERRY_CROSSING_MS = 65_000;
@@ -197,6 +197,106 @@ async function ensureDemoScenario() {
   }
 
   await seedAnnouncementsAndNotifications(adminCoa.id, passenger.id);
+
+  // Asegura datos realistas para Gestión: lancha en mantenimiento (L-04), lancha embargada (L-03),
+  // horario semanal por muelle, historial de tarifas y una solicitud de descuento pendiente.
+  const l04 = await prisma.vessel.upsert({
+    where: { code: "L-04" },
+    update: { status: "MAINTENANCE", color: "Gris", passengerCapacity: 40 },
+    create: {
+      code: "L-04",
+      name: "Lancha 04 «Río Coatzacoalcos»",
+      kind: "BOAT",
+      registration: "VER-COA-004",
+      color: "Gris",
+      passengerCapacity: 40,
+      status: "MAINTENANCE",
+    },
+  });
+  const l04HistoryCount = await prisma.vesselStatusHistory.count({ where: { vesselId: l04.id } });
+  if (l04HistoryCount === 0) {
+    await prisma.vesselStatusHistory.create({
+      data: {
+        vesselId: l04.id,
+        fromStatus: "ACTIVE",
+        toStatus: "MAINTENANCE",
+        reason: "Revisión preventiva de motor y propela",
+        changedById: adminCoa.id,
+      },
+    });
+  }
+
+  const l03 = await prisma.vessel.findUnique({ where: { code: "L-03" } });
+  if (l03) {
+    if (l03.status !== "SEIZED") {
+      await prisma.vessel.update({ where: { id: l03.id }, data: { status: "SEIZED" } });
+    }
+    const l03HistoryCount = await prisma.vesselStatusHistory.count({ where: { vesselId: l03.id } });
+    if (l03HistoryCount === 0) {
+      await prisma.vesselStatusHistory.create({
+        data: {
+          vesselId: l03.id,
+          fromStatus: "ACTIVE",
+          toStatus: "SEIZED",
+          reason: "Embargo precautorio por trámite ante el SAT",
+          changedById: adminCoa.id,
+        },
+      });
+    }
+  }
+
+  for (const dock of [coa, val]) {
+    for (let weekday = 0; weekday <= 6; weekday++) {
+      const opensAt = new Date(`1970-01-01T${weekday === 0 ? "07:00" : "06:00"}:00.000Z`);
+      const closesAt = new Date(
+        `1970-01-01T${weekday === 0 || weekday === 6 ? "20:00" : "21:00"}:00.000Z`,
+      );
+      await prisma.serviceHour.upsert({
+        where: { dockId_weekday: { dockId: dock.id, weekday } },
+        update: {},
+        create: { dockId: dock.id, weekday, opensAt, closesAt },
+      });
+    }
+  }
+
+  if (generalFare) {
+    const boatGeneralCount = await prisma.fare.count({
+      where: { vesselKind: "BOAT", category: "GENERAL" },
+    });
+    if (boatGeneralCount < 2) {
+      const prevEnd = new Date(generalFare.validFrom.getTime() - 1000);
+      const prevStart = new Date(prevEnd.getTime() - 180 * 24 * 60 * 60 * 1000);
+      await prisma.fare.create({
+        data: {
+          vesselKind: "BOAT",
+          category: "GENERAL",
+          amount: "6.00",
+          validFrom: prevStart,
+          validTo: prevEnd,
+          createdById: adminCoa.id,
+        },
+      });
+    }
+  }
+
+  const hasPendingDiscount = await prisma.discountRequest.count({
+    where: { status: "PENDING" },
+  });
+  if (hasPendingDiscount === 0) {
+    const passengerPending = await prisma.discountRequest.count({
+      where: { userId: passenger.id, status: "PENDING" },
+    });
+    if (passengerPending === 0) {
+      await prisma.discountRequest.create({
+        data: {
+          userId: passenger.id,
+          discountType: "STUDENT",
+          credentialPhotoUrl: "credentials/demo-estudiante.jpg",
+          status: "PENDING",
+        },
+      });
+    }
+  }
 
   // 1) L-01 abordando en Coatzacoalcos (28/40) con una venta de ejemplo
   const now = new Date();

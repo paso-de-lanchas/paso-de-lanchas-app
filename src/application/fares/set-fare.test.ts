@@ -75,4 +75,45 @@ describe("createSetFare", () => {
     ).rejects.toMatchObject({ code: "INVALID_FARE" });
     expect(replaceCurrentFare).not.toHaveBeenCalled();
   });
+
+  it("permite programar una fecha de inicio futura y rechaza fechas en el pasado", async () => {
+    const setFare = createSetFare({
+      fares,
+      audit,
+      clock: { now: () => now },
+    });
+    replaceCurrentFare.mockClear();
+
+    const futureIso = "2027-01-01T06:00:00.000Z";
+    await setFare(
+      {
+        vesselKind: "BOAT",
+        category: "GENERAL",
+        vehicleTypeId: null,
+        amount: "9.00",
+        validFrom: futureIso,
+      },
+      "admin-id",
+    );
+
+    expect(replaceCurrentFare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        validFrom: new Date(futureIso),
+        amount: Money.fromPesos("9.00"),
+      }),
+    );
+
+    await expect(
+      setFare(
+        {
+          vesselKind: "BOAT",
+          category: "GENERAL",
+          vehicleTypeId: null,
+          amount: "9.00",
+          validFrom: "2020-01-01T06:00:00.000Z",
+        },
+        "admin-id",
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_FARE_DATE" });
+  });
 });

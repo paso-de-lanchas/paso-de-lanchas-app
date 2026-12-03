@@ -4,6 +4,7 @@ import type {
   CreateVesselData,
   UpdateVesselData,
   VehicleTypeOption,
+  VesselActiveDepartureStatus,
   VesselDetail,
   VesselFilters,
   VesselRepository,
@@ -55,6 +56,12 @@ function toVesselDetail(row: {
     capacity: number;
     vehicleType: { name: string };
   }>;
+  drivers?: Array<{
+    driver: { id: string; fullName: string };
+  }>;
+  departures?: Array<{
+    status: string;
+  }>;
 }): VesselDetail {
   return {
     id: row.id,
@@ -72,6 +79,12 @@ function toVesselDetail(row: {
       vehicleTypeName: vc.vehicleType.name,
       capacity: vc.capacity,
     })),
+    assignedDrivers: row.drivers?.map((d) => ({
+      id: d.driver.id,
+      fullName: d.driver.fullName,
+    })),
+    activeDepartureStatus:
+      (row.departures?.[0]?.status as VesselActiveDepartureStatus | undefined) ?? null,
   };
 }
 
@@ -163,6 +176,16 @@ export class PrismaVesselRepository implements VesselRepository {
           include: { vehicleType: { select: { name: true } } },
           orderBy: { vehicleTypeId: "asc" },
         },
+        drivers: {
+          where: { unassignedAt: null },
+          select: { driver: { select: { id: true, fullName: true } } },
+        },
+        departures: {
+          where: { status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED", "IN_TRANSIT"] } },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { status: true },
+        },
       },
     });
 
@@ -180,6 +203,16 @@ export class PrismaVesselRepository implements VesselRepository {
         vehicleCapacity: {
           include: { vehicleType: { select: { name: true } } },
           orderBy: { vehicleTypeId: "asc" },
+        },
+        drivers: {
+          where: { unassignedAt: null },
+          select: { driver: { select: { id: true, fullName: true } } },
+        },
+        departures: {
+          where: { status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED", "IN_TRANSIT"] } },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { status: true },
         },
       },
     });
