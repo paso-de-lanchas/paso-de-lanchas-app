@@ -85,6 +85,24 @@ export function createListDevices(deps: Pick<DeviceDeps, "devices">) {
   };
 }
 
+/** Vista completa de computadoras: solicitudes pendientes + aprobadas + revocadas + muelles. */
+export function createListDevicesOverview(deps: Pick<DeviceDeps, "devices">) {
+  return async function listDevicesOverview(): Promise<{
+    pending: DeviceView[];
+    approved: DeviceView[];
+    revoked: DeviceView[];
+    docks: DockOption[];
+  }> {
+    const [pending, approved, revoked, docks] = await Promise.all([
+      deps.devices.list("PENDING"),
+      deps.devices.list("APPROVED"),
+      deps.devices.list("REVOKED"),
+      deps.devices.listDocks(),
+    ]);
+    return { pending, approved, revoked, docks };
+  };
+}
+
 /** Aprobar una solicitud asignándola a un muelle (o a la oficina del superadmin). */
 export function createApproveDevice(deps: DeviceDeps) {
   return async function approveDevice(

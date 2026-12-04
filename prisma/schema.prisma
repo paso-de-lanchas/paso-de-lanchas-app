@@ -294,6 +294,7 @@ model AuthorizedDevice {
   id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   dockId          String?      @map("dock_id") @db.Uuid // null = computadora de oficina (superadmin)
   name            String       @db.VarChar(60)
+  clientInfo      String?      @map("client_info") @db.VarChar(80) // navegador y sistema resumidos (sin UA completo)
   deviceTokenHash String       @unique @map("device_token_hash")
   status          DeviceStatus @default(PENDING)
   requestedById   String       @map("requested_by") @db.Uuid

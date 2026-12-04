@@ -76,6 +76,7 @@ export interface AuthorizedDeviceRepository {
     dockId: string | null;
     name: string;
     requestedById: string;
+    clientInfo?: string | null;
   }): Promise<AuthorizedDeviceRecord>;
   markSeen(deviceId: string, at: Date): Promise<void>;
 }

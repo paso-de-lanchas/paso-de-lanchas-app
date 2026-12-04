@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { passwordProblem } from "@/domain/auth/password-policy";
 
 import {
+  effectiveStaffStatus,
   hasLoginLockout,
   isStaffRole,
   nextStaffStatus,
@@ -63,5 +64,28 @@ describe("reglas de las cuentas del personal", () => {
     expect(hasLoginLockout({ failedLoginAttempts: 2, lockedUntil: null }, now)).toBe(true);
     expect(hasLoginLockout({ failedLoginAttempts: 0, lockedUntil: later }, now)).toBe(true);
     expect(hasLoginLockout({ failedLoginAttempts: 0, lockedUntil: earlier }, now)).toBe(false);
+  });
+
+  it("clasifica el estado efectivo de la cuenta del personal", () => {
+    const now = new Date("2026-11-24T12:00:00Z");
+    const later = new Date("2026-11-24T12:10:00Z");
+    expect(
+      effectiveStaffStatus({ status: "ACTIVE", mustChangePassword: false, lockedUntil: null }, now),
+    ).toBe("ACTIVE");
+    expect(
+      effectiveStaffStatus({ status: "ACTIVE", mustChangePassword: true, lockedUntil: null }, now),
+    ).toBe("PENDING_FIRST_ACCESS");
+    expect(
+      effectiveStaffStatus(
+        { status: "ACTIVE", mustChangePassword: false, lockedUntil: later },
+        now,
+      ),
+    ).toBe("LOCKED");
+    expect(
+      effectiveStaffStatus(
+        { status: "INACTIVE", mustChangePassword: true, lockedUntil: later },
+        now,
+      ),
+    ).toBe("INACTIVE");
   });
 });

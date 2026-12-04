@@ -105,10 +105,16 @@ export function prismaAuthorizedDeviceRepository(db: PrismaClient): AuthorizedDe
         where: { deviceTokenHash: tokenHash },
         select: deviceFields,
       }),
-    async requestApproval({ tokenHash, dockId, name, requestedById }) {
+    async requestApproval({ tokenHash, dockId, name, requestedById, clientInfo }) {
       try {
         return await db.authorizedDevice.create({
-          data: { deviceTokenHash: tokenHash, dockId, name, requestedById },
+          data: {
+            deviceTokenHash: tokenHash,
+            dockId,
+            name,
+            requestedById,
+            clientInfo: clientInfo ?? null,
+          },
           select: deviceFields,
         });
       } catch (error) {

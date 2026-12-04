@@ -15,6 +15,12 @@ describe.skipIf(!prisma)("repositorio del personal", () => {
   const db = prisma!;
   const repo = prismaStaffRepository(db);
   const tag = Date.now().toString(36);
+  /** Enlace de un solo uso falso (hash único por prueba) para invitaciones y restablecimientos. */
+  let tokenSeq = 0;
+  const oneTimeToken = () => ({
+    tokenHash: `hash-enlace-${tag}-${++tokenSeq}`,
+    expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+  });
   const later = new Date(Date.now() + 30 * 60 * 1000);
   let dockId = "";
   let superadminId = "";
@@ -63,6 +69,7 @@ describe.skipIf(!prisma)("repositorio del personal", () => {
       dockId,
       passwordHash: "hash-temporal",
       createdAt: new Date(),
+      invitationToken: oneTimeToken(),
     };
     const result = await repo.create(data, audit("STAFF_ACCOUNT_CREATED"));
     expect(result).not.toBeNull();
@@ -87,7 +94,7 @@ describe.skipIf(!prisma)("repositorio del personal", () => {
     expect(await repo.findStaff(superadminId)).toBeNull();
     expect((await repo.list({})).some((a) => a.id === superadminId)).toBe(false);
     expect(await repo.setStatus(superadminId, ["ACTIVE"], "INACTIVE", audit("X"))).toBe(false);
-    expect(await repo.resetPassword(superadminId, "otro", audit("X"))).toBe(false);
+    expect(await repo.resetPassword(superadminId, "otro", oneTimeToken(), audit("X"))).toBe(false);
     expect(await repo.unlock(superadminId, audit("X"))).toBe(false);
     const superadmin = await db.user.findUniqueOrThrow({ where: { id: superadminId } });
     expect(superadmin).toMatchObject({ status: "ACTIVE", passwordHash: "x" });
@@ -141,7 +148,9 @@ describe.skipIf(!prisma)("repositorio del personal", () => {
     });
     await db.user.update({ where: { id: driverId }, data: { failedLoginAttempts: 2 } });
 
-    expect(await repo.resetPassword(driverId, "hash-nueva", audit("RESET"))).toBe(true);
+    expect(await repo.resetPassword(driverId, "hash-nueva", oneTimeToken(), audit("RESET"))).toBe(
+      true,
+    );
     expect(await auditCount(driverId, "RESET")).toBe(1);
     const driver = await db.user.findUniqueOrThrow({ where: { id: driverId } });
     expect(driver).toMatchObject({
@@ -151,14 +160,17 @@ describe.skipIf(!prisma)("repositorio del personal", () => {
       lockedUntil: null,
     });
     expect(await db.session.count({ where: { userId: driverId } })).toBe(0);
-    expect(await db.authToken.count({ where: { userId: driverId, usedAt: null } })).toBe(0);
+    // Los enlaces anteriores se invalidan y queda solo el nuevo que se envía por correo.
+    expect(await db.authToken.count({ where: { userId: driverId, usedAt: null } })).toBe(1);
   });
 
   it("si la bitácora falla, el cambio tampoco se aplica (misma transacción)", async () => {
     const driverId = created[1];
     // Un actor que no existe hace fallar el INSERT en audit_logs (llave foránea).
     const broken = { userId: "00000000-0000-4000-8000-00000000dead", action: "BROKEN" };
-    await expect(repo.resetPassword(driverId, "hash-sin-bitacora", broken)).rejects.toThrow();
+    await expect(
+      repo.resetPassword(driverId, "hash-sin-bitacora", oneTimeToken(), broken),
+    ).rejects.toThrow();
     await expect(repo.setStatus(driverId, ["INACTIVE"], "ACTIVE", broken)).rejects.toThrow();
     const driver = await db.user.findUniqueOrThrow({ where: { id: driverId } });
     expect(driver).toMatchObject({ passwordHash: "hash-nueva", status: "INACTIVE" });
@@ -172,6 +184,7 @@ describe.skipIf(!prisma)("repositorio del personal", () => {
           dockId: null,
           passwordHash: "x",
           createdAt: new Date(),
+          invitationToken: oneTimeToken(),
         },
         broken,
       ),

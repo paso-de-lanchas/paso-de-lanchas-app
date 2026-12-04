@@ -7,7 +7,11 @@ export function createPrismaAuditLogReader(db: PrismaClient = prisma): AuditLogR
   return {
     async list(query) {
       const where: Prisma.AuditLogWhereInput = {
-        ...(query.action ? { action: query.action } : {}),
+        ...(query.action
+          ? { action: query.action }
+          : query.actions && query.actions.length > 0
+            ? { action: { in: query.actions } }
+            : {}),
         ...(query.userEmail
           ? { user: { email: { contains: query.userEmail, mode: "insensitive" } } }
           : {}),
@@ -33,7 +37,7 @@ export function createPrismaAuditLogReader(db: PrismaClient = prisma): AuditLogR
             entity: true,
             entityId: true,
             details: true,
-            user: { select: { email: true, fullName: true } },
+            user: { select: { email: true, fullName: true, role: true } },
             device: { select: { name: true } },
           },
         }),
@@ -46,6 +50,7 @@ export function createPrismaAuditLogReader(db: PrismaClient = prisma): AuditLogR
           createdAt: row.createdAt,
           userEmail: row.user?.email ?? null,
           userName: row.user?.fullName ?? null,
+          userRole: row.user?.role ?? null,
           deviceName: row.device?.name ?? null,
           action: row.action,
           entity: row.entity,

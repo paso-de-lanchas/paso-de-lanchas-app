@@ -114,6 +114,21 @@ describe("consultar la bitácora", () => {
     expect(page.totalPages).toBe(1);
   });
 
+  it("filtra por categoría pasando las acciones de esa categoría", async () => {
+    const { reader, queries } = fakeReader(2);
+    const page = await createListAuditLogs(reader)({ categoria: "MONEY" });
+    expect(page.filters.categoria).toBe("MONEY");
+    expect(page.invalid).toEqual([]);
+    expect(queries[0]?.actions).toContain("WALLET_TOPUP_CASH");
+    expect(queries[0]?.actions).not.toContain("LOGIN_SUCCEEDED");
+  });
+
+  it("ignora una categoría inválida y avisa", () => {
+    const { filters, invalid } = parseAuditLogFilters({ categoria: "OTRA" });
+    expect(filters.categoria).toBeUndefined();
+    expect(invalid).toEqual(["categoria"]);
+  });
+
   it("con un rango inválido no filtra por fecha", async () => {
     const { reader, queries } = fakeReader(0);
     await createListAuditLogs(reader)({ desde: "2026-11-27", hasta: "2026-11-01" });

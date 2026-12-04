@@ -19,6 +19,8 @@ export function emailTokenState(
 
 /** Recuperar contraseña (RF-005): el enlace dura 30 minutos. */
 export const PASSWORD_RESET_MINUTES = 30;
+/** Invitación a cuenta nueva del personal: el enlace de un solo uso dura 48 horas. */
+export const STAFF_INVITATION_HOURS = 48;
 /** Máximo de enlaces de recuperación por cuenta en esa ventana (evita llenar su buzón). */
 export const MAX_PASSWORD_RESETS_PER_WINDOW = 3;
 

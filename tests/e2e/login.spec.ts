@@ -8,7 +8,12 @@ import { login, loginFromAuthorizedComputer } from "./auth-helpers";
 
 const accounts = [
   { email: "pasajero@pasolanchas.test", section: "/pasajero", heading: "Pasajero", staff: false },
-  { email: "chofer1@pasolanchas.test", section: "/chofer", heading: "Chofer", staff: false },
+  {
+    email: "chofer1@pasolanchas.test",
+    section: "/chofer",
+    heading: "Mis embarcaciones",
+    staff: false,
+  },
   {
     email: "admin.coa@pasolanchas.test",
     section: "/admin",

@@ -24,12 +24,16 @@ export interface CreateStaffState {
     id: string;
     fullName: string;
     email: string;
-    temporaryPassword: string;
     emailSent: boolean;
+    temporaryPassword?: string;
   };
 }
 
-/** Alta de administrador o chofer (RF-116, RF-117). La contraseña se muestra una vez. */
+/**
+ * Alta de administrador o chofer (RF-116, RF-117).
+ * Envía invitación con enlace de un solo uso (48 h); si el correo falla, devuelve una contraseña
+ * temporal de respaldo una sola vez.
+ */
 export async function createStaffAction(
   _prev: CreateStaffState,
   formData: FormData,
@@ -45,13 +49,14 @@ export async function createStaffAction(
   try {
     const result = await createStaffAccount(actor, values);
     revalidatePath(LIST_PATH);
+    revalidatePath("/superadmin");
     return {
       created: {
         id: result.id,
         fullName: values.fullName.trim(),
         email: values.email.trim().toLowerCase(),
-        temporaryPassword: result.temporaryPassword,
         emailSent: result.emailSent,
+        temporaryPassword: result.temporaryPassword,
       },
     };
   } catch (error) {
@@ -66,6 +71,7 @@ export interface StaffActionState {
   done?: string;
   temporaryPassword?: string;
   emailSent?: boolean;
+  targetEmail?: string;
 }
 
 function failure(error: unknown): StaffActionState {
@@ -91,6 +97,7 @@ export async function changeStaffStatusAction(
   }
   revalidatePath(LIST_PATH);
   revalidatePath(`${LIST_PATH}/${staffId}`);
+  revalidatePath("/superadmin");
   return {
     done:
       change === "DEACTIVATE"
@@ -107,17 +114,35 @@ export async function unlockStaffAction(staffId: string): Promise<StaffActionSta
   } catch (error) {
     return failure(error);
   }
+  revalidatePath(LIST_PATH);
   revalidatePath(`${LIST_PATH}/${staffId}`);
+  revalidatePath("/superadmin");
   return { done: "Cuenta desbloqueada: ya puede intentar entrar de nuevo." };
 }
 
-/** Nueva contraseña temporal (RF-119). Se muestra una sola vez. */
-export async function resetStaffPasswordAction(staffId: string): Promise<StaffActionState> {
+/**
+ * Restablecer el acceso del personal (RF-119): cierra sesiones y envía enlace de un solo uso
+ * (30 min). Si el correo falla, devuelve contraseña temporal de respaldo una sola vez.
+ */
+export async function resetStaffPasswordAction(
+  staffId: string,
+  _prev?: StaffActionState,
+  formData?: FormData,
+): Promise<StaffActionState> {
   const actor = await assertRole("SUPERADMIN");
+  const targetEmail = formData ? String(formData.get("email") ?? "") || undefined : undefined;
   try {
     const result = await resetStaffPassword(actor, staffId);
+    revalidatePath(LIST_PATH);
     revalidatePath(`${LIST_PATH}/${staffId}`);
-    return { ...result, done: "Contraseña restablecida. Se cerraron sus sesiones." };
+    revalidatePath("/superadmin");
+    return {
+      ...result,
+      targetEmail,
+      done: result.emailSent
+        ? "Se envió un enlace de restablecimiento de un solo uso (30 min) y se cerraron sus sesiones."
+        : "Se cerraron sus sesiones. No se pudo enviar el correo: entrega la contraseña temporal de respaldo.",
+    };
   } catch (error) {
     return failure(error);
   }

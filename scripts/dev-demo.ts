@@ -20,6 +20,7 @@ import { createFinishTrip } from "../src/application/trips/finish-trip";
 import { createRecordLocation } from "../src/application/trips/record-location";
 import { createStartTrip } from "../src/application/trips/start-trip";
 import { interpolateRoutePoint } from "../src/domain/map/crossing-route";
+import { mexicoCityDayBounds } from "../src/domain/trips/trip-rules";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaDepartureRepository } from "../src/infrastructure/departures/prisma-departure-repository";
 import { PrismaLocationStore } from "../src/infrastructure/trips/prisma-location-store";
@@ -487,6 +488,78 @@ async function ensureDemoScenario() {
         })),
       },
     },
+  });
+
+  // Viajes finalizados del día de hoy (en hora de México) para que "Mis viajes de hoy" en /chofer
+  // siempre muestre datos realistas sin importar la hora a la que se corra `dev:demo`.
+  const { start: todayStart } = mexicoCityDayBounds(now);
+  const clampToday = (minutesAgo: number, durationMin: number) => {
+    const arrived = new Date(
+      Math.max(
+        todayStart.getTime() + (durationMin + 2) * 60_000,
+        now.getTime() - minutesAgo * 60_000,
+      ),
+    );
+    const departed = new Date(arrived.getTime() - durationMin * 60_000);
+    return { departed, arrived };
+  };
+
+  const todayDemoTrips = [
+    {
+      vesselId: l01.id,
+      driverId: l01Driver,
+      originDockId: coa.id,
+      destinationDockId: val.id,
+      capacity: l01.passengerCapacity,
+      seats: 34,
+      ...clampToday(55, 10),
+    },
+    {
+      vesselId: l01.id,
+      driverId: l01Driver,
+      originDockId: val.id,
+      destinationDockId: coa.id,
+      capacity: l01.passengerCapacity,
+      seats: 29,
+      ...clampToday(25, 11),
+    },
+    {
+      vesselId: l02.id,
+      driverId: l02Driver,
+      originDockId: val.id,
+      destinationDockId: coa.id,
+      capacity: l02.passengerCapacity,
+      seats: 31,
+      ...clampToday(40, 9),
+    },
+    {
+      vesselId: t01.id,
+      driverId: t01Driver,
+      originDockId: coa.id,
+      destinationDockId: val.id,
+      capacity: t01.passengerCapacity,
+      seats: 26,
+      ...clampToday(35, 14),
+    },
+  ];
+
+  await prisma.departure.createMany({
+    data: todayDemoTrips.map((t) => ({
+      vesselId: t.vesselId,
+      driverId: t.driverId,
+      startedById: t.driverId,
+      finishedById: t.driverId,
+      originDockId: t.originDockId,
+      destinationDockId: t.destinationDockId,
+      status: "FINISHED",
+      passengerCapacity: t.capacity,
+      occupiedSeats: t.seats,
+      boardingStartedAt: new Date(t.departed.getTime() - 10 * 60_000),
+      boardingClosedAt: new Date(t.departed.getTime() - 60_000),
+      departedAt: t.departed,
+      arrivedAt: t.arrived,
+      createdAt: t.departed,
+    })),
   });
 
   return {

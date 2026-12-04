@@ -1,6 +1,18 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { fakeHasher, fixedClock, memoryAudit, memoryMailer } from "../auth/test-doubles";
+import {
+  emailTokenState,
+  PASSWORD_RESET_MINUTES,
+  STAFF_INVITATION_HOURS,
+} from "@/domain/auth/email-token";
+
+import {
+  fakeHasher,
+  fakeTokens,
+  fixedClock,
+  memoryAudit,
+  memoryMailer,
+} from "../auth/test-doubles";
 import { InputError } from "../shared/input-error";
 import { createCreateStaffAccount } from "./create-staff-account";
 import { createGetStaffAccount, createListDocks, createListStaff } from "./list-staff";
@@ -17,6 +29,7 @@ function setup(users: MemoryStaffUser[] = []) {
   const staff = memoryStaff(users, audit);
   const mailer = memoryMailer();
   const clock = fixedClock("2026-11-24T12:00:00Z");
+  const tokens = fakeTokens();
   let counter = 0;
   const generatePassword = () => `Temporal${++counter}xyz`;
   const deps = {
@@ -24,6 +37,7 @@ function setup(users: MemoryStaffUser[] = []) {
     audit,
     mailer,
     clock,
+    tokens,
     hasher: fakeHasher,
     generatePassword,
     appUrl: APP_URL,
@@ -56,13 +70,15 @@ async function expectFieldError(promise: Promise<unknown>, field: string, text: 
   });
 }
 
-describe("crear cuenta del personal (RF-116, RF-117)", () => {
-  it("crea un administrador activo con muelle, contraseña temporal y correo", async () => {
+describe("crear cuenta del personal con invitación por enlace (RF-116, RF-117)", () => {
+  it("crea un administrador pendiente de primer acceso, envía enlace de 48 h y nunca manda contraseña por correo", async () => {
     const s = setup();
     const result = await s.create(actor, newAdmin);
 
-    expect(result.temporaryPassword).toBe("Temporal1xyz");
     expect(result.emailSent).toBe(true);
+    // Cuando el correo sí sale, la contraseña temporal de respaldo no se expone.
+    expect(result.temporaryPassword).toBeUndefined();
+
     const user = s.staff.users[0];
     expect(user).toMatchObject({
       email: "ana.taquilla@pasolanchas.test",
@@ -71,22 +87,42 @@ describe("crear cuenta del personal (RF-116, RF-117)", () => {
       dockId: DOCKS[0].id,
       status: "ACTIVE",
       mustChangePassword: true,
-      passwordHash: "hash:Temporal1xyz",
     });
+    expect(user.resetTokens).toHaveLength(1);
+    expect(user.resetTokens[0].tokenHash).toBe("sha256:token-1");
+    expect(user.resetTokens[0].expiresAt.toISOString()).toBe("2026-11-26T12:00:00.000Z");
+
+    // El enlace vence exactamente a las 48 h y es de un solo uso.
+    const token = user.resetTokens[0];
+    expect(emailTokenState(token, new Date("2026-11-26T11:59:59.000Z"))).toBe("VALID");
+    expect(emailTokenState(token, new Date("2026-11-26T12:00:00.000Z"))).toBe("EXPIRED");
+    expect(
+      emailTokenState(
+        { ...token, usedAt: new Date("2026-11-24T13:00:00.000Z") },
+        new Date("2026-11-24T14:00:00.000Z"),
+      ),
+    ).toBe("USED");
 
     expect(s.mailer.sent[0].to).toBe("ana.taquilla@pasolanchas.test");
-    expect(s.mailer.sent[0].text).toContain("Temporal1xyz");
+    expect(s.mailer.sent[0].subject).toBe("Activa tu cuenta de Paso de Lanchas");
+    expect(s.mailer.sent[0].text).toContain(`${APP_URL}/recuperar/token-1`);
+    expect(s.mailer.sent[0].text).toContain(`${STAFF_INVITATION_HOURS} horas`);
     expect(s.mailer.sent[0].text).toContain("administrador");
+    // Nunca se envía contraseña por correo.
+    expect(s.mailer.sent[0].text).not.toContain("Temporal1xyz");
+    expect(s.mailer.sent[0].html).not.toContain("Temporal1xyz");
+
     expect(s.audit.entries).toEqual([
       expect.objectContaining({
         userId: actor.id,
         action: "STAFF_ACCOUNT_CREATED",
         entityId: user.id,
-        details: { role: "ADMIN", dockId: DOCKS[0].id },
+        details: { role: "ADMIN", dockId: DOCKS[0].id, delivery: "INVITATION_LINK" },
       }),
     ]);
-    // La contraseña nunca va a la bitácora.
+    // Ni contraseña ni token en claro en la bitácora.
     expect(JSON.stringify(s.audit.entries)).not.toContain("Temporal1xyz");
+    expect(JSON.stringify(s.audit.entries)).not.toContain("token-1");
   });
 
   it("crea un chofer sin muelle aunque se mande uno", async () => {
@@ -133,13 +169,17 @@ describe("crear cuenta del personal (RF-116, RF-117)", () => {
     expect(s.audit.entries).toHaveLength(0);
   });
 
-  it("si el correo falla, la cuenta queda creada y la contraseña se muestra igual", async () => {
+  it("si el correo falla, devuelve la contraseña temporal de respaldo una sola vez y audita el fallo", async () => {
     const s = setup();
     s.mailer.send = async () => {
       throw new Error("SMTP caído");
     };
     const result = await s.create(actor, newAdmin);
     expect(result).toMatchObject({ temporaryPassword: "Temporal1xyz", emailSent: false });
+    expect(s.staff.users[0]).toMatchObject({
+      mustChangePassword: true,
+      passwordHash: "hash:Temporal1xyz",
+    });
     expect(s.audit.entries.map((e) => e.action)).toEqual([
       "STAFF_ACCOUNT_CREATED",
       "STAFF_EMAIL_FAILED",
@@ -233,26 +273,50 @@ describe("desbloquear (RF-118)", () => {
   });
 });
 
-describe("restablecer la contraseña (RF-119)", () => {
-  it("genera una temporal nueva, cierra sesiones y la manda por correo", async () => {
+describe("restablecer el acceso del personal (RF-119)", () => {
+  it("cierra sesiones, invalida enlaces previos y manda enlace de un solo uso de 30 min", async () => {
     const driver = memoryStaffUser({ failedLoginAttempts: 3, email: "chofer@pasolanchas.test" });
     const s = setup([driver]);
     const result = await s.resetPassword(actor, driver.id);
 
-    expect(result).toEqual({ temporaryPassword: "Temporal1xyz", emailSent: true });
+    expect(result).toEqual({ emailSent: true });
     expect(driver).toMatchObject({
-      passwordHash: "hash:Temporal1xyz",
       mustChangePassword: true,
       failedLoginAttempts: 0,
       sessions: 0,
-      resetTokens: 0,
     });
-    expect(s.mailer.sent[0]).toMatchObject({ to: "chofer@pasolanchas.test" });
-    expect(s.mailer.sent[0].html).toContain("Temporal1xyz");
+    expect(driver.resetTokens).toHaveLength(1);
+    expect(driver.resetTokens[0].tokenHash).toBe("sha256:token-1");
+    expect(driver.resetTokens[0].expiresAt.toISOString()).toBe("2026-11-24T12:30:00.000Z");
+    expect(emailTokenState(driver.resetTokens[0], new Date("2026-11-24T12:30:00.000Z"))).toBe(
+      "EXPIRED",
+    );
+
+    expect(s.mailer.sent[0]).toMatchObject({
+      to: "chofer@pasolanchas.test",
+      subject: "Restablece tu acceso · Paso de Lanchas",
+    });
+    expect(s.mailer.sent[0].html).toContain(`${APP_URL}/recuperar/token-1`);
+    expect(s.mailer.sent[0].text).toContain(`${PASSWORD_RESET_MINUTES} minutos`);
+    expect(s.mailer.sent[0].html).not.toContain("Temporal1xyz");
     expect(s.audit.entries[0]).toMatchObject({
       action: "STAFF_PASSWORD_RESET",
       entityId: driver.id,
     });
+  });
+
+  it("si el correo falla al restablecer, entrega contraseña temporal de respaldo una sola vez", async () => {
+    const driver = memoryStaffUser({ email: "chofer@pasolanchas.test" });
+    const s = setup([driver]);
+    s.mailer.send = async () => {
+      throw new Error("Brevo no responde");
+    };
+    const result = await s.resetPassword(actor, driver.id);
+    expect(result).toEqual({ emailSent: false, temporaryPassword: "Temporal1xyz" });
+    expect(s.audit.entries.map((e) => e.action)).toEqual([
+      "STAFF_PASSWORD_RESET",
+      "STAFF_EMAIL_FAILED",
+    ]);
   });
 
   it("no restablece la de un superadministrador", async () => {
@@ -266,20 +330,34 @@ describe("restablecer la contraseña (RF-119)", () => {
 });
 
 describe("lista del personal", () => {
-  it("solo muestra administradores y choferes, con filtros por rol y estado", async () => {
+  it("solo muestra administradores y choferes, con filtros por rol, estado y búsqueda", async () => {
     const s = setup([
-      memoryStaffUser({ role: "ADMIN" }),
-      memoryStaffUser({ role: "DRIVER", status: "INACTIVE" }),
+      memoryStaffUser({ fullName: "Laura Ríos", email: "laura@pasolanchas.test", role: "ADMIN" }),
+      memoryStaffUser({
+        fullName: "Jorge Ávila",
+        email: "jorge@pasolanchas.test",
+        role: "DRIVER",
+        status: "INACTIVE",
+      }),
+      memoryStaffUser({
+        fullName: "Sofía Méndez",
+        email: "sofia@pasolanchas.test",
+        role: "DRIVER",
+        mustChangePassword: true,
+      }),
       memoryStaffUser({ role: "SUPERADMIN" }),
       memoryStaffUser({ role: "PASSENGER" }),
     ]);
-    expect((await s.list()).accounts).toHaveLength(2);
-    expect((await s.list({ role: "DRIVER" })).accounts.map((a) => a.status)).toEqual(["INACTIVE"]);
-    expect((await s.list({ status: "ACTIVE" })).accounts.map((a) => a.role)).toEqual(["ADMIN"]);
+    expect((await s.list()).accounts).toHaveLength(3);
+    expect((await s.list({ role: "DRIVER", status: "INACTIVE" })).accounts).toHaveLength(1);
+    expect((await s.list({ effectiveStatus: "PENDING_FIRST_ACCESS" })).accounts).toHaveLength(1);
+    expect((await s.list({ search: "laura" })).accounts.map((a) => a.email)).toEqual([
+      "laura@pasolanchas.test",
+    ]);
     // Un filtro desconocido se ignora.
     expect((await s.list({ role: "SUPERADMIN", status: "x" })).filter).toEqual({});
     expect(await s.docks()).toEqual(DOCKS);
-    await expect(s.get(s.staff.users[2].id)).rejects.toMatchObject({ code: "STAFF_NOT_FOUND" });
+    await expect(s.get(s.staff.users[3].id)).rejects.toMatchObject({ code: "STAFF_NOT_FOUND" });
     expect((await s.get(s.staff.users[0].id)).role).toBe("ADMIN");
   });
 });

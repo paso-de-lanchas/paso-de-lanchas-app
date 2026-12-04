@@ -99,18 +99,27 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   });
   await expect(passenger.getByText("Tu lugar", { exact: true })).toBeVisible();
 
-  // 6. El chofer inicia y termina el viaje; queda la salida de regreso.
+  // 6. El chofer ve su embarcación abordando, inicia, ve "Viaje en tránsito" y termina; queda la salida de regreso.
   const driverContext = await browser.newContext();
   const driver = await driverContext.newPage();
   await driver.goto("/login");
   await login(driver, DRIVER.email, DRIVER.password);
   await expect(driver).toHaveURL(/\/chofer/);
-  await driver.getByRole("button", { name: "Iniciar viaje" }).click();
-  await expect(driver.getByRole("button", { name: "Terminar viaje" })).toBeVisible();
+  await expect(driver.getByRole("heading", { name: "Mis embarcaciones" })).toBeVisible();
+  await expect(driver.getByText("Lancha de punta a punta")).toBeVisible();
+  await expect(driver.getByText("Abordando")).toBeVisible();
+  // Acepta la confirmación al iniciar con lugares libres y al terminar antes del cruce típico.
   driver.on("dialog", (dialog) => dialog.accept());
+  await driver.getByRole("button", { name: "Iniciar viaje" }).click();
+  await expect(driver.getByRole("heading", { name: "Viaje en tránsito" })).toBeVisible();
+  await expect(driver.getByRole("button", { name: "Terminar viaje" })).toBeVisible();
   await driver.getByRole("button", { name: "Terminar viaje" }).click();
   await expect(driver.getByRole("button", { name: "Terminar viaje" })).toHaveCount(0);
+  await expect(driver.getByRole("heading", { name: "Viaje terminado" })).toBeVisible();
   await expect(driver.getByText("Villa Allende → Coatzacoalcos")).toBeVisible();
+  await driver.getByRole("button", { name: "Ir a mis embarcaciones" }).click();
+  await expect(driver.getByRole("heading", { name: "Mis embarcaciones" })).toBeVisible();
+  await expect(driver.getByText("Mis viajes de hoy")).toBeVisible();
 
   // 7. El pasajero ve su viaje y su saldo descontado.
   await passenger.goto("/pasajero/viajes");

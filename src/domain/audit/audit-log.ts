@@ -1,6 +1,6 @@
 /**
  * Reglas para CONSULTAR la bitácora (RF-124). La bitácora es inmutable en la base (RF-123):
- * aquí solo se decide qué se muestra y cómo se filtra.
+ * aquí solo se decide qué se muestra, cómo se categoriza y cómo se filtra.
  */
 
 /** México (hora del centro) no tiene horario de verano desde 2022: siempre UTC-6. */
@@ -61,12 +61,25 @@ export function redactAuditDetails(details: unknown, depth = 0): unknown {
   );
 }
 
-/** Nombres en español de las acciones que hoy registra el sistema (RF-122). */
+/** Categorías visibles de la bitácora (chips del prototipo SuperBitacora). */
+export const AUDIT_CATEGORIES = ["ACCESS", "MONEY", "OPERATION", "CONFIG"] as const;
+export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
+
+export const AUDIT_CATEGORY_LABELS: Record<AuditCategory, string> = {
+  ACCESS: "Accesos",
+  MONEY: "Dinero",
+  OPERATION: "Operación",
+  CONFIG: "Configuración",
+};
+
+/** Nombres en español de las acciones que registra el sistema (RF-122). */
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  // Accesos y seguridad
   LOGIN_SUCCEEDED: "Inicio de sesión",
   LOGIN_FAILED: "Inicio de sesión fallido",
   LOGIN_REJECTED_LOCKED: "Inicio rechazado: cuenta bloqueada",
   LOGIN_REJECTED_DEVICE: "Inicio rechazado: computadora no autorizada",
+  ACCOUNT_LOCKED: "Cuenta bloqueada",
   LOGOUT: "Cierre de sesión",
   SESSION_EXPIRED_IDLE: "Sesión cerrada por inactividad",
   USER_REGISTERED: "Registro de pasajero",
@@ -75,18 +88,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PASSWORD_RESET: "Contraseña restablecida",
   PASSWORD_CHANGED: "Contraseña cambiada",
   PASSWORD_CHANGE_FAILED: "Cambio de contraseña fallido",
+  PASSWORD_CHANGED_EMAIL_FAILED: "No se envió aviso de cambio de contraseña",
   ACCOUNT_CANCELLED: "Cuenta cancelada",
-  NOTIFICATION_PREFERENCES_UPDATED: "Preferencias de notificaciones",
-  STAFF_ACCOUNT_CREATED: "Cuenta de personal creada",
-  STAFF_ACCOUNT_DEACTIVATED: "Cuenta de personal desactivada",
-  STAFF_ACCOUNT_REACTIVATED: "Cuenta de personal reactivada",
-  STAFF_ACCOUNT_UNLOCKED: "Cuenta de personal desbloqueada",
-  STAFF_PASSWORD_RESET: "Contraseña temporal del personal",
-  STAFF_EMAIL_FAILED: "No se envió el correo al personal",
   DEVICE_APPROVAL_REQUESTED: "Solicitud de computadora",
   DEVICE_APPROVED: "Computadora aprobada",
   DEVICE_RENAMED: "Computadora renombrada",
   DEVICE_REVOKED: "Computadora revocada",
+  PROD_BOOTSTRAP_DEVICE_APPROVED: "Computadora inicial aprobada",
+
+  // Dinero y caja
   WALLET_TOPUP_CASH: "Recarga en efectivo",
   CASH_SHIFT_CLOSED: "Corte de caja",
   TOPUP_ONLINE_CONFIRMED: "Recarga en línea confirmada",
@@ -95,24 +105,278 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   WALLET_BOARDING_REFUND: "Reembolso por abordaje cancelado",
   WALLET_ADJUSTED: "Ajuste de saldo",
   WALLET_FARE_CHARGE: "Cobro del cruce",
+  TICKET_OFFICE_SALE: "Venta de boletos en taquilla",
+  TICKET_OFFICE_CASH_REFUND: "Devolución en efectivo de taquilla",
+  CASH_REFUND_READY: "Devolución en efectivo registrada",
+
+  // Operación de muelles y viajes
   BOARDING_QR: "Abordaje con QR",
   BOARDING_QR_REJECTED: "QR rechazado",
   BOARDING_CANCELLED: "Abordaje cancelado",
-  TICKET_OFFICE_SALE: "Venta de boletos en taquilla",
-  TICKET_OFFICE_CASH_REFUND: "Devolución en efectivo de taquilla",
-  FARE_UPDATED: "Tarifa cambiada",
-  VESSEL_CREATED: "Embarcación registrada",
-  VESSEL_UPDATED: "Embarcación editada",
-  VESSEL_STATUS_CHANGED: "Estado de embarcación",
   DEPARTURE_ENQUEUED: "Embarcación formada en fila",
   DEPARTURE_BOARDING_STARTED: "Abordaje abierto",
   DEPARTURE_BOARDING_CLOSED: "Abordaje cerrado",
   DEPARTURE_QUEUE_REORDERED: "Fila reordenada",
+  DEPARTURE_CANCELLED: "Cancelación de salida",
+  TRIP_STARTED: "Inicio de viaje",
+  TRIP_FINISHED: "Fin de viaje",
   WAITLIST_ENTRY_ADDED: "Lista de espera",
   ANNOUNCEMENT_PUBLISHED: "Aviso publicado",
   ANNOUNCEMENT_CLOSED: "Aviso finalizado",
+  SERVICE_HOURS_UPDATED: "Horario de servicio actualizado",
+  SERVICE_OVERRIDE_CREATED: "Suspensión o servicio extraordinario",
+
+  // Configuración y gestión
+  STAFF_ACCOUNT_CREATED: "Cuenta de personal creada",
+  STAFF_ACCOUNT_DEACTIVATED: "Cuenta de personal desactivada",
+  STAFF_ACCOUNT_REACTIVATED: "Cuenta de personal reactivada",
+  STAFF_ACCOUNT_UNLOCKED: "Cuenta de personal desbloqueada",
+  STAFF_PASSWORD_RESET: "Restablecimiento de acceso del personal",
+  STAFF_EMAIL_FAILED: "No se envió el correo al personal",
+  FARE_UPDATED: "Tarifa cambiada",
+  VESSEL_CREATED: "Embarcación registrada",
+  VESSEL_UPDATED: "Embarcación editada",
+  VESSEL_STATUS_CHANGED: "Estado de embarcación",
+  DRIVER_UPDATED: "Datos de chofer editados",
+  DRIVER_ASSIGNED: "Chofer asignado a embarcación",
+  DRIVER_UNASSIGNED: "Chofer retirado de embarcación",
+  DISCOUNT_REQUEST_APPROVED: "Descuento aprobado",
+  DISCOUNT_REQUEST_REJECTED: "Descuento rechazado",
+  NOTIFICATION_PREFERENCES_UPDATED: "Preferencias de notificaciones",
+  PROD_BOOTSTRAP_SUPERADMIN_CREATED: "Superadministrador inicial creado",
+  PROD_BOOTSTRAP_TEST_ACCOUNTS_DEACTIVATED: "Cuentas de prueba desactivadas",
+  // Nombres reales que escribe el código (antes faltaban y se veían en crudo en la bitácora).
+  DRIVER_ASSIGNED_TO_VESSEL: "Chofer asignado a embarcación",
+  DRIVER_UNASSIGNED_FROM_VESSEL: "Chofer retirado de embarcación",
+  DISCOUNT_APPROVED: "Descuento aprobado",
+  DISCOUNT_REJECTED: "Descuento rechazado",
+  TRIP_FINISHED_RETURN_QUEUED: "Fin de viaje y salida de regreso",
+  INCIDENT_REPORTED: "Incidente registrado",
+  SERVICE_SUSPENDED: "Servicio suspendido",
+  SERVICE_RESUMED: "Servicio reanudado",
+  EXTRA_SERVICE_ENABLED: "Servicio extraordinario activado",
+  EXTRA_SERVICE_DISABLED: "Servicio extraordinario desactivado",
 };
+
+/** Mapa explícito acción → categoría para todas las acciones conocidas del sistema. */
+const ACTION_CATEGORY_MAP: Record<string, AuditCategory> = {
+  // Accesos
+  LOGIN_SUCCEEDED: "ACCESS",
+  LOGIN_FAILED: "ACCESS",
+  LOGIN_REJECTED_LOCKED: "ACCESS",
+  LOGIN_REJECTED_DEVICE: "ACCESS",
+  ACCOUNT_LOCKED: "ACCESS",
+  LOGOUT: "ACCESS",
+  SESSION_EXPIRED_IDLE: "ACCESS",
+  USER_REGISTERED: "ACCESS",
+  EMAIL_VERIFIED: "ACCESS",
+  PASSWORD_RESET_REQUESTED: "ACCESS",
+  PASSWORD_RESET: "ACCESS",
+  PASSWORD_CHANGED: "ACCESS",
+  PASSWORD_CHANGE_FAILED: "ACCESS",
+  PASSWORD_CHANGED_EMAIL_FAILED: "ACCESS",
+  ACCOUNT_CANCELLED: "ACCESS",
+  DEVICE_APPROVAL_REQUESTED: "ACCESS",
+  DEVICE_APPROVED: "ACCESS",
+  DEVICE_RENAMED: "ACCESS",
+  DEVICE_REVOKED: "ACCESS",
+  PROD_BOOTSTRAP_DEVICE_APPROVED: "ACCESS",
+
+  // Dinero
+  WALLET_TOPUP_CASH: "MONEY",
+  CASH_SHIFT_CLOSED: "MONEY",
+  TOPUP_ONLINE_CONFIRMED: "MONEY",
+  WEBHOOK_REJECTED: "MONEY",
+  WALLET_REFUND: "MONEY",
+  WALLET_BOARDING_REFUND: "MONEY",
+  WALLET_ADJUSTED: "MONEY",
+  WALLET_FARE_CHARGE: "MONEY",
+  TICKET_OFFICE_SALE: "MONEY",
+  TICKET_OFFICE_CASH_REFUND: "MONEY",
+  CASH_REFUND_READY: "MONEY",
+
+  // Operación
+  BOARDING_QR: "OPERATION",
+  BOARDING_QR_REJECTED: "OPERATION",
+  BOARDING_CANCELLED: "OPERATION",
+  DEPARTURE_ENQUEUED: "OPERATION",
+  DEPARTURE_BOARDING_STARTED: "OPERATION",
+  DEPARTURE_BOARDING_CLOSED: "OPERATION",
+  DEPARTURE_QUEUE_REORDERED: "OPERATION",
+  DEPARTURE_CANCELLED: "OPERATION",
+  TRIP_STARTED: "OPERATION",
+  TRIP_FINISHED: "OPERATION",
+  WAITLIST_ENTRY_ADDED: "OPERATION",
+  ANNOUNCEMENT_PUBLISHED: "OPERATION",
+  ANNOUNCEMENT_CLOSED: "OPERATION",
+  SERVICE_HOURS_UPDATED: "OPERATION",
+  SERVICE_OVERRIDE_CREATED: "OPERATION",
+
+  // Configuración
+  STAFF_ACCOUNT_CREATED: "CONFIG",
+  STAFF_ACCOUNT_DEACTIVATED: "CONFIG",
+  STAFF_ACCOUNT_REACTIVATED: "CONFIG",
+  STAFF_ACCOUNT_UNLOCKED: "CONFIG",
+  STAFF_PASSWORD_RESET: "CONFIG",
+  STAFF_EMAIL_FAILED: "CONFIG",
+  FARE_UPDATED: "CONFIG",
+  VESSEL_CREATED: "CONFIG",
+  VESSEL_UPDATED: "CONFIG",
+  VESSEL_STATUS_CHANGED: "CONFIG",
+  DRIVER_UPDATED: "CONFIG",
+  DRIVER_ASSIGNED: "CONFIG",
+  DRIVER_UNASSIGNED: "CONFIG",
+  DISCOUNT_REQUEST_APPROVED: "CONFIG",
+  DISCOUNT_REQUEST_REJECTED: "CONFIG",
+  NOTIFICATION_PREFERENCES_UPDATED: "CONFIG",
+  PROD_BOOTSTRAP_SUPERADMIN_CREATED: "CONFIG",
+  PROD_BOOTSTRAP_TEST_ACCOUNTS_DEACTIVATED: "CONFIG",
+  DRIVER_ASSIGNED_TO_VESSEL: "CONFIG",
+  DRIVER_UNASSIGNED_FROM_VESSEL: "CONFIG",
+  DISCOUNT_APPROVED: "CONFIG",
+  DISCOUNT_REJECTED: "CONFIG",
+  TRIP_FINISHED_RETURN_QUEUED: "OPERATION",
+  INCIDENT_REPORTED: "OPERATION",
+  SERVICE_SUSPENDED: "OPERATION",
+  SERVICE_RESUMED: "OPERATION",
+  EXTRA_SERVICE_ENABLED: "OPERATION",
+  EXTRA_SERVICE_DISABLED: "OPERATION",
+};
+
+/** Clasifica cualquier acción de auditoría en su categoría (con respaldo por prefijo). */
+export function auditActionCategory(action: string): AuditCategory {
+  const known = ACTION_CATEGORY_MAP[action];
+  if (known) return known;
+  if (
+    /^(LOGIN_|LOGOUT|SESSION_|PASSWORD_|DEVICE_|ACCOUNT_LOCKED|EMAIL_|USER_REGISTERED)/.test(action)
+  ) {
+    return "ACCESS";
+  }
+  if (/^(WALLET_|CASH_|TOPUP_|WEBHOOK_|TICKET_OFFICE_)/.test(action)) {
+    return "MONEY";
+  }
+  if (/^(BOARDING_|DEPARTURE_|TRIP_|WAITLIST_|ANNOUNCEMENT_|SERVICE_)/.test(action)) {
+    return "OPERATION";
+  }
+  return "CONFIG";
+}
+
+/** Lista de acciones conocidas pertenecientes a una categoría (útil para consultas SQL). */
+export function auditActionsForCategory(category: AuditCategory): string[] {
+  return Object.entries(ACTION_CATEGORY_MAP)
+    .filter(([, cat]) => cat === category)
+    .map(([action]) => action);
+}
 
 export function auditActionLabel(action: string): string {
   return AUDIT_ACTION_LABELS[action] ?? action;
+}
+
+function formatCents(cents: number): string {
+  const pesos = cents / 100;
+  return `$${pesos.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+const REASON_LABELS: Record<string, string> = {
+  WRONG_PASSWORD: "Contraseña incorrecta",
+  UNKNOWN_EMAIL: "Correo no registrado",
+  PENDING: "Pendiente de aprobación",
+  REVOKED: "Computadora revocada",
+  WRONG_DOCK: "Computadora de otro muelle",
+  ACTIVE: "Activa",
+  INACTIVE: "Desactivada",
+  BLOCKED: "Bloqueada",
+  ADMIN: "Administrador",
+  DRIVER: "Chofer",
+  INVITATION_LINK: "Enlace de invitación enviado",
+  TEMPORARY_PASSWORD_FALLBACK: "Respaldo con contraseña temporal",
+};
+
+function translateToken(value: unknown): string {
+  if (typeof value !== "string") return String(value ?? "");
+  return REASON_LABELS[value] ?? value;
+}
+
+/**
+ * Resume en español legible el contenido ya saneado de `details` para la columna «Detalle».
+ * Nunca incluye claves sensibles (asume entrada pasada por `redactAuditDetails`).
+ */
+export function summarizeAuditDetails(action: string, details: unknown): string {
+  if (action === "LOGIN_SUCCEEDED" && (!details || typeof details !== "object")) {
+    return "Acceso correcto";
+  }
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return "—";
+  }
+
+  const d = details as Record<string, unknown>;
+  const parts: string[] = [];
+
+  if (typeof d.amountCents === "number") {
+    parts.push(formatCents(d.amountCents));
+  } else if (typeof d.totalAmountCents === "number") {
+    parts.push(formatCents(d.totalAmountCents));
+  } else if (typeof d.amount === "string" || typeof d.amount === "number") {
+    parts.push(`$${d.amount}`);
+  }
+
+  if (typeof d.ticketCount === "number") {
+    parts.push(`${d.ticketCount} ${d.ticketCount === 1 ? "boleto" : "boletos"}`);
+  }
+  if (typeof d.seatNumber === "number") {
+    parts.push(`Lugar ${d.seatNumber}`);
+  }
+  if (typeof d.attempts === "number") {
+    parts.push(`${d.attempts} intentos fallidos`);
+  }
+  if (typeof d.failedLoginAttempts === "number" && d.failedLoginAttempts > 0) {
+    parts.push(`${d.failedLoginAttempts} intentos fallidos`);
+  }
+  if (typeof d.role === "string") {
+    parts.push(translateToken(d.role));
+  }
+  if (typeof d.name === "string" && d.name.trim()) {
+    parts.push(`«${d.name.trim()}»`);
+  }
+  if (typeof d.from === "string" && typeof d.to === "string") {
+    parts.push(`${translateToken(d.from)} → ${translateToken(d.to)}`);
+  } else if (typeof d.from === "string") {
+    parts.push(`Desde ${translateToken(d.from)}`);
+  }
+  if (typeof d.reason === "string" && d.reason.trim()) {
+    parts.push(translateToken(d.reason.trim()));
+  }
+  if (typeof d.delivery === "string") {
+    parts.push(translateToken(d.delivery));
+  }
+  if (typeof d.requestedBy === "string") {
+    parts.push(`Solicitada por ${d.requestedBy}`);
+  }
+  if (typeof d.subject === "string") {
+    parts.push(d.subject);
+  }
+
+  if (parts.length > 0) return parts.join(" · ");
+
+  // Respaldo genérico seguro con las primeras 3 propiedades escalares no sensibles.
+  const fallback = Object.entries(d)
+    .filter(([, value]) => value !== null && value !== undefined && typeof value !== "object")
+    .slice(0, 3)
+    .map(([key, value]) => `${key}: ${String(value)}`);
+
+  return fallback.length > 0 ? fallback.join(" · ") : "—";
+}
+
+/** Nombre legible del equipo en la bitácora (computadora autorizada, celular del chofer o equipo nuevo). */
+export function auditDeviceDisplay(row: {
+  deviceName: string | null;
+  action: string;
+  userRole?: string | null;
+}): string {
+  if (row.deviceName) return row.deviceName;
+  if (row.action === "DEVICE_APPROVAL_REQUESTED" || row.action === "LOGIN_REJECTED_DEVICE") {
+    return "Equipo nuevo";
+  }
+  if (row.userRole === "DRIVER") return "Celular del chofer";
+  return "—";
 }

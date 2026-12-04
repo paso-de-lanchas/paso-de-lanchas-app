@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 import { normalizeMexicanPhone } from "@/domain/auth/phone";
-import { ACCOUNT_STATUSES, STAFF_ROLES, STAFF_STATUS_CHANGES } from "@/domain/staff/staff-rules";
+import {
+  ACCOUNT_STATUSES,
+  EFFECTIVE_STAFF_STATUSES,
+  STAFF_ROLES,
+  STAFF_STATUS_CHANGES,
+} from "@/domain/staff/staff-rules";
 
 import { emailSchema } from "../auth/password-schema";
 
@@ -53,6 +58,14 @@ export type NewStaffField = keyof NewStaffInput;
 export const staffFilterSchema = z.object({
   role: z.enum(STAFF_ROLES).optional().catch(undefined),
   status: z.enum(ACCOUNT_STATUSES).optional().catch(undefined),
+  effectiveStatus: z.enum(EFFECTIVE_STAFF_STATUSES).optional().catch(undefined),
+  search: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .catch(undefined),
 });
 
 export const staffIdSchema = z.uuid();

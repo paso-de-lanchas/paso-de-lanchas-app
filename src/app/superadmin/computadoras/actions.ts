@@ -38,10 +38,24 @@ export async function approveDeviceAction(
     return failure(error);
   }
   revalidatePath(PATH);
+  revalidatePath("/superadmin");
   return { done: "Computadora aprobada." };
 }
 
-/** Revocar una aprobada o rechazar una solicitud (RF-121): sus sesiones se cierran. */
+/** Rechazar una solicitud pendiente (pasa a REVOKED y queda en bitácora). */
+export async function rejectDeviceAction(deviceId: string): Promise<DeviceActionState> {
+  const actor = await assertRole("SUPERADMIN");
+  try {
+    await revokeDevice(actor, deviceId);
+  } catch (error) {
+    return failure(error);
+  }
+  revalidatePath(PATH);
+  revalidatePath("/superadmin");
+  return { done: "Solicitud rechazada; esa computadora no podrá iniciar sesión." };
+}
+
+/** Revocar una computadora aprobada (RF-121): sus sesiones se cierran de inmediato. */
 export async function revokeDeviceAction(deviceId: string): Promise<DeviceActionState> {
   const actor = await assertRole("SUPERADMIN");
   try {
@@ -50,6 +64,7 @@ export async function revokeDeviceAction(deviceId: string): Promise<DeviceAction
     return failure(error);
   }
   revalidatePath(PATH);
+  revalidatePath("/superadmin");
   return { done: "Computadora revocada. Se cerraron sus sesiones." };
 }
 

@@ -7,6 +7,11 @@
   --brand: #0b3c5d;
   --brand-hover: #082f49;
   --brand-accent: #0b5e70;
+  /* Identidad morada del módulo de Superadministración (#3B2A5C del prototipo). */
+  --super: #3b2a5c;
+  --super-hover: #2d1f48;
+  --super-soft: #ece6f5;
+  --super-border: #8c7bb0;
   --surface: #f3f6f8;
   --ink: #0f2433;
   --ink-muted: #4a5b68;
@@ -35,6 +40,10 @@
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-brand-accent: var(--brand-accent);
+  --color-super: var(--super);
+  --color-super-hover: var(--super-hover);
+  --color-super-soft: var(--super-soft);
+  --color-super-border: var(--super-border);
   --color-surface: var(--surface);
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);

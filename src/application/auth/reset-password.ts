@@ -45,7 +45,7 @@ const USED_LINK = new DomainError(
 );
 const EXPIRED_LINK = new DomainError(
   "LINK_EXPIRED",
-  `El enlace ya venció (dura ${PASSWORD_RESET_MINUTES} minutos). Pide uno nuevo.`,
+  `El enlace ya venció. Si es de recuperación dura ${PASSWORD_RESET_MINUTES} minutos; pide uno nuevo o solicítalo al superadministrador.`,
 );
 
 /**
