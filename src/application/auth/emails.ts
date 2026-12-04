@@ -1,5 +1,9 @@
 import type { EmailMessage } from "./ports";
 
+/** Mensaje claro para el usuario cuando el servidor SMTP no pudo entregar un correo. */
+export const EMAIL_DELIVERY_FAILED_MESSAGE =
+  "No pudimos enviar el correo. Inténtalo de nuevo en unos minutos.";
+
 /** Correos del módulo de autenticación. `appUrl` es la dirección pública de la app. */
 
 const HTML_ESCAPES: Record<string, string> = {

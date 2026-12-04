@@ -152,7 +152,7 @@ cuentas personales.
 | **Neon** | PostgreSQL en la nube | Free (100 proyectos, 1 GB por proyecto, 10 ramas) | Cova (dueña de la BD) e invita a Omar | Sprint del primer despliegue |
 | **Vercel** | Publicar la app | Hobby gratis (ver nota) | Omar | Sprint del primer despliegue |
 | **Mercado Pago Developers** | Recargas en línea en **modo prueba** | Gratis (cobra comisión solo en real) | Omar o Cova | Sprint de recargas en línea |
-| **Resend** | Enviar correos reales (recuperar contraseña) | Free | Omar | Sprint del primer despliegue |
+| **Brevo** | Enviar correos reales por SMTP (registro, verificación, recuperar contraseña) | Free | Omar | Sprint del primer despliegue |
 | **Sentry** | Ver errores de la app publicada | Developer gratis (1 usuario) | Omar | Sprint del primer despliegue |
 | **OpenFreeMap** | Mapa base (estilo OSM) | Gratis, **sin cuenta ni clave** | — | — |
 
@@ -171,8 +171,8 @@ Cómo crear cada una cuando toque:
    `MP_WEBHOOK_SECRET`. Usa solo credenciales y usuarios de prueba; nunca pegues llaves reales en archivos del repo.
    En la nube, configura el webhook con la URL de *staging* de Vercel. Para probar localmente, expón el servidor con un
    túnel HTTPS temporal y configura la URL resultante como `APP_URL`; no subas esa URL ni las llaves.
-4. **Resend** — resend.com → *Sign up with GitHub* → crea una API key con permiso solo de envío. Sin dominio propio
-   solo puede mandar correos a tu propia dirección; para producción hay que verificar un dominio.
+4. **Brevo** — brevo.com → cuenta gratuita → verifica un remitente en *Senders* y genera una llave SMTP en
+   *SMTP & API → SMTP* (ver sección 4.3 «Correo en producción con Brevo» más abajo).
 5. **Sentry** — sentry.io → plan Developer → proyecto *Next.js*. El DSN va en Vercel.
 
 > **Notas sobre Vercel Hobby** (a confirmar cuando despleguemos):
@@ -322,6 +322,81 @@ al día.
   `npm run db:seed`.
 - Las cadenas de conexión de Neon solo existen en **Vercel** y en los **secretos de GitHub**
   (*Settings → Secrets and variables → Actions*), que administra Omar.
+
+### 4.3 Correo en producción con Brevo
+
+En desarrollo local la app manda correos a **Mailpit** (`localhost:1025`, bandeja en http://localhost:8025). En
+producción (`NODE_ENV=production`), la app rechaza `localhost` y credenciales vacías al enviar correos, así que hay que
+configurar **Brevo** por SMTP en Vercel:
+
+1. Crea una cuenta gratuita en **brevo.com**.
+2. Verifica un remitente en **Senders, Domains & Dedicated IPs → Senders** (es el correo que aparecerá en `MAIL_FROM`).
+3. Genera una llave SMTP en **SMTP & API → pestaña SMTP → Generate a new SMTP key** y anota el **Login** (del tipo
+   `xxxxx@smtp-brevo.com`) y la **llave SMTP**.
+4. Configura estas variables en **Vercel → Settings → Environment Variables** (y vuelve a desplegar):
+   - `SMTP_HOST="smtp-relay.brevo.com"`
+   - `SMTP_PORT="587"` (usa STARTTLS obligatorio; si usas `465`, usa SSL/TLS directo)
+   - `SMTP_USER="<login SMTP de Brevo, p. ej. xxxxx@smtp-brevo.com>"`
+   - `SMTP_PASSWORD="<llave SMTP de Brevo>"`
+   - `MAIL_FROM="Paso de Lanchas <remitente-verificado@…>"`
+   - `APP_URL="<URL de producción en Vercel>"` (los enlaces de confirmación y recuperación de contraseña usan `APP_URL`)
+5. Prueba el envío desde tu computadora (en PowerShell, borrando la llave al terminar):
+
+```powershell
+$env:SMTP_HOST = 'smtp-relay.brevo.com'; $env:SMTP_PORT = '587'; $env:SMTP_USER = 'xxxxx@smtp-brevo.com'; $env:SMTP_PASSWORD = '<llave-smtp>'; $env:MAIL_FROM = 'Paso de Lanchas <remitente-verificado@ejemplo.com>'; npm run correo:prueba -- tu-correo@ejemplo.com; Remove-Item Env:SMTP_HOST,Env:SMTP_PORT,Env:SMTP_USER,Env:SMTP_PASSWORD,Env:MAIL_FROM
+```
+
+> **Nota sobre entregabilidad:** con un remitente de Gmail o Hotmail sin dominio propio, algunos correos pueden caer en
+> spam. Cuando el proyecto tenga dominio propio, autentícalo en Brevo configurando los registros **SPF y DKIM**.
+
+### 4.4 Puesta en marcha de producción
+
+Para inicializar una base de producción en **Neon** (sin cuentas de prueba y aprobando la primera computadora del
+superadministrador), corre estos pasos desde PowerShell usando la cadena **directa** de Neon (sin `-pooler`) y
+**borrando siempre `Env:DATABASE_URL` al terminar**. El script `prod:arranque` nunca lee `.env.local`, pide confirmación
+exacta `SI, <host>` antes de escribir y bloquea bases locales salvo que pases `--permitir-local`.
+
+1. **Aplicar migraciones** (ver paso 4.1):
+   ```powershell
+   $env:DATABASE_URL = 'postgresql://…'; npx prisma migrate deploy; Remove-Item Env:DATABASE_URL
+   ```
+2. **Revisar el estado de la base** (solo lectura):
+   ```powershell
+   $env:DATABASE_URL = 'postgresql://…'; npm run prod:arranque -- estado; Remove-Item Env:DATABASE_URL
+   ```
+3. **Cargar o completar catálogos mínimos** (muelles con coordenadas reales, horarios, tipos de vehículo, parámetros y
+   tarifas iniciales sin pisar tarifas vigentes existentes):
+   ```powershell
+   $env:DATABASE_URL = 'postgresql://…'; npm run prod:arranque -- catalogos; Remove-Item Env:DATABASE_URL
+   ```
+   *(Si la base todavía no tiene ningún `SUPERADMIN`, las tarifas iniciales se omiten porque `fares.created_by` requiere
+   un usuario; vuelve a ejecutar `catalogos` justo después del paso 4 para completarlas.)*
+4. **Crear la cuenta del superadministrador real** (imprime la contraseña temporal una sola vez):
+   ```powershell
+   $env:DATABASE_URL = 'postgresql://…'; npm run prod:arranque -- superadmin --email tu-correo@dominio.com --nombre "Tu Nombre Completo"; Remove-Item Env:DATABASE_URL
+   ```
+   *(Si en el paso 3 faltaron tarifas por falta de `SUPERADMIN`, repite ahora `catalogos` y borra `Env:DATABASE_URL`.)*
+5. **Generar la solicitud de computadora:** abre la URL de producción en el navegador de la oficina del superadmin e
+   intenta iniciar sesión con el correo y la contraseña temporal. La app guardará la cookie de dispositivo y creará una
+   solicitud `PENDING`.
+6. **Aprobar la computadora del superadministrador** (solo aprueba pendientes de una cuenta `SUPERADMIN` activa):
+   ```powershell
+   $env:DATABASE_URL = 'postgresql://…'; npm run prod:arranque -- aprobar-computadora --email tu-correo@dominio.com; Remove-Item Env:DATABASE_URL
+   ```
+7. **Primer inicio de sesión y cambio de contraseña:** vuelve al navegador, inicia sesión en producción y cambia la
+   contraseña temporal por una definitiva.
+8. **Alta de personal y computadoras del muelle:** desde `/superadmin/personal` crea las cuentas de administradores y
+   choferes, y desde `/superadmin/computadoras` aprueba las computadoras de cada taquilla.
+9. **Configurar Brevo y probar correo real:** carga las variables `SMTP_*`, `MAIL_FROM` y `APP_URL` en Vercel (sección
+   4.3) y verifica con `npm run correo:prueba -- destino@correo.com`.
+
+*(Opcional)* Si en algún momento quedaron cuentas de prueba `@pasolanchas.test` en producción, puedes listarlas y
+desactivarlas (sin borrarlas, respetando la bitácora inmutable) cerrando sus sesiones:
+
+```powershell
+$env:DATABASE_URL = 'postgresql://…'; npm run prod:arranque -- retirar-cuentas-de-prueba; Remove-Item Env:DATABASE_URL
+$env:DATABASE_URL = 'postgresql://…'; npm run prod:arranque -- retirar-cuentas-de-prueba --confirmar; Remove-Item Env:DATABASE_URL
+```
 
 ---
 

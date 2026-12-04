@@ -1,5 +1,6 @@
 "use server";
 
+import { EMAIL_DELIVERY_FAILED_MESSAGE } from "@/application/auth/emails";
 import { InputError } from "@/application/shared/input-error";
 import { DomainError } from "@/domain/shared/domain-error";
 import { requestPasswordReset, resetPassword } from "@/lib/auth/auth";
@@ -24,8 +25,11 @@ export async function requestResetAction(
     if (error instanceof InputError) {
       return { error: error.fieldErrors.email ?? error.message, email };
     }
+    if (error instanceof DomainError) {
+      return { error: error.message, email };
+    }
     console.error("Recuperar contraseña: no se pudo completar", (error as Error).name);
-    return { error: "No pudimos enviarte el correo. Intenta de nuevo en unos minutos.", email };
+    return { error: EMAIL_DELIVERY_FAILED_MESSAGE, email };
   }
 }
 

@@ -5,10 +5,11 @@ import {
   minutesAfter,
   PASSWORD_RESET_MINUTES,
 } from "@/domain/auth/email-token";
+import { DomainError } from "@/domain/shared/domain-error";
 
 import { parseInput } from "../shared/input-error";
 import type { AuditLogger, Clock } from "../shared/ports";
-import { passwordResetEmail } from "./emails";
+import { EMAIL_DELIVERY_FAILED_MESSAGE, passwordResetEmail } from "./emails";
 import { emailSchema } from "./password-schema";
 import type { Mailer, PasswordRepository, TokenService } from "./ports";
 
@@ -54,9 +55,13 @@ export function createRequestPasswordReset(deps: RequestPasswordResetDeps) {
       entity: "user",
       entityId: account.id,
     });
-    await deps.mailer.send(
-      passwordResetEmail(email, account.fullName, deps.appUrl, token, PASSWORD_RESET_MINUTES),
-    );
+    try {
+      await deps.mailer.send(
+        passwordResetEmail(email, account.fullName, deps.appUrl, token, PASSWORD_RESET_MINUTES),
+      );
+    } catch {
+      throw new DomainError("EMAIL_DELIVERY_FAILED", EMAIL_DELIVERY_FAILED_MESSAGE);
+    }
     return { email };
   };
 }

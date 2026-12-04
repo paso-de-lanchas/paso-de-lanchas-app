@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { escapeHtml } from "./emails";
+import { EMAIL_DELIVERY_FAILED_MESSAGE, escapeHtml } from "./emails";
+import type { Mailer } from "./ports";
 import { createRegisterPassenger, RegistrationInputError } from "./register-passenger";
 import { createVerifyEmail } from "./verify-email";
 import {
+  failingMailer,
   fakeHasher,
   fakeTokens,
   fixedClock,
@@ -13,7 +15,7 @@ import {
   type MemoryAccount,
 } from "./test-doubles";
 
-function setup(accounts: MemoryAccount[] = []) {
+function setup(accounts: MemoryAccount[] = [], customMailer?: Mailer) {
   const store = memoryAccounts(accounts);
   const mailer = memoryMailer();
   const audit = memoryAudit();
@@ -23,7 +25,7 @@ function setup(accounts: MemoryAccount[] = []) {
     accounts: store.registration,
     hasher: fakeHasher,
     tokens,
-    mailer,
+    mailer: customMailer ?? mailer,
     audit,
     clock,
     appUrl: "http://localhost:3000",
@@ -132,6 +134,20 @@ describe("registro de pasajero", () => {
     await register({ ...valid, fullName: "<script>alert(1)</script>" });
     expect(mailer.sent[0].html).toContain(escapeHtml("<script>alert(1)</script>"));
     expect(mailer.sent[0].html).not.toContain("<script>");
+  });
+
+  it("si falla el envío de correo devuelve un error claro tanto para cuenta nueva como existente", async () => {
+    const { register: registerNew } = setup([], failingMailer());
+    await expect(registerNew(valid)).rejects.toMatchObject({
+      code: "EMAIL_DELIVERY_FAILED",
+      message: EMAIL_DELIVERY_FAILED_MESSAGE,
+    });
+
+    const { register: registerExisting } = setup([existing()], failingMailer());
+    await expect(registerExisting(valid)).rejects.toMatchObject({
+      code: "EMAIL_DELIVERY_FAILED",
+      message: EMAIL_DELIVERY_FAILED_MESSAGE,
+    });
   });
 });
 
