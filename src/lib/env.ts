@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+import { type SmtpConfig, validateSmtpConfig } from "@/infrastructure/auth/smtp-mailer";
+
+const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+
 // Variables de entorno del servidor, validadas al arrancar. Si falta una obligatoria,
 // la app falla de inmediato con un mensaje claro en vez de fallar a la mitad de un cobro.
 // Cuando agregues una variable: agrégala aquí, en .env.example y en Vercel.
@@ -13,11 +17,14 @@ const serverEnvSchema = z
       (v) => (v === "" ? undefined : v),
       z.string().min(32).optional(),
     ),
-    SMTP_HOST: z.string().default("localhost"),
-    SMTP_PORT: z.coerce.number().int().default(1025),
-    SMTP_USER: z.string().optional(),
-    SMTP_PASSWORD: z.string().optional(),
-    MAIL_FROM: z.string().default("Paso de Lanchas <no-responder@pasolanchas.test>"),
+    SMTP_HOST: z.preprocess(emptyToUndefined, z.string().trim().default("localhost")),
+    SMTP_PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(1025)),
+    SMTP_USER: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    SMTP_PASSWORD: z.preprocess((v) => (v === "" ? undefined : v), z.string().optional()),
+    MAIL_FROM: z.preprocess(
+      emptyToUndefined,
+      z.string().trim().default("Paso de Lanchas <no-responder@pasolanchas.test>"),
+    ),
     MP_ACCESS_TOKEN: z.string().optional(),
     MP_WEBHOOK_SECRET: z.string().optional(),
     SENTRY_DSN: z.string().optional(),
@@ -45,3 +52,20 @@ function loadEnv(): ServerEnv {
 }
 
 export const env = loadEnv();
+
+/**
+ * Configuración SMTP validada de forma diferida (al momento de enviar), para que `next build`
+ * y el arranque de la app no fallen si SMTP aún no está configurado en producción.
+ */
+export function getSmtpConfig(): SmtpConfig {
+  const config: SmtpConfig = {
+    host: env.SMTP_HOST,
+    port: env.SMTP_PORT,
+    user: env.SMTP_USER,
+    password: env.SMTP_PASSWORD,
+    from: env.MAIL_FROM,
+    isProduction: env.NODE_ENV === "production",
+  };
+  validateSmtpConfig(config);
+  return config;
+}

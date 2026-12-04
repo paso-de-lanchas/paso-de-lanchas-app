@@ -17,7 +17,13 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { config } from "dotenv";
 
 import { PrismaClient } from "../src/generated/prisma/client";
-import { DOCK_COORDINATES } from "../src/domain/map/crossing-route";
+import {
+  DEFAULT_FARES_CATALOG,
+  DEFAULT_SERVICE_HOURS,
+  DEFAULT_SYSTEM_SETTINGS,
+  DOCKS_CATALOG,
+  VEHICLE_TYPES_CATALOG,
+} from "./catalog-data";
 
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
@@ -33,55 +39,41 @@ async function main() {
   const now = new Date();
 
   // --- Muelles (coordenadas reales de OpenStreetMap; se actualizan si ya existían)
-  const coa = await prisma.dock.upsert({
-    where: { code: "COA" },
-    update: {
-      name: "Coatzacoalcos",
-      latitude: DOCK_COORDINATES.COA.latitude.toFixed(6),
-      longitude: DOCK_COORDINATES.COA.longitude.toFixed(6),
-    },
-    create: {
-      code: "COA",
-      name: "Coatzacoalcos",
-      latitude: DOCK_COORDINATES.COA.latitude.toFixed(6),
-      longitude: DOCK_COORDINATES.COA.longitude.toFixed(6),
-    },
-  });
-  const val = await prisma.dock.upsert({
-    where: { code: "VAL" },
-    update: {
-      name: "Villa Allende",
-      latitude: DOCK_COORDINATES.VAL.latitude.toFixed(6),
-      longitude: DOCK_COORDINATES.VAL.longitude.toFixed(6),
-    },
-    create: {
-      code: "VAL",
-      name: "Villa Allende",
-      latitude: DOCK_COORDINATES.VAL.latitude.toFixed(6),
-      longitude: DOCK_COORDINATES.VAL.longitude.toFixed(6),
-    },
-  });
+  const docksByCode = new Map<string, { id: string; code: string }>();
+  for (const dockData of DOCKS_CATALOG) {
+    const dock = await prisma.dock.upsert({
+      where: { code: dockData.code },
+      update: {
+        name: dockData.name,
+        latitude: dockData.latitude,
+        longitude: dockData.longitude,
+      },
+      create: dockData,
+    });
+    docksByCode.set(dock.code, dock);
+  }
+  const coa = docksByCode.get("COA")!;
+  const val = docksByCode.get("VAL")!;
 
   // --- Horario de servicio (06:00 a 22:00 todos los días, a confirmar)
   for (const dock of [coa, val]) {
-    for (let weekday = 0; weekday <= 6; weekday++) {
+    for (const weekday of DEFAULT_SERVICE_HOURS.weekdays) {
       await prisma.serviceHour.upsert({
         where: { dockId_weekday: { dockId: dock.id, weekday } },
         update: {},
         create: {
           dockId: dock.id,
           weekday,
-          opensAt: new Date("1970-01-01T06:00:00Z"),
-          closesAt: new Date("1970-01-01T22:00:00Z"),
+          opensAt: new Date(DEFAULT_SERVICE_HOURS.opensAtIso),
+          closesAt: new Date(DEFAULT_SERVICE_HOURS.closesAtIso),
         },
       });
     }
   }
 
   // --- Tipos de vehículo (transbordador)
-  const vehicleTypeNames = ["Automóvil", "Motocicleta", "Camioneta", "Bicicleta"];
   const vehicleTypes = new Map<string, number>();
-  for (const name of vehicleTypeNames) {
+  for (const name of VEHICLE_TYPES_CATALOG) {
     const vt = await prisma.vehicleType.upsert({ where: { name }, update: {}, create: { name } });
     vehicleTypes.set(name, vt.id);
   }
@@ -254,50 +246,18 @@ async function main() {
   // --- Tarifas vigentes (de ejemplo; transbordador según prensa: $15 auto, $5 moto, $1 peatón)
   if ((await prisma.fare.count()) === 0) {
     await prisma.fare.createMany({
-      data: [
-        { vesselKind: "BOAT", category: "GENERAL", amount: "10.00", createdById: superadmin.id },
-        { vesselKind: "BOAT", category: "STUDENT", amount: "5.00", createdById: superadmin.id },
-        { vesselKind: "BOAT", category: "INAPAM", amount: "5.00", createdById: superadmin.id },
-        { vesselKind: "FERRY", category: "PEDESTRIAN", amount: "1.00", createdById: superadmin.id },
-        {
-          vesselKind: "FERRY",
-          category: "VEHICLE",
-          vehicleTypeId: vehicleTypes.get("Automóvil"),
-          amount: "15.00",
-          createdById: superadmin.id,
-        },
-        {
-          vesselKind: "FERRY",
-          category: "VEHICLE",
-          vehicleTypeId: vehicleTypes.get("Motocicleta"),
-          amount: "5.00",
-          createdById: superadmin.id,
-        },
-        {
-          vesselKind: "FERRY",
-          category: "VEHICLE",
-          vehicleTypeId: vehicleTypes.get("Camioneta"),
-          amount: "20.00",
-          createdById: superadmin.id,
-        },
-      ],
+      data: DEFAULT_FARES_CATALOG.map((fare) => ({
+        vesselKind: fare.vesselKind,
+        category: fare.category,
+        vehicleTypeId: fare.vehicleTypeName ? vehicleTypes.get(fare.vehicleTypeName) : undefined,
+        amount: fare.amount,
+        createdById: superadmin.id,
+      })),
     });
   }
 
   // --- Reglas configurables
-  const settings: Record<string, unknown> = {
-    max_tickets_per_sale: 5, // PENDIENTE: definir con el equipo
-    qr_step_seconds: 30,
-    topup_min: 10,
-    topup_max: 2000,
-    session_timeout_minutes_staff: 30,
-    max_failed_logins: 5,
-    lockout_minutes: 15, // bloqueo temporal del personal tras los intentos fallidos
-    crossing_minutes: 10,
-    max_trip_minutes: 60, // más de esto en tránsito dispara el aviso al admin (RF-076)
-  };
-
-  for (const [key, value] of Object.entries(settings)) {
+  for (const [key, value] of Object.entries(DEFAULT_SYSTEM_SETTINGS)) {
     await prisma.systemSetting.upsert({
       where: { key },
       update: {},
@@ -313,16 +273,6 @@ async function main() {
         createdById: adminCoa.id,
       },
     });
-
-  // PENDIENTE: confirmar en campo con operación de muelles
-  await prisma.systemSetting.upsert({
-    where: { key: "max_boarding_minutes" },
-    update: {},
-    create: {
-      key: "max_boarding_minutes",
-      value: { minutes: 20 },
-    },
-  });
 
   console.log("Datos de ejemplo cargados.");
 }

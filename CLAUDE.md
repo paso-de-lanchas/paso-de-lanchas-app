@@ -141,6 +141,13 @@ repositorio:
   `/admin/avisos` conservando el selector de íconos de clima y la compatibilidad con `avisos.spec.ts`; y mapa en vivo
   del admin (`/admin/mapa`) en 2 columnas con lista lateral, ocupación, chofer y alerta cuando un viaje supera
   `max_trip_minutes`.
+- **Correo real con Brevo y arranque seguro de producción (2026-12-03):** envío SMTP endurecido en
+  `src/infrastructure/auth/smtp-mailer.ts` y `src/lib/env.ts` (validación diferida al enviar para no romper `next build`,
+  STARTTLS en 587, `secure` en 465, timeouts de 10 s y logs sin contraseñas ni contenido); fallos de envío en registro y
+  recuperación muestran mensaje claro sin revelar correos existentes, y en avisos de contraseña cambiada no deshacen la
+  operación; script `npm run correo:prueba` y script `npm run prod:arranque` (`scripts/prod-setup.ts`, lógica pura en
+  `src/lib/prod-setup.ts` y catálogos compartidos en `prisma/catalog-data.ts`) para diagnosticar Neon, cargar catálogos,
+  crear el superadmin inicial, aprobar su primera computadora y retirar cuentas `@pasolanchas.test`.
 
 ## Stack (versiones instaladas)
 
@@ -211,6 +218,8 @@ npm run db:seed            datos de ejemplo (cuentas de prueba al inicio de pris
 npm run dev:simular-viaje   simula una lancha cruzando (mapa en vivo); -- --terminar la detiene
 npm run dev:demo            prepara escenario realista en desarrollo y simula GPS en vivo (Ctrl+C para parar)
 npm run dev:aprobar-computadoras  autoriza en la BD local las computadoras pendientes (-- correo: solo las de esa cuenta)
+npm run correo:prueba      envía un correo de prueba con la configuración SMTP actual (-- destino@correo.com)
+npm run prod:arranque      arranque seguro de producción en Neon (estado, catalogos, superadmin, aprobar-computadora, retirar-cuentas-de-prueba)
 npm run db:studio          ver/editar datos locales con Prisma Studio
 npm run db:test:prepare    migra la BD de pruebas
 npm run check              lint + tipos + pruebas (córrelo antes de cada PR)
@@ -282,6 +291,7 @@ npm run format             Prettier
 | 2026-12-03 | Omar (con Claude) | Mi cuenta: botón rojo "Cerrar sesión" junto al nombre y correo (`LogoutButton variant="danger"`; en celular solo el ícono, con el texto para lectores de pantalla) |
 | 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 1 (operación diaria) y Reportes (#75): marco con barra superior azul marino y navegación agrupada, tablero `/admin`, taquilla (`/admin/taquilla` con contadores, cambio e impresión), operación y lista de pasajeros (`/admin/operacion/[id]` con filtros, teléfono enmascarado y CSV), recargas (`/admin/recargas` con QR, cambio y últimas recargas del turno), corte de caja (`/admin/caja` con conteo declarado, diferencia y migración `20261203120000_conteo_corte_de_caja`), y Reportes (`/admin/reportes` con agregaciones en hora de México, gráficas SVG accesibles y CSV protegido); inventario en `docs/rediseno/admin-inventario.md` |
 | 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 2 (gestión del muelle) y arqueo ciego: arqueo ciego en `/admin/caja` (`evaluateBlindCount` en `cash-desk.ts`, sin revelar esperado antes del conteo y nota obligatoria en diferencias), flota (`/admin/flota` con `VesselIcon`, KPIs, chofer/operación en vivo y bloqueo de cambio de estado en tránsito), choferes (`/admin/choferes` con viajes de hoy, en viaje ahora e historial de viajes), tarifas (`/admin/tarifas` con vigencia programable, confirmación Antes → Después y autor en historial), descuentos (`/admin/descuentos` con vista maestro-detalle, aprobados vigentes/por vencer y bitácora transaccional), horario semanal + suspensión + servicio extraordinario unificados con avisos en `/admin/avisos`, mapa en vivo del admin en 2 columnas con alertas de `max_trip_minutes`, `dev-demo.ts` enriquecido y nueva E2E `flota.spec.ts` |
+| 2026-12-03 | Omar (con Claude y Antigravity) | Correo real con Brevo (SMTP con STARTTLS, timeouts de 10 s, validación diferida en producción, manejo de fallos sin 500 ni deshacer cambios de contraseña y `npm run correo:prueba`) y arranque seguro de producción (`npm run prod:arranque`, lógica pura en `src/lib/prod-setup.ts` y catálogos compartidos en `prisma/catalog-data.ts`) |
 
 ## Registro de errores y soluciones
 
@@ -322,6 +332,7 @@ npm run format             Prettier
 | 2026-12-03 | El mensaje "Turno cerrado. Efectivo a entregar…" desaparece al cerrar la caja | `CloseShiftButton` tenía `key={activeShift?.id}`: al cerrarse el turno cambiaba la `key` y React lo volvía a montar, perdiendo el estado | Sin `key` que cambie con los datos en componentes que muestran el resultado de su propia acción |
 | 2026-12-03 | "Hydration failed" en `/admin/reportes` | Los `<title>` de las gráficas SVG mezclaban texto y variables (`{day.label}: Saldo {…}`); React 19 necesita una sola cadena dentro de `<title>` | Usar una plantilla: `<title>{`${a}: ${b}`}</title>` |
 | 2026-12-03 | Vercel no aplicaba las migraciones (Neon sin `announcements.icon` ni `cash_shifts.counted_cash`) | El *Build Command* era el predeterminado (`npm run build` → `next build`); `docs/ENTORNO_DESARROLLO.md` decía que migraba | Aplicadas a mano con la cadena directa de Neon y *Build Command* nuevo que migra solo en `VERCEL_ENV=production` (ver la guía) |
+| 2026-12-03 | En producción no se podía iniciar sesión ni registrarse | sin SMTP real (`SMTP_HOST=localhost` por defecto) y sin forma de aprobar la primera computadora del superadmin | Brevo por SMTP y `npm run prod:arranque` |
 
 
 ## Datos pendientes de confirmar en campo

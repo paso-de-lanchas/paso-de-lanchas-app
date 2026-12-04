@@ -82,7 +82,17 @@ export function createResetPassword(deps: ResetPasswordDeps) {
     });
     const account = await deps.passwords.findById(record.userId);
     if (account) {
-      await deps.mailer.send(passwordChangedEmail(account.email, account.fullName, deps.appUrl));
+      try {
+        await deps.mailer.send(passwordChangedEmail(account.email, account.fullName, deps.appUrl));
+      } catch {
+        // El correo es solo un aviso: un fallo de envío no deshace el cambio de contraseña.
+        await deps.audit.log({
+          userId: record.userId,
+          action: "PASSWORD_CHANGED_EMAIL_FAILED",
+          entity: "user",
+          entityId: record.userId,
+        });
+      }
     }
   };
 }

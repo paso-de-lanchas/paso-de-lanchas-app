@@ -76,6 +76,16 @@ export function createChangePassword(deps: ChangePasswordDeps) {
       entity: "user",
       entityId: session.userId,
     });
-    await deps.mailer.send(passwordChangedEmail(account.email, account.fullName, deps.appUrl));
+    try {
+      await deps.mailer.send(passwordChangedEmail(account.email, account.fullName, deps.appUrl));
+    } catch {
+      // El correo es solo un aviso: un fallo de envío no deshace el cambio de contraseña.
+      await deps.audit.log({
+        userId: session.userId,
+        action: "PASSWORD_CHANGED_EMAIL_FAILED",
+        entity: "user",
+        entityId: session.userId,
+      });
+    }
   };
 }

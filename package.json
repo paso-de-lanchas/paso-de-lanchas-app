@@ -28,7 +28,9 @@
     "postinstall": "prisma generate",
     "check": "npm run lint && npm run typecheck && npm test",
     "dev:simular-viaje": "tsx scripts/dev-simular-viaje.ts",
-    "dev:demo": "tsx scripts/dev-demo.ts"
+    "dev:demo": "tsx scripts/dev-demo.ts",
+    "correo:prueba": "tsx scripts/mail-test.ts",
+    "prod:arranque": "tsx scripts/prod-setup.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

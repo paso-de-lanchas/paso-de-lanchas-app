@@ -2,12 +2,14 @@ import { z } from "zod";
 
 import { EMAIL_VERIFICATION_HOURS, emailTokenExpiresAt } from "@/domain/auth/email-token";
 import { normalizeMexicanPhone } from "@/domain/auth/phone";
+import { DomainError } from "@/domain/shared/domain-error";
 
 import { InputError, parseInput } from "../shared/input-error";
 import type { AuditLogger, Clock } from "../shared/ports";
-import { alreadyRegisteredEmail, verificationEmail } from "./emails";
+import { alreadyRegisteredEmail, EMAIL_DELIVERY_FAILED_MESSAGE, verificationEmail } from "./emails";
 import { emailSchema, newPasswordSchema } from "./password-schema";
 import type {
+  EmailMessage,
   Mailer,
   PassengerRegistrationRepository,
   PasswordHasher,
@@ -57,6 +59,14 @@ export interface RegisterDeps {
   appUrl: string;
 }
 
+async function sendEmailOrFail(mailer: Mailer, message: EmailMessage): Promise<void> {
+  try {
+    await mailer.send(message);
+  } catch {
+    throw new DomainError("EMAIL_DELIVERY_FAILED", EMAIL_DELIVERY_FAILED_MESSAGE);
+  }
+}
+
 /**
  * Registro de pasajero (RF-001, RF-002). Solo crea pasajeros: no existe forma pública de
  * crear personal (RF-007). La respuesta es la misma aunque el correo ya esté registrado,
@@ -96,7 +106,8 @@ export function createRegisterPassenger(deps: RegisterDeps) {
         entity: "user",
         entityId: created.id,
       });
-      await deps.mailer.send(
+      await sendEmailOrFail(
+        deps.mailer,
         verificationEmail(email, fullName, deps.appUrl, token, EMAIL_VERIFICATION_HOURS),
       );
       return { email };
@@ -112,11 +123,15 @@ export function createRegisterPassenger(deps: RegisterDeps) {
         tokenHash,
         expiresAt,
       });
-      await deps.mailer.send(
+      await sendEmailOrFail(
+        deps.mailer,
         verificationEmail(email, account.fullName, deps.appUrl, token, EMAIL_VERIFICATION_HOURS),
       );
     } else if (account) {
-      await deps.mailer.send(alreadyRegisteredEmail(email, account.fullName, deps.appUrl));
+      await sendEmailOrFail(
+        deps.mailer,
+        alreadyRegisteredEmail(email, account.fullName, deps.appUrl),
+      );
     }
     return { email };
   };

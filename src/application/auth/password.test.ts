@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { InputError } from "../shared/input-error";
 import { createChangePassword } from "./change-password";
+import { EMAIL_DELIVERY_FAILED_MESSAGE } from "./emails";
+import type { Mailer } from "./ports";
 import { createRequestPasswordReset } from "./request-password-reset";
 import { createResetPassword } from "./reset-password";
 import {
+  failingMailer,
   fakeHasher,
   fakeTokens,
   fixedClock,
@@ -30,7 +33,7 @@ function account(overrides: Partial<MemoryAccount> = {}): MemoryAccount {
   };
 }
 
-function setup(accountsList: MemoryAccount[] = [account()]) {
+function setup(accountsList: MemoryAccount[] = [account()], customMailer?: Mailer) {
   const clock = fixedClock("2026-11-22T12:00:00Z");
   const sessions = [
     { userId: "u-1", tokenHash: "sha256:celular" },
@@ -41,7 +44,13 @@ function setup(accountsList: MemoryAccount[] = [account()]) {
   const mailer = memoryMailer();
   const audit = memoryAudit();
   const tokens = fakeTokens();
-  const common = { passwords: store.passwords, tokens, mailer, audit, appUrl: APP_URL };
+  const common = {
+    passwords: store.passwords,
+    tokens,
+    mailer: customMailer ?? mailer,
+    audit,
+    appUrl: APP_URL,
+  };
   return {
     ...store,
     clock,
@@ -115,6 +124,14 @@ describe("pedir enlace para recuperar la contraseña (RF-005)", () => {
       fieldErrors: { email: "Escribe un correo válido." },
     });
   });
+
+  it("si falla el envío del enlace devuelve un error claro", async () => {
+    const { request } = setup([account()], failingMailer());
+    await expect(request({ email: "ana@pasolanchas.test" })).rejects.toMatchObject({
+      code: "EMAIL_DELIVERY_FAILED",
+      message: EMAIL_DELIVERY_FAILED_MESSAGE,
+    });
+  });
 });
 
 describe("elegir contraseña nueva con el enlace (RF-005)", () => {
@@ -170,6 +187,31 @@ describe("elegir contraseña nueva con el enlace (RF-005)", () => {
       reset(token, { password: "nueva-2026", confirmPassword: "otra-2026" }),
     ).rejects.toMatchObject({ fieldErrors: { confirmPassword: "Las contraseñas no coinciden." } });
     expect(tokens[0].usedAt).toBeNull();
+  });
+
+  it("si falla el aviso por correo al restablecer, conserva el cambio y registra el fallo", async () => {
+    const { request, mailer, passwords, emailTokens, accounts, audit, clock } = setup();
+    await request({ email: "ana@pasolanchas.test" });
+    const token = tokenFromLastEmail(mailer);
+
+    const resetWithBrokenMail = createResetPassword({
+      passwords,
+      emailTokens,
+      hasher: fakeHasher,
+      tokens: fakeTokens(),
+      mailer: failingMailer(),
+      audit,
+      clock,
+      appUrl: APP_URL,
+    });
+
+    await expect(resetWithBrokenMail(token, newPassword)).resolves.toBeUndefined();
+    expect(accounts[0].passwordHash).toBe("hash:nueva-2026");
+    expect(audit.entries.map((e) => e.action)).toEqual([
+      "PASSWORD_RESET_REQUESTED",
+      "PASSWORD_RESET",
+      "PASSWORD_CHANGED_EMAIL_FAILED",
+    ]);
   });
 });
 
@@ -241,5 +283,23 @@ describe("cambiar la contraseña desde la cuenta (RF-006, RF-013)", () => {
         confirmPassword: "nueva-2026",
       }),
     ).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+  });
+
+  it("si falla el aviso por correo al cambiar la contraseña, no deshace el cambio y lo registra", async () => {
+    const { change, accounts, sessions, audit } = setup([account()], failingMailer());
+    await expect(
+      change(session, {
+        currentPassword: "vieja-123",
+        password: "nueva-2026",
+        confirmPassword: "nueva-2026",
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(accounts[0].passwordHash).toBe("hash:nueva-2026");
+    expect(sessions.map((s) => s.tokenHash)).toEqual(["sha256:celular", "sha256:otra-persona"]);
+    expect(audit.entries.map((e) => e.action)).toEqual([
+      "PASSWORD_CHANGED",
+      "PASSWORD_CHANGED_EMAIL_FAILED",
+    ]);
   });
 });

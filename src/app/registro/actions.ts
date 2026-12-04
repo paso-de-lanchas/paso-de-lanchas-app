@@ -1,6 +1,8 @@
 "use server";
 
+import { EMAIL_DELIVERY_FAILED_MESSAGE } from "@/application/auth/emails";
 import { RegistrationInputError, type RegisterField } from "@/application/auth/register-passenger";
+import { DomainError } from "@/domain/shared/domain-error";
 import { registerPassenger } from "@/lib/auth/auth";
 
 export interface RegisterState {
@@ -33,10 +35,13 @@ export async function registerAction(
     if (error instanceof RegistrationInputError) {
       return { fieldErrors: error.fieldErrors, error: error.message, values };
     }
+    if (error instanceof DomainError) {
+      return { error: error.message, values };
+    }
     // Lo más probable: falló el envío del correo. Se registra sin datos personales.
     console.error("Registro: no se pudo completar", (error as Error).name);
     return {
-      error: "No pudimos enviarte el correo. Intenta de nuevo en unos minutos.",
+      error: EMAIL_DELIVERY_FAILED_MESSAGE,
       values,
     };
   }

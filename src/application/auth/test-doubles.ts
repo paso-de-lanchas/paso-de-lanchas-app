@@ -25,6 +25,14 @@ export function memoryMailer(): Mailer & { sent: EmailMessage[] } {
   return { sent, send: async (message) => void sent.push(message) };
 }
 
+export function failingMailer(reason = "SMTP no disponible"): Mailer {
+  return {
+    send: async () => {
+      throw new Error(reason);
+    },
+  };
+}
+
 export interface MemoryAccount {
   id: string;
   email: string;
