@@ -1,7 +1,10 @@
 "use client";
 
+import { AlertTriangle, MapPinOff, Radio, WifiOff } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import type { GeoPoint } from "@/domain/map/live-position";
 
 const SEND_EVERY_MS = 4000;
 const MIN_POINT_GAP_MS = 3000;
@@ -21,12 +24,25 @@ type Point = {
 type GpsState = "waiting" | "ok" | "denied" | "error";
 type LinkState = "ok" | "offline" | "expired" | "stopped";
 
-export function TripTracker({ departureId }: { departureId: string }) {
+export interface TripTrackerProps {
+  departureId: string;
+  /** Reloj en ms provisto por la vista padre (actualizado cada 1 s) para "último envío hace N s". */
+  nowMs: number;
+  /** Notifica la última coordenada válida al mini mapa del recorrido. */
+  onPositionUpdate?: (position: GeoPoint & { speedKmh?: number }) => void;
+}
+
+export function TripTracker({ departureId, nowMs, onPositionUpdate }: TripTrackerProps) {
   const router = useRouter();
   const [gps, setGps] = useState<GpsState>("waiting");
   const [link, setLink] = useState<LinkState>("ok");
   const [pending, setPending] = useState(0);
-  const [sent, setSent] = useState(0);
+  const [lastSentAt, setLastSentAt] = useState<number | null>(null);
+
+  const onPositionUpdateRef = useRef(onPositionUpdate);
+  useEffect(() => {
+    onPositionUpdateRef.current = onPositionUpdate;
+  }, [onPositionUpdate]);
 
   useEffect(() => {
     const queue: Point[] = [];
@@ -40,15 +56,17 @@ export function TripTracker({ departureId }: { departureId: string }) {
     const watchId = navigator.geolocation?.watchPosition(
       (position) => {
         setGps("ok");
+        const { latitude, longitude, accuracy, speed, heading } = position.coords;
+        const speedKmh = speed != null && !Number.isNaN(speed) ? speed * 3.6 : undefined;
+        onPositionUpdateRef.current?.({ latitude, longitude, speedKmh });
+
         if (position.timestamp - lastPointAt < MIN_POINT_GAP_MS) return;
         lastPointAt = position.timestamp;
-        const { latitude, longitude, accuracy, speed, heading } = position.coords;
-        console.log("GPS", position.timestamp);
         queue.push({
           latitude,
           longitude,
           accuracyMeters: accuracy,
-          speedKmh: speed != null ? speed * 3.6 : undefined,
+          speedKmh,
           heading: heading != null && !Number.isNaN(heading) ? heading : undefined,
           recordedAt: position.timestamp,
         });
@@ -79,7 +97,7 @@ export function TripTracker({ departureId }: { departureId: string }) {
         if (response.ok) {
           queue.splice(0, batch.length);
           setLink("ok");
-          setSent((n) => n + batch.length);
+          setLastSentAt(Date.now());
         } else if (response.status === 401) {
           stopped = true;
           setLink("expired");
@@ -118,7 +136,9 @@ export function TripTracker({ departureId }: { departureId: string }) {
     document.addEventListener("visibilitychange", onVisibility);
 
     const onOffline = () => setLink((current) => (current === "ok" ? "offline" : current));
+    const onOnline = () => void flush();
     window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
 
     return () => {
       stopped = true;
@@ -126,33 +146,132 @@ export function TripTracker({ departureId }: { departureId: string }) {
       clearInterval(intervalId);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
       void wakeLock?.release();
     };
   }, [departureId, router]);
 
-  const problems: string[] = [];
-  if (gps === "denied") problems.push("Sin GPS: permite el acceso a tu ubicación en el navegador.");
-  else if (gps === "error") problems.push("Sin GPS: no se recibe tu ubicación. Revisa la señal.");
-  if (link === "offline")
-    problems.push("Sin conexión: guardando tu ubicación para enviarla al volver.");
-  if (link === "expired")
-    problems.push("Tu sesión venció. Vuelve a iniciar sesión para seguir compartiendo.");
-  if (link === "stopped") problems.push("Se dejó de compartir la ubicación de este viaje.");
+  const secondsSinceLastSent =
+    lastSentAt !== null ? Math.max(0, Math.floor((nowMs - lastSentAt) / 1000)) : null;
 
+  const queueBadge =
+    pending > 0 ? (
+      <p className="mt-1.5 inline-flex items-center rounded-full bg-black/10 px-2.5 py-0.5 text-xs font-bold tabular-nums">
+        Cola sin conexión: {pending} {pending === 1 ? "punto" : "puntos"}
+      </p>
+    ) : null;
+
+  if (link === "expired") {
+    return (
+      <div
+        role="alert"
+        aria-label="Sesión vencida"
+        className="bg-danger-bg text-danger-ink flex items-start gap-3 rounded-2xl border-2 border-[#a32020] p-4"
+      >
+        <AlertTriangle className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+        <div className="space-y-0.5">
+          <p className="text-base font-bold">Tu sesión venció</p>
+          <p className="text-sm">
+            Vuelve a iniciar sesión para seguir compartiendo tu ubicación con los pasajeros.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (link === "stopped") {
+    return (
+      <div
+        role="alert"
+        aria-label="Ubicación detenida"
+        className="bg-warning-bg text-warning-ink flex items-start gap-3 rounded-2xl border-2 border-[#9a5b00] p-4"
+      >
+        <AlertTriangle className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+        <div className="space-y-0.5">
+          <p className="text-base font-bold">Se dejó de compartir la ubicación</p>
+          <p className="text-sm">El viaje ya no está activo o cambió de estado en el servidor.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (gps === "denied") {
+    return (
+      <div
+        role="alert"
+        aria-label="Permiso de ubicación denegado"
+        className="bg-danger-bg text-danger-ink flex items-start gap-3 rounded-2xl border-2 border-[#a32020] p-4"
+      >
+        <MapPinOff className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+        <div className="space-y-1">
+          <p className="text-base font-bold">Permiso de ubicación denegado</p>
+          <p className="text-sm leading-snug">
+            Para que los pasajeros vean la lancha en el mapa, abre los ajustes del navegador (o el
+            ícono del candado en la barra de direcciones), permite <strong>Ubicación</strong> para
+            este sitio y recarga la pantalla.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (gps === "error" || link === "offline") {
+    return (
+      <div
+        role="alert"
+        aria-label="Sin señal de GPS o de datos"
+        className="bg-warning-bg text-warning-ink flex items-start gap-3 rounded-2xl border-2 border-[#9a5b00] p-4"
+      >
+        <WifiOff className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+        <div className="space-y-0.5">
+          <p className="text-base font-bold">Sin señal de GPS o de datos</p>
+          <p className="text-sm leading-snug">
+            Los pasajeros ven tu última ubicación. Se enviará de nuevo en cuanto regrese la señal.
+          </p>
+          {queueBadge}
+        </div>
+      </div>
+    );
+  }
+
+  if (gps === "ok") {
+    return (
+      <div
+        role="status"
+        aria-label="Estado de ubicación"
+        className="bg-success-bg text-success-ink flex items-center gap-3 rounded-2xl p-4"
+      >
+        <span
+          aria-hidden="true"
+          className="live-dot-pulse size-3.5 shrink-0 rounded-full bg-[#1e6b3a]"
+        />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="text-base font-bold">Compartiendo tu ubicación</p>
+          <p className="text-sm tabular-nums">
+            {secondsSinceLastSent !== null
+              ? `GPS activo · último envío hace ${secondsSinceLastSent} s`
+              : "GPS activo · enviando ubicación…"}
+          </p>
+          {queueBadge}
+        </div>
+      </div>
+    );
+  }
+
+  // gps === "waiting" && link === "ok"
   return (
-    <div className="border-line space-y-2 rounded-xl border bg-white p-4">
-      <p className="text-ink font-bold">
-        {gps === "ok" && link === "ok" ? "Compartiendo tu ubicación" : "Revisa tu ubicación"}
-      </p>
-      {problems.map((text) => (
-        <p key={text} role="alert" className="text-sm font-medium text-red-700">
-          {text}
+    <div
+      role="status"
+      aria-label="Estado de ubicación"
+      className="border-line text-ink flex items-center gap-3 rounded-2xl border bg-white p-4"
+    >
+      <Radio className="text-brand-accent size-5 shrink-0" aria-hidden="true" />
+      <div className="space-y-0.5">
+        <p className="text-base font-bold">Activando señal de GPS…</p>
+        <p className="text-ink-muted text-sm">
+          Permite el acceso a tu ubicación si el navegador lo solicita.
         </p>
-      ))}
-      <p className="text-ink-muted text-xs">
-        Enviados: {sent} · Pendientes: {pending}. Deja esta pantalla encendida y abierta durante el
-        cruce.
-      </p>
+      </div>
     </div>
   );
 }

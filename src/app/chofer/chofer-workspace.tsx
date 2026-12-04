@@ -1,0 +1,495 @@
+"use client";
+
+import {
+  Car,
+  Check,
+  ChevronDown,
+  Clock,
+  History,
+  LoaderCircle,
+  MapPin,
+  Play,
+  Ship,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, useTransition } from "react";
+
+import type { DriverTodayTripsView, DriverVesselView } from "@/application/trips/driver-views";
+import { VesselIcon } from "@/components/fleet/vessel-icon";
+import { LogoutButton } from "@/components/logout-button";
+import type { VesselStatus } from "@/domain/fleet/vessel";
+import { formatTripTimer } from "@/domain/trips/trip-rules";
+
+import { startTripAction, type FinishedTripSummary } from "./actions";
+import { ActiveTripView } from "./active-trip-view";
+
+const POLL_MS = 10_000;
+
+const VESSEL_STATUS_BADGE: Record<
+  Exclude<VesselStatus, "ACTIVE">,
+  { label: string; cls: string }
+> = {
+  MAINTENANCE: { label: "En mantenimiento", cls: "bg-warning-bg text-warning-ink" },
+  SEIZED: { label: "Embargada", cls: "bg-danger-bg text-danger-ink" },
+  OUT_OF_SERVICE: { label: "Fuera de servicio", cls: "bg-surface text-ink-muted" },
+};
+
+function resolveBadge(vessel: DriverVesselView): { label: string; cls: string } {
+  if (vessel.status !== "ACTIVE") {
+    return VESSEL_STATUS_BADGE[vessel.status];
+  }
+  switch (vessel.departure?.status) {
+    case "BOARDING":
+      return { label: "Abordando", cls: "bg-success-bg text-success-ink" };
+    case "BOARDING_CLOSED":
+      return { label: "Abordaje cerrado", cls: "bg-warning-bg text-warning-ink" };
+    case "IN_TRANSIT":
+      return { label: "En tránsito", cls: "bg-brand-accent text-white" };
+    case "QUEUED":
+      return { label: "En fila", cls: "bg-sky-100 text-brand" };
+    default:
+      return { label: "Sin salida", cls: "bg-surface text-ink-muted" };
+  }
+}
+
+interface ChoferWorkspaceProps {
+  driverName: string;
+  initialVessels: DriverVesselView[];
+  initialTodayTrips: DriverTodayTripsView;
+  crossingMinutes: number;
+  maxTripMinutes: number;
+  serverNowIso: string;
+}
+
+export function ChoferWorkspace({
+  driverName,
+  initialVessels,
+  initialTodayTrips,
+  crossingMinutes,
+  maxTripMinutes,
+  serverNowIso,
+}: ChoferWorkspaceProps) {
+  const router = useRouter();
+  const [vessels, setVessels] = useState<DriverVesselView[]>(initialVessels);
+  const [todayTrips, setTodayTrips] = useState<DriverTodayTripsView>(initialTodayTrips);
+  const [finishedSummary, setFinishedSummary] = useState<FinishedTripSummary | null>(null);
+  const [startingId, setStartingId] = useState<string | null>(null);
+  const [startError, setStartError] = useState<{ vesselId: string; message: string } | null>(null);
+  const [pendingStart, startStartTransition] = useTransition();
+
+  const inTransitVessel = vessels.find((v) => v.canFinish && v.departure !== null) ?? null;
+
+  const refreshFromServer = useCallback(async () => {
+    try {
+      const response = await fetch("/api/chofer/embarcaciones", { cache: "no-store" });
+      if (!response.ok) return;
+      const body = (await response.json()) as {
+        vessels: DriverVesselView[];
+        todayTrips: DriverTodayTripsView;
+      };
+      setVessels(body.vessels);
+      setTodayTrips(body.todayTrips);
+    } catch {
+      // Sin red: se conserva el último estado conocido sin interrumpir al chofer.
+    }
+  }, []);
+
+  // Actualización periódica ligera cada 10 s mientras está en "Mis embarcaciones" y visible.
+  useEffect(() => {
+    if (inTransitVessel || finishedSummary) return;
+
+    const tick = () => {
+      if (document.visibilityState === "visible") void refreshFromServer();
+    };
+    const intervalId = setInterval(tick, POLL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refreshFromServer();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [inTransitVessel, finishedSummary, refreshFromServer]);
+
+  function handleStartTrip(vessel: DriverVesselView) {
+    const dep = vessel.departure;
+    if (!dep) return;
+
+    if (vessel.availableSeats !== null && vessel.availableSeats > 0) {
+      const seatsText =
+        vessel.availableSeats === 1 ? "1 lugar libre" : `${vessel.availableSeats} lugares libres`;
+      const confirmed = window.confirm(
+        `Todavía queda${vessel.availableSeats === 1 ? "" : "n"} ${seatsText} (${dep.occupiedSeats} de ${dep.passengerCapacity} a bordo). ¿Iniciar viaje ahora? Se cerrará el abordaje y se compartirá tu ubicación.`,
+      );
+      if (!confirmed) return;
+    }
+
+    setStartError(null);
+    setStartingId(vessel.vesselId);
+    startStartTransition(async () => {
+      const result = await startTripAction(dep.id);
+      setStartingId(null);
+      if (!result.ok) {
+        setStartError({ vesselId: vessel.vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function handleTripFinished(summary: FinishedTripSummary) {
+    setFinishedSummary(summary);
+    void refreshFromServer();
+    router.refresh();
+  }
+
+  function handleBackToVessels() {
+    setFinishedSummary(null);
+    void refreshFromServer();
+    router.refresh();
+  }
+
+  // 1) Vista "Viaje terminado"
+  if (finishedSummary) {
+    const returnRoute = `${finishedSummary.returnOriginDockName} → ${finishedSummary.returnDestinationDockName}`;
+    const returnDetail =
+      finishedSummary.returnStatus === "BOARDING"
+        ? `${finishedSummary.vesselName} quedó abordando de inmediato en el Muelle ${finishedSummary.returnOriginDockName}.`
+        : `${finishedSummary.vesselName} quedó en la fila del Muelle ${finishedSummary.returnOriginDockName}${
+            finishedSummary.returnQueuePosition !== null
+              ? `, posición ${finishedSummary.returnQueuePosition}`
+              : ""
+          }. El administrador de ese muelle empezará a abordar.`;
+
+    return (
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-5 px-4 pt-[max(env(safe-area-inset-top),1.5rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]">
+        <div className="boarded-enter flex flex-col items-center gap-3 pt-6 text-center">
+          <div className="flex size-[72px] items-center justify-center rounded-full bg-[#1e6b3a] text-white shadow-[0_6px_18px_rgb(30_107_58/0.28)]">
+            <Check className="size-10 stroke-[2.6]" aria-hidden="true" />
+          </div>
+          <h1 className="font-heading text-ink text-[26px] leading-tight font-bold tracking-[-0.02em]">
+            Viaje terminado
+          </h1>
+          <p className="text-ink-muted text-[15px] tabular-nums">
+            Duración {formatTripTimer(finishedSummary.durationSeconds)} ·{" "}
+            {finishedSummary.occupiedSeats}{" "}
+            {finishedSummary.occupiedSeats === 1 ? "pasajero" : "pasajeros"} · ubicación ya no se
+            comparte
+          </p>
+        </div>
+
+        <section
+          aria-label="Salida de regreso"
+          className="border-brand-accent rounded-[18px] border-2 bg-white p-5 shadow-xs"
+        >
+          <p className="font-heading text-ink text-[17px] font-bold">
+            Se abrió tu salida de regreso
+          </p>
+          <p className="bg-surface text-brand mt-2 inline-flex rounded-lg px-2.5 py-1 text-sm font-bold">
+            {returnRoute}
+          </p>
+          <p className="text-ink-muted mt-2 text-[15px] leading-relaxed">{returnDetail}</p>
+        </section>
+
+        <div className="mt-auto pt-3">
+          <button
+            type="button"
+            onClick={handleBackToVessels}
+            className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex min-h-[60px] w-full cursor-pointer touch-manipulation items-center justify-center rounded-2xl px-5 text-lg font-bold text-white shadow-xs outline-none focus-visible:ring-4"
+          >
+            Ir a mis embarcaciones
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  // 2) Vista "Viaje en tránsito"
+  if (inTransitVessel) {
+    return (
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 pt-[max(env(safe-area-inset-top),1.25rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]">
+        <ActiveTripView
+          vessel={inTransitVessel}
+          crossingMinutes={crossingMinutes}
+          maxTripMinutes={maxTripMinutes}
+          serverNowIso={serverNowIso}
+          onFinished={handleTripFinished}
+        />
+      </main>
+    );
+  }
+
+  // 3) Vista "Mis embarcaciones"
+  return (
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1.25rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]">
+      <header className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-ink-muted truncate text-sm">Hola, {driverName} · Chofer</p>
+          <h1 className="font-heading text-brand text-2xl leading-tight font-bold tracking-[-0.02em]">
+            Mis embarcaciones
+          </h1>
+        </div>
+        <LogoutButton variant="chofer" />
+      </header>
+
+      {vessels.length === 0 ? (
+        <section
+          aria-label="Sin embarcaciones asignadas"
+          className="border-line flex flex-col items-center gap-2 rounded-[20px] border bg-white p-6 text-center"
+        >
+          <Ship className="text-ink-muted size-8" aria-hidden="true" />
+          <p className="font-heading text-ink text-base font-bold">
+            No tienes embarcaciones asignadas
+          </p>
+          <p className="text-ink-muted text-sm">
+            Pide al administrador del muelle que te asigne una embarcación activa.
+          </p>
+        </section>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {vessels.map((vessel) => {
+            const badge = resolveBadge(vessel);
+            const dep = vessel.departure;
+            const isHighlighted = vessel.canStart;
+            const occupancyPct =
+              dep && dep.passengerCapacity > 0
+                ? Math.min(100, Math.round((dep.occupiedSeats / dep.passengerCapacity) * 100))
+                : 0;
+            const isStartingThis = pendingStart && startingId === vessel.vesselId;
+            const vesselError =
+              startError && startError.vesselId === vessel.vesselId ? startError.message : null;
+
+            return (
+              <section
+                key={vessel.vesselId}
+                aria-label={vessel.name}
+                className={`flex flex-col gap-3.5 rounded-[20px] bg-white p-[18px] shadow-2xs ${
+                  isHighlighted ? "border-brand-accent border-2" : "border-line border"
+                }`}
+              >
+                {/* Encabezado de la embarcación */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <VesselIcon kind={vessel.kind} color={vessel.color} size="md" variant="badge" />
+                    <div className="min-w-0">
+                      <h2 className="font-heading text-ink truncate text-lg leading-snug font-bold">
+                        {vessel.name}
+                      </h2>
+                      <p className="text-ink-muted text-sm">
+                        {vessel.color ? `${vessel.color} · ` : ""}capacidad{" "}
+                        {vessel.passengerCapacity}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${badge.cls}`}
+                  >
+                    {badge.label}
+                  </span>
+                </div>
+
+                {/* Embarcación inactiva */}
+                {vessel.status !== "ACTIVE" ? (
+                  <p className="text-ink-muted text-sm leading-relaxed">
+                    No puede iniciar viajes hasta que el administrador la marque como Activa.
+                  </p>
+                ) : dep && (dep.status === "BOARDING" || dep.status === "BOARDING_CLOSED") ? (
+                  <>
+                    {/* Muelle y Destino */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="bg-surface rounded-xl px-3 py-2.5">
+                        <p className="text-ink-muted text-xs font-medium">Muelle</p>
+                        <p className="text-ink truncate text-base font-bold">
+                          {dep.originDockName}
+                        </p>
+                      </div>
+                      <div className="bg-surface rounded-xl px-3 py-2.5">
+                        <p className="text-ink-muted text-xs font-medium">Destino</p>
+                        <p className="text-ink truncate text-base font-bold">
+                          {dep.destinationDockName}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Ocupación de pasajeros */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-baseline justify-between gap-2 text-[15px]">
+                        <span className="text-ink-muted">Pasajeros a bordo</span>
+                        <span className="text-ink font-bold tabular-nums">
+                          {dep.occupiedSeats} / {dep.passengerCapacity}
+                        </span>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-valuenow={dep.occupiedSeats}
+                        aria-valuemin={0}
+                        aria-valuemax={dep.passengerCapacity}
+                        aria-label={`Pasajeros a bordo en ${vessel.name}`}
+                        className="h-2.5 w-full overflow-hidden rounded-full bg-[#e4ebf0]"
+                      >
+                        <div
+                          className="bg-brand-accent h-full rounded-full transition-[width] duration-300"
+                          style={{ width: `${occupancyPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Vehículos a bordo (transbordador) */}
+                    {vessel.kind === "FERRY" && dep.vehicleCapacities.length > 0 && (
+                      <div className="bg-surface flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl px-3 py-2 text-xs">
+                        <span className="text-ink-muted inline-flex items-center gap-1 font-bold">
+                          <Car className="size-3.5 shrink-0" aria-hidden="true" />
+                          Vehículos:
+                        </span>
+                        {dep.vehicleCapacities.map((vc) => (
+                          <span
+                            key={vc.vehicleTypeId}
+                            className="text-ink font-semibold tabular-nums"
+                          >
+                            {vc.vehicleTypeName}: {vc.occupied}/{vc.capacity}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Botón grande "Iniciar viaje" (≥ 60 px) */}
+                    {vessel.canStart && (
+                      <div className="space-y-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleStartTrip(vessel)}
+                          disabled={pendingStart}
+                          aria-busy={isStartingThis}
+                          className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2.5 rounded-2xl px-5 text-[19px] font-bold text-white shadow-[0_4px_14px_rgb(11_60_93/0.22)] outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isStartingThis ? (
+                            <LoaderCircle
+                              className="size-6 shrink-0 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Play className="size-5 shrink-0 fill-current" aria-hidden="true" />
+                          )}
+                          {isStartingThis ? "Iniciando…" : "Iniciar viaje"}
+                        </button>
+                        <p className="text-ink-muted text-center text-[13px] leading-snug">
+                          Al iniciar se cierra el abordaje y se comparte tu ubicación con los
+                          pasajeros.
+                        </p>
+                      </div>
+                    )}
+
+                    {vesselError && (
+                      <p
+                        role="alert"
+                        className="bg-danger-bg text-danger-ink rounded-xl p-3 text-sm font-bold"
+                      >
+                        {vesselError}
+                      </p>
+                    )}
+                  </>
+                ) : dep && dep.status === "QUEUED" ? (
+                  <div className="bg-surface flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="text-ink font-bold">
+                        Muelle {dep.originDockName} → {dep.destinationDockName}
+                      </p>
+                      <p className="text-ink-muted text-xs">
+                        Esperando turno para comenzar abordaje
+                      </p>
+                    </div>
+                    {dep.queuePosition !== null && (
+                      <span className="bg-brand shrink-0 rounded-xl px-3 py-1.5 text-sm font-bold text-white tabular-nums">
+                        Fila #{dep.queuePosition}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-ink-muted text-sm">Sin salida programada en este momento.</p>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Historial del día del chofer ("Mis viajes de hoy") */}
+      <details
+        open={todayTrips.totalTrips > 0}
+        className="border-line group rounded-[20px] border bg-white shadow-2xs"
+      >
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-[18px] py-3.5 select-none [&::-webkit-details-marker]:hidden">
+          <span className="font-heading text-ink flex items-center gap-2 text-base font-bold">
+            <History className="text-brand-accent size-5 shrink-0" aria-hidden="true" />
+            Mis viajes de hoy
+            <span className="bg-surface text-brand rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums">
+              {todayTrips.totalTrips}
+            </span>
+          </span>
+          <span className="text-ink-muted flex items-center gap-1.5 text-xs font-semibold tabular-nums">
+            {todayTrips.totalTrips > 0 && (
+              <span>
+                {todayTrips.totalPassengers}{" "}
+                {todayTrips.totalPassengers === 1 ? "pasajero" : "pasajeros"}
+              </span>
+            )}
+            <ChevronDown
+              className="size-4 shrink-0 transition-transform duration-200 group-open:rotate-180"
+              aria-hidden="true"
+            />
+          </span>
+        </summary>
+
+        <div className="border-line border-t px-[18px] py-3.5">
+          {todayTrips.trips.length === 0 ? (
+            <p className="text-ink-muted text-sm">Aún no has completado viajes hoy.</p>
+          ) : (
+            <ul className="divide-line divide-y">
+              {todayTrips.trips.map((trip) => (
+                <li
+                  key={trip.id}
+                  className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-ink truncate text-sm font-bold">
+                      {trip.originDockName} → {trip.destinationDockName}
+                    </p>
+                    <p className="text-ink-muted flex flex-wrap items-center gap-x-2 text-xs tabular-nums">
+                      <span>{trip.vesselName}</span>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="size-3 shrink-0" aria-hidden="true" />
+                        {trip.departedTimeLabel} – {trip.arrivedTimeLabel}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <p className="text-brand text-sm font-bold">{trip.durationLabel}</p>
+                    <p className="text-ink-muted text-xs">
+                      {trip.occupiedSeats} {trip.occupiedSeats === 1 ? "pasajero" : "pasajeros"}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
+
+      {/* Aviso inferior sobre GPS y datos */}
+      <aside
+        aria-label="Requisitos de ubicación"
+        className="text-ink mt-auto flex items-start gap-2.5 rounded-[14px] bg-[#e4ebf0] px-3.5 py-3 text-sm leading-snug"
+      >
+        <MapPin className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <p>
+          Para compartir tu ubicación necesitas GPS y datos activos. Permite el acceso a la
+          ubicación cuando la app lo pida.
+        </p>
+      </aside>
+    </main>
+  );
+}

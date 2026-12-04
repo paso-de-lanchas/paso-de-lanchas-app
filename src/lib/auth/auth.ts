@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { cache } from "react";
 
 import {
@@ -30,6 +30,7 @@ import {
   prismaPassengerRegistrationRepository,
 } from "@/infrastructure/auth/prisma-registration-repositories";
 import { prisma } from "@/infrastructure/db/prisma";
+import { summarizeUserAgent } from "@/domain/auth/authorized-device";
 import { DomainError } from "@/domain/shared/domain-error";
 import { env } from "@/lib/env";
 import { mailer } from "@/lib/mailer";
@@ -135,9 +136,13 @@ export async function changeOwnPassword(input: ChangePasswordInput): Promise<Cur
 
 /** Inicia sesión y guarda la cookie. Solo desde una Server Action o una ruta API. */
 export async function signIn(input: LoginInput): Promise<LoginResult> {
-  const store = await cookies();
+  const [store, reqHeaders] = await Promise.all([cookies(), headers()]);
+  const clientInfo = summarizeUserAgent(reqHeaders.get("user-agent"));
   try {
-    const result = await loginUseCase(input, { deviceToken: store.get(DEVICE_COOKIE)?.value });
+    const result = await loginUseCase(input, {
+      deviceToken: store.get(DEVICE_COOKIE)?.value,
+      clientInfo,
+    });
     store.set(SESSION_COOKIE, result.token, sessionCookieOptions(result.expiresAt));
     return result;
   } catch (error) {

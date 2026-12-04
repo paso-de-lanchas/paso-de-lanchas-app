@@ -1,7 +1,7 @@
 import type { ChangeAudit } from "@/application/shared/ports";
 import type { StaffAccount, StaffRepository } from "@/application/staff/ports";
+import { effectiveStaffStatus, STAFF_ROLES, type StaffRole } from "@/domain/staff/staff-rules";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { STAFF_ROLES, type StaffRole } from "@/domain/staff/staff-rules";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { isUniqueViolation } from "@/infrastructure/db/prisma-errors";
 
@@ -23,27 +23,68 @@ const staffFields = {
 /** Solo administradores y choferes que no se han eliminado. */
 const staffOnly = { role: { in: [...STAFF_ROLES] }, deletedAt: null };
 
-function toAccount(row: {
-  id: string;
-  email: string;
-  fullName: string;
-  phone: string | null;
-  role: string;
-  status: StaffAccount["status"];
-  dockId: string | null;
-  mustChangePassword: boolean;
-  failedLoginAttempts: number;
-  lockedUntil: Date | null;
-  createdAt: Date;
-  dock: { name: string } | null;
-}): StaffAccount {
+function toAccount(
+  row: {
+    id: string;
+    email: string;
+    fullName: string;
+    phone: string | null;
+    role: string;
+    status: StaffAccount["status"];
+    dockId: string | null;
+    mustChangePassword: boolean;
+    failedLoginAttempts: number;
+    lockedUntil: Date | null;
+    createdAt: Date;
+    dock: { name: string } | null;
+  },
+  lastLoginAt: Date | null,
+): StaffAccount {
   const { dock, ...account } = row;
-  return { ...account, role: row.role as StaffRole, dockName: dock?.name ?? null };
+  return {
+    ...account,
+    role: row.role as StaffRole,
+    dockName: dock?.name ?? null,
+    lastLoginAt,
+  };
 }
 
 /** El evento de bitácora de un cambio a la cuenta `id`, para guardarlo en su transacción. */
 function auditFor(id: string, audit: ChangeAudit) {
   return { data: auditLogData({ ...audit, entity: "user", entityId: id }) };
+}
+
+async function fetchLastLoginMap(db: PrismaClient, userIds: string[]): Promise<Map<string, Date>> {
+  const map = new Map<string, Date>();
+  if (userIds.length === 0) return map;
+
+  const [loginLogs, sessions] = await Promise.all([
+    db.auditLog.groupBy({
+      by: ["userId"],
+      where: { userId: { in: userIds }, action: "LOGIN_SUCCEEDED" },
+      _max: { createdAt: true },
+    }),
+    db.session.groupBy({
+      by: ["userId"],
+      where: { userId: { in: userIds } },
+      _max: { lastActivityAt: true },
+    }),
+  ]);
+
+  for (const row of loginLogs) {
+    if (row.userId && row._max.createdAt) {
+      map.set(row.userId, row._max.createdAt);
+    }
+  }
+  for (const row of sessions) {
+    if (row._max.lastActivityAt) {
+      const prev = map.get(row.userId);
+      if (!prev || row._max.lastActivityAt > prev) {
+        map.set(row.userId, row._max.lastActivityAt);
+      }
+    }
+  }
+  return map;
 }
 
 /**
@@ -52,24 +93,51 @@ function auditFor(id: string, audit: ChangeAudit) {
  */
 export function prismaStaffRepository(db: PrismaClient): StaffRepository {
   return {
-    async list({ role, status }) {
+    async list({ role, status, effectiveStatus, search }) {
       const rows = await db.user.findMany({
-        where: { ...staffOnly, ...(role ? { role } : {}), ...(status ? { status } : {}) },
+        where: {
+          ...staffOnly,
+          ...(role ? { role } : {}),
+          ...(status ? { status } : {}),
+          ...(search
+            ? {
+                OR: [
+                  { fullName: { contains: search, mode: "insensitive" } },
+                  { email: { contains: search, mode: "insensitive" } },
+                ],
+              }
+            : {}),
+        },
         select: staffFields,
         orderBy: [{ role: "asc" }, { fullName: "asc" }],
       });
-      return rows.map(toAccount);
+
+      const now = new Date();
+      const filteredRows = effectiveStatus
+        ? rows.filter((row) => effectiveStaffStatus(row, now) === effectiveStatus)
+        : rows;
+
+      const lastLoginMap = await fetchLastLoginMap(
+        db,
+        filteredRows.map((row) => row.id),
+      );
+      return filteredRows.map((row) => toAccount(row, lastLoginMap.get(row.id) ?? null));
     },
     async findStaff(id) {
       const row = await db.user.findFirst({ where: { id, ...staffOnly }, select: staffFields });
-      return row ? toAccount(row) : null;
+      if (!row) return null;
+      const lastLoginMap = await fetchLastLoginMap(db, [row.id]);
+      return toAccount(row, lastLoginMap.get(row.id) ?? null);
     },
     listDocks: () =>
       db.dock.findMany({ select: { id: true, name: true }, orderBy: { code: "asc" } }),
     async dockExists(dockId) {
       return (await db.dock.count({ where: { id: dockId } })) > 0;
     },
-    async create({ email, fullName, phone, role, dockId, passwordHash, createdAt }, audit) {
+    async create(
+      { email, fullName, phone, role, dockId, passwordHash, createdAt, invitationToken },
+      audit,
+    ) {
       try {
         return await db.$transaction(async (tx) => {
           const created = await tx.user.create({
@@ -86,6 +154,14 @@ export function prismaStaffRepository(db: PrismaClient): StaffRepository {
               emailVerifiedAt: createdAt,
             },
             select: { id: true },
+          });
+          await tx.authToken.create({
+            data: {
+              userId: created.id,
+              purpose: "PASSWORD_RESET",
+              tokenHash: invitationToken.tokenHash,
+              expiresAt: invitationToken.expiresAt,
+            },
           });
           await tx.auditLog.create(auditFor(created.id, audit));
           return created;
@@ -119,7 +195,7 @@ export function prismaStaffRepository(db: PrismaClient): StaffRepository {
         await tx.auditLog.create(auditFor(id, audit));
         return true;
       }),
-    resetPassword: (id, passwordHash, audit) =>
+    resetPassword: (id, passwordHash, resetToken, audit) =>
       db.$transaction(async (tx) => {
         const { count } = await tx.user.updateMany({
           where: { id, ...staffOnly },
@@ -131,9 +207,17 @@ export function prismaStaffRepository(db: PrismaClient): StaffRepository {
           },
         });
         if (count === 0) return false;
-        // Un enlace de recuperación pendiente ya no debe servir para saltarse la temporal.
+        // Invalida enlaces previos antes de emitir el nuevo enlace de un solo uso.
         await tx.authToken.deleteMany({
           where: { userId: id, purpose: "PASSWORD_RESET", usedAt: null },
+        });
+        await tx.authToken.create({
+          data: {
+            userId: id,
+            purpose: "PASSWORD_RESET",
+            tokenHash: resetToken.tokenHash,
+            expiresAt: resetToken.expiresAt,
+          },
         });
         await tx.session.deleteMany({ where: { userId: id } });
         await tx.auditLog.create(auditFor(id, audit));

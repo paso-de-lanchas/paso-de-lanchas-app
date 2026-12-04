@@ -6,6 +6,7 @@ import {
   checkDevice,
   isValidDeviceDock,
   requiresAuthorizedDevice,
+  summarizeUserAgent,
 } from "./authorized-device";
 
 const admin = { role: "ADMIN" as const, dockId: "coa" };
@@ -54,5 +55,26 @@ describe("aprobar y revocar computadoras (RF-121)", () => {
     expect(checkDevice(admin, { status: "APPROVED", dockId: "coa" })).toBe("ALLOWED");
     expect(isValidDeviceDock(superadmin, null)).toBe(true);
     expect(isValidDeviceDock(superadmin, "coa")).toBe(true);
+  });
+
+  it("resume el User-Agent en navegador y sistema sin guardar datos sensibles", () => {
+    expect(
+      summarizeUserAgent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
+      ),
+    ).toBe("Chrome en Windows");
+    expect(
+      summarizeUserAgent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36 Edg/130.0",
+      ),
+    ).toBe("Edge en Windows");
+    expect(summarizeUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Safari/605.1.15")).toBe(
+      "Safari en macOS",
+    );
+    expect(
+      summarizeUserAgent("Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0"),
+    ).toBe("Firefox en Linux");
+    expect(summarizeUserAgent(null)).toBeNull();
+    expect(summarizeUserAgent("   ")).toBeNull();
   });
 });

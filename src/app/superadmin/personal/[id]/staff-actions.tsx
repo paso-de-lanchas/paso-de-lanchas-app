@@ -14,7 +14,7 @@ import {
 import { TemporaryPasswordBox } from "../temporary-password-box";
 
 const buttonClass =
-  "border-line text-brand rounded-xl border bg-white px-4 py-2.5 text-sm font-bold disabled:opacity-60";
+  "border-line-strong text-ink hover:bg-surface cursor-pointer rounded-xl border bg-white px-4 py-2.5 text-sm font-bold transition-colors disabled:opacity-60";
 
 function Result({ state }: { state: StaffActionState }) {
   return (
@@ -36,7 +36,7 @@ interface StaffActionsProps {
   canUnlock: boolean;
 }
 
-/** Desactivar/reactivar, desbloquear y restablecer la contraseña (RF-118, RF-119). */
+/** Desactivar/reactivar, desbloquear y restablecer acceso (RF-118, RF-119). */
 export function StaffActions({ staffId, email, status, canUnlock }: StaffActionsProps) {
   const [statusState, statusAction, statusPending] = useActionState<StaffActionState, FormData>(
     changeStaffStatusAction.bind(null, staffId),
@@ -53,9 +53,11 @@ export function StaffActions({ staffId, email, status, canUnlock }: StaffActions
   const active = status === "ACTIVE";
 
   return (
-    <section className="flex flex-col gap-6" aria-label="Acciones de la cuenta">
-      <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5">
-        <h2 className="font-bold">{active ? "Desactivar la cuenta" : "Reactivar la cuenta"}</h2>
+    <section className="flex flex-col gap-5" aria-label="Acciones de la cuenta">
+      <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs">
+        <h2 className="font-heading text-ink text-base font-bold">
+          {active ? "Desactivar la cuenta" : "Reactivar la cuenta"}
+        </h2>
         <p className="text-ink-muted text-sm">
           {active
             ? "Ya no podrá iniciar sesión y se cerrarán sus sesiones abiertas al instante."
@@ -70,8 +72,8 @@ export function StaffActions({ staffId, email, status, canUnlock }: StaffActions
         <Result state={statusState} />
       </div>
 
-      <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5">
-        <h2 className="font-bold">Desbloquear</h2>
+      <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs">
+        <h2 className="font-heading text-ink text-base font-bold">Desbloquear</h2>
         <p className="text-ink-muted text-sm">
           {canUnlock
             ? "Borra los intentos fallidos y el bloqueo temporal para que pueda volver a entrar."
@@ -87,12 +89,15 @@ export function StaffActions({ staffId, email, status, canUnlock }: StaffActions
         <Result state={unlockState} />
       </div>
 
-      <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5">
-        <h2 className="font-bold">Restablecer la contraseña</h2>
+      <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs">
+        <h2 className="font-heading text-ink text-base font-bold">Restablecer acceso</h2>
         <p className="text-ink-muted text-sm">
-          Genera una contraseña temporal nueva, cierra sus sesiones y le pedirá cambiarla al entrar.
+          Cierra sus sesiones abiertas y envía por correo un enlace de un solo uso (30 min) para
+          definir una nueva contraseña. Si el correo falla, muestra una contraseña temporal de
+          respaldo.
         </p>
         <form action={resetAction}>
+          <input type="hidden" name="email" value={email} />
           <button type="submit" disabled={resetPending} className={buttonClass}>
             Restablecer contraseña
           </button>

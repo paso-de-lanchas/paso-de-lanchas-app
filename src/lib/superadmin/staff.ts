@@ -13,6 +13,7 @@ import { createUnlockStaffAccount } from "@/application/staff/unlock-staff-accou
 import { generateTemporaryPassword } from "@/domain/staff/temporary-password";
 import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { argon2PasswordHasher } from "@/infrastructure/auth/argon2-password-hasher";
+import { cryptoTokenService } from "@/infrastructure/auth/crypto-token-service";
 import { prisma } from "@/infrastructure/db/prisma";
 import { prismaStaffRepository } from "@/infrastructure/staff/prisma-staff-repository";
 import { env } from "@/lib/env";
@@ -26,7 +27,8 @@ const deps = {
   staff: prismaStaffRepository(prisma),
   audit: prismaAuditLogger(prisma),
   hasher: argon2PasswordHasher,
-  // crypto.randomInt es seguro para contraseñas (Math.random no lo es).
+  tokens: cryptoTokenService,
+  // crypto.randomInt es seguro para contraseñas de respaldo (Math.random no lo es).
   generatePassword: () => generateTemporaryPassword(randomInt),
   mailer,
   clock: systemClock,

@@ -33,9 +33,10 @@ export const loginInputSchema = z.object({
 
 export type LoginInput = z.input<typeof loginInputSchema>;
 
-/** Datos de la petición que no escribe el usuario: el token de la cookie de la computadora. */
+/** Datos de la petición que no escribe el usuario: el token de la cookie y el navegador resumido. */
 export interface LoginContext {
   deviceToken?: string;
+  clientInfo?: string | null;
 }
 
 export interface LoginResult {
@@ -119,7 +120,11 @@ export function createLogin(deps: LoginDeps) {
   }
 
   /** Devuelve el id de la computadora autorizada (o null si el rol no la necesita). */
-  async function authorizeDevice(user: UserCredentials, deviceToken?: string) {
+  async function authorizeDevice(
+    user: UserCredentials,
+    deviceToken?: string,
+    clientInfo?: string | null,
+  ) {
     if (!requiresAuthorizedDevice(user.role)) return null;
 
     const device = deviceToken
@@ -135,6 +140,7 @@ export function createLogin(deps: LoginDeps) {
         dockId: user.dockId,
         name: `Computadora de ${user.fullName}`.slice(0, 60),
         requestedById: user.id,
+        clientInfo: clientInfo ?? null,
       });
       await audit(user, "DEVICE_APPROVAL_REQUESTED", undefined, request.id);
       throw new DeviceNotAuthorizedError("DEVICE_PENDING", DEVICE_PENDING_MESSAGE, newToken);
@@ -197,7 +203,7 @@ export function createLogin(deps: LoginDeps) {
       );
     }
 
-    const deviceId = await authorizeDevice(user, context.deviceToken);
+    const deviceId = await authorizeDevice(user, context.deviceToken, context.clientInfo);
 
     if (user.failedLoginAttempts > 0 || user.lockedUntil)
       await deps.users.clearFailedLogins(user.id);

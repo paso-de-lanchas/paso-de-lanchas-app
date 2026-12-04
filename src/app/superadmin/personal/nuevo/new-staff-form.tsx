@@ -1,61 +1,78 @@
 "use client";
 
+import { MailCheck } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import type { DockOption } from "@/application/staff/ports";
-import {
-  FieldError,
-  FormAlert,
-  inputClass,
-  submitClass,
-  SuccessBox,
-} from "@/components/form-fields";
+import { FieldError, FormAlert, SuccessBox } from "@/components/form-fields";
 
 import { createStaffAction, type CreateStaffState } from "../actions";
 import { TemporaryPasswordBox } from "../temporary-password-box";
 
+const compactInputClass =
+  "border-line-strong text-ink placeholder:text-ink-muted/70 h-11 w-full rounded-[10px] border bg-white px-3 text-[15px] font-normal outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-super focus-visible:ring-4 focus-visible:ring-super/15 aria-[invalid=true]:border-danger-ink";
+
 function TextField(props: {
+  idPrefix: string;
   name: "fullName" | "email" | "phone";
   label: string;
   type: string;
+  placeholder?: string;
   autoComplete: string;
   defaultValue?: string;
   error?: string;
 }) {
+  const id = `${props.idPrefix}-${props.name}`;
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={props.name} className="font-bold">
+      <label htmlFor={id} className="text-ink text-sm font-bold">
         {props.label}
       </label>
       <input
-        id={props.name}
+        id={id}
         name={props.name}
         type={props.type}
+        placeholder={props.placeholder}
         autoComplete={props.autoComplete}
         defaultValue={props.defaultValue}
         required
         maxLength={120}
         aria-invalid={!!props.error}
-        aria-describedby={`${props.name}-error`}
-        className={inputClass}
+        aria-describedby={`${id}-error`}
+        className={compactInputClass}
       />
-      <FieldError id={`${props.name}-error`} message={props.error} />
+      <FieldError id={`${id}-error`} message={props.error} />
     </div>
   );
 }
 
-/** Al pedir «Crear otra cuenta» se monta un formulario nuevo (y vacío). */
-export function NewStaffForm({ docks }: { docks: DockOption[] }) {
+/** Al pedir «Crear otra cuenta» se monta un formulario nuevo y vacío. */
+export function NewStaffForm({
+  docks,
+  idPrefix = "staff",
+}: {
+  docks: DockOption[];
+  idPrefix?: string;
+}) {
   const [formKey, setFormKey] = useState(0);
-  return <StaffForm key={formKey} docks={docks} onCreateAnother={() => setFormKey((k) => k + 1)} />;
+  return (
+    <StaffForm
+      key={formKey}
+      docks={docks}
+      idPrefix={idPrefix}
+      onCreateAnother={() => setFormKey((k) => k + 1)}
+    />
+  );
 }
 
 function StaffForm({
   docks,
+  idPrefix,
   onCreateAnother,
 }: {
   docks: DockOption[];
+  idPrefix: string;
   onCreateAnother: () => void;
 }) {
   const [state, formAction, pending] = useActionState<CreateStaffState, FormData>(
@@ -72,25 +89,38 @@ function StaffForm({
       <div className="flex flex-col gap-4">
         <SuccessBox title="Cuenta creada">
           <p>
-            {created.fullName} ({created.email}) ya puede iniciar sesión.
+            Se registró a <strong>{created.fullName}</strong> ({created.email}).
           </p>
+          {created.emailSent && (
+            <p className="flex items-start gap-1.5 text-xs">
+              <MailCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>
+                Enviamos un enlace de activación de un solo uso (válido 48 h) a su correo. Quedará
+                en <strong>Pendiente de primer acceso</strong> hasta que defina su contraseña.
+              </span>
+            </p>
+          )}
         </SuccessBox>
-        <TemporaryPasswordBox
-          password={created.temporaryPassword}
-          email={created.email}
-          emailSent={created.emailSent}
-        />
-        <div className="flex flex-wrap gap-4">
+
+        {!created.emailSent && created.temporaryPassword && (
+          <TemporaryPasswordBox
+            password={created.temporaryPassword}
+            email={created.email}
+            emailSent={false}
+          />
+        )}
+
+        <div className="flex flex-wrap gap-4 text-sm">
           <Link
             href={`/superadmin/personal/${created.id}`}
-            className="text-brand-accent font-bold underline"
+            className="text-super font-bold underline underline-offset-4"
           >
             Ver la cuenta
           </Link>
           <button
             type="button"
             onClick={onCreateAnother}
-            className="text-brand-accent font-bold underline"
+            className="text-super cursor-pointer font-bold underline underline-offset-4"
           >
             Crear otra cuenta
           </button>
@@ -100,47 +130,67 @@ function StaffForm({
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} className="flex flex-col gap-3.5">
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 font-bold">Tipo de cuenta</legend>
-        {[
-          { value: "ADMIN", label: "Administrador (taquilla de un muelle)" },
-          { value: "DRIVER", label: "Chofer" },
-        ].map((option) => (
-          <label key={option.value} className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="role"
-              value={option.value}
-              checked={role === option.value}
-              onChange={() => setRole(option.value)}
-            />
-            {option.label}
-          </label>
-        ))}
-        <FieldError id="role-error" message={errors.role} />
+        <legend className="text-ink mb-1 text-sm font-bold">Rol</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { value: "ADMIN", label: "Administrador" },
+            { value: "DRIVER", label: "Chofer" },
+          ].map((option) => {
+            const selected = role === option.value;
+            return (
+              <label
+                key={option.value}
+                className={
+                  "flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border px-3 text-[15px] font-bold transition-colors duration-150 " +
+                  (selected
+                    ? "bg-super border-super text-white shadow-xs"
+                    : "border-line-strong text-ink hover:bg-surface bg-white")
+                }
+              >
+                <input
+                  type="radio"
+                  name="role"
+                  value={option.value}
+                  checked={selected}
+                  onChange={() => setRole(option.value)}
+                  className="sr-only"
+                />
+                {option.label}
+              </label>
+            );
+          })}
+        </div>
+        <FieldError id={`${idPrefix}-role-error`} message={errors.role} />
       </fieldset>
 
       <TextField
+        idPrefix={idPrefix}
         name="fullName"
         label="Nombre completo"
         type="text"
+        placeholder="Ej. Sofía Méndez"
         autoComplete="off"
         defaultValue={values?.fullName}
         error={errors.fullName}
       />
       <TextField
+        idPrefix={idPrefix}
         name="email"
         label="Correo electrónico"
         type="email"
+        placeholder="sofia.mendez@pasolanchas.mx"
         autoComplete="off"
         defaultValue={values?.email}
         error={errors.email}
       />
       <TextField
+        idPrefix={idPrefix}
         name="phone"
         label="Celular"
         type="tel"
+        placeholder="921 123 4567"
         autoComplete="off"
         defaultValue={values?.phone}
         error={errors.phone}
@@ -148,17 +198,17 @@ function StaffForm({
 
       {role === "ADMIN" && (
         <div className="flex flex-col gap-1">
-          <label htmlFor="dockId" className="font-bold">
+          <label htmlFor={`${idPrefix}-dockId`} className="text-ink text-sm font-bold">
             Muelle
           </label>
           <select
-            id="dockId"
+            id={`${idPrefix}-dockId`}
             name="dockId"
             required
             defaultValue={values?.dockId ?? ""}
             aria-invalid={!!errors.dockId}
-            aria-describedby="dockId-error"
-            className={inputClass}
+            aria-describedby={`${idPrefix}-dockId-error`}
+            className={compactInputClass}
           >
             <option value="" disabled>
               Elige un muelle
@@ -169,14 +219,25 @@ function StaffForm({
               </option>
             ))}
           </select>
-          <FieldError id="dockId-error" message={errors.dockId} />
+          <FieldError id={`${idPrefix}-dockId-error`} message={errors.dockId} />
         </div>
       )}
 
       <FormAlert message={state.error} />
-      <button type="submit" disabled={pending} className={submitClass}>
-        {pending ? "Creando…" : "Crear cuenta"}
+
+      <button
+        type="submit"
+        disabled={pending}
+        aria-busy={pending}
+        className="pressable bg-super hover:bg-super-hover focus-visible:ring-super/40 flex h-12 w-full cursor-pointer touch-manipulation items-center justify-center rounded-[10px] text-[15px] font-bold text-white outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-55"
+      >
+        {pending ? "Creando cuenta…" : "Crear cuenta"}
       </button>
+
+      <p className="text-ink-muted text-xs leading-relaxed">
+        Se envía un enlace de un solo uso (48 h) por correo para que la persona defina su
+        contraseña. Nunca enviamos contraseñas por correo.
+      </p>
     </form>
   );
 }

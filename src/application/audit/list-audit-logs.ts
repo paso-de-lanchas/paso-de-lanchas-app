@@ -1,12 +1,19 @@
 import { z } from "zod";
 
-import { mexicoDateRange, redactAuditDetails } from "@/domain/audit/audit-log";
+import {
+  AUDIT_CATEGORIES,
+  auditActionsForCategory,
+  type AuditCategory,
+  mexicoDateRange,
+  redactAuditDetails,
+} from "@/domain/audit/audit-log";
 
 export const AUDIT_PAGE_SIZE = 50;
 
 export interface AuditLogQuery {
   userEmail?: string;
   action?: string;
+  actions?: string[];
   from?: Date;
   toExclusive?: Date;
   skip: number;
@@ -18,6 +25,7 @@ export interface AuditLogRow {
   createdAt: Date;
   userEmail: string | null;
   userName: string | null;
+  userRole?: string | null;
   deviceName: string | null;
   action: string;
   entity: string;
@@ -31,8 +39,9 @@ export interface AuditLogReader {
   listActions(): Promise<string[]>;
 }
 
-/** Lo que llega en la dirección (`?usuario=…&accion=…&desde=…&hasta=…&pagina=…`). */
+/** Lo que llega en la dirección (`?categoria=…&usuario=…&accion=…&desde=…&hasta=…&pagina=…`). */
 export interface AuditLogFilters {
+  categoria?: AuditCategory;
   usuario?: string;
   accion?: string;
   desde?: string;
@@ -41,6 +50,7 @@ export interface AuditLogFilters {
 }
 
 const fieldSchemas = {
+  categoria: z.enum(AUDIT_CATEGORIES),
   usuario: z.string().trim().toLowerCase().min(1).max(120),
   accion: z
     .string()
@@ -92,24 +102,45 @@ export interface AuditLogPage {
   invalid: string[];
 }
 
+/** Construye la consulta al lector a partir de filtros validados. */
+export function buildAuditLogQuery(
+  filters: AuditLogFilters,
+  invalid: string[],
+  skip: number,
+  take: number,
+): AuditLogQuery {
+  const range =
+    invalid.includes("desde") || invalid.includes("hasta")
+      ? {}
+      : mexicoDateRange(filters.desde, filters.hasta);
+
+  return {
+    ...(filters.usuario ? { userEmail: filters.usuario } : {}),
+    ...(filters.accion
+      ? { action: filters.accion }
+      : filters.categoria
+        ? { actions: auditActionsForCategory(filters.categoria) }
+        : {}),
+    ...range,
+    skip,
+    take,
+  };
+}
+
 /** Consultar y filtrar la bitácora (RF-124). La página solo la llama un superadministrador. */
 export function createListAuditLogs(reader: AuditLogReader) {
   return async function listAuditLogs(raw: Record<string, unknown>): Promise<AuditLogPage> {
     const { filters, invalid } = parseAuditLogFilters(raw);
-    const range =
-      invalid.includes("desde") || invalid.includes("hasta")
-        ? {}
-        : mexicoDateRange(filters.desde, filters.hasta);
     const page = filters.pagina ?? 1;
+    const query = buildAuditLogQuery(
+      filters,
+      invalid,
+      (page - 1) * AUDIT_PAGE_SIZE,
+      AUDIT_PAGE_SIZE,
+    );
 
     const [{ rows, total }, actions] = await Promise.all([
-      reader.list({
-        userEmail: filters.usuario,
-        action: filters.accion,
-        ...range,
-        skip: (page - 1) * AUDIT_PAGE_SIZE,
-        take: AUDIT_PAGE_SIZE,
-      }),
+      reader.list(query),
       reader.listActions(),
     ]);
 

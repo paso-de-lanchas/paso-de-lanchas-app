@@ -148,6 +148,27 @@ repositorio:
   operación; script `npm run correo:prueba` y script `npm run prod:arranque` (`scripts/prod-setup.ts`, lógica pura en
   `src/lib/prod-setup.ts` y catálogos compartidos en `prisma/catalog-data.ts`) para diagnosticar Neon, cargar catálogos,
   crear el superadmin inicial, aprobar su primera computadora y retirar cuentas `@pasolanchas.test`.
+- **Rediseño del chofer (`/chofer`, 2026-12-04):** interfaz móvil de alto contraste para uso al sol y con guantes
+  (botones principales ≥ 64 px, `tabular-nums`, sin interacciones dependientes de hover). «Mis embarcaciones» con
+  `VesselIcon`, estado de embarcaciones activas/inactivas, ocupación de pasajeros y vehículos en transbordador,
+  confirmación antes de iniciar con lugares libres, actualización periódica cada 10 s (`GET /api/chofer/embarcaciones`
+  con `requireApiRole("DRIVER")`) y sección colapsable «Mis viajes de hoy» en hora de México (`listDriverTodayTrips`);
+  vista «Viaje en tránsito» con cronómetro real `mm:ss`, `TripTracker` rediseñado (último envío hace N s, sin señal,
+  permiso denegado, cola sin conexión y Wake Lock), mini mapa SVG ligero sobre el trazo real de `crossing-route.ts` con
+  progreso del cruce (`crossing-progress.ts`, cero datos extra), alerta si supera `max_trip_minutes` y confirmación de
+  «Terminar viaje» con advertencia si el cruce es mucho más corto que `crossing_minutes`; vista «Viaje terminado» con
+  resumen real de duración, pasajeros y salida de regreso. Inventario en `docs/rediseno/chofer-inventario.md`.
+- **Rediseño de superadministración (`/superadmin`, 2026-12-04):** marco propio con barra superior morada (`--super: #3B2A5C`),
+  computadora actual, navegación `Inicio · Cuentas · Computadoras · Bitácora` e inicio accionable con alertas de solicitudes
+  pendientes, cuentas bloqueadas, accesos fallidos recientes, últimos eventos de bitácora y accesos a las vistas de
+  `/admin` permitidas por RBAC (`reportes`, `flota`, `choferes`). **Invitación por enlace de un solo uso** en cuentas del
+  personal (sin enviar contraseñas por correo: 48 h al crear cuenta y 30 min al restablecer reutilizando `auth_tokens` y
+  `/recuperar/[token]`; estado «Pendiente de primer acceso» y respaldo automático con contraseña temporal en pantalla una
+  sola vez si falla el correo). Computadoras autorizadas en una sola vista (solicitudes pendientes destacadas en ámbar con
+  resumen seguro de navegador/sistema `authorized_devices.client_info`, migración `20261204120000_info_navegador_computadora`,
+  y tabla de registradas con filtros por muelle/estado, renombrado y revocación con confirmación). Bitácora de auditoría con
+  chips por categoría (`auditActionCategory`), detalle legible + JSON saneado expandible, columna «Equipo» y exportación CSV
+  protegida (`GET /api/superadmin/bitacora/export.csv` con `csvCell`). Inventario en `docs/rediseno/superadmin-inventario.md`.
 
 ## Stack (versiones instaladas)
 
@@ -292,6 +313,8 @@ npm run format             Prettier
 | 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 1 (operación diaria) y Reportes (#75): marco con barra superior azul marino y navegación agrupada, tablero `/admin`, taquilla (`/admin/taquilla` con contadores, cambio e impresión), operación y lista de pasajeros (`/admin/operacion/[id]` con filtros, teléfono enmascarado y CSV), recargas (`/admin/recargas` con QR, cambio y últimas recargas del turno), corte de caja (`/admin/caja` con conteo declarado, diferencia y migración `20261203120000_conteo_corte_de_caja`), y Reportes (`/admin/reportes` con agregaciones en hora de México, gráficas SVG accesibles y CSV protegido); inventario en `docs/rediseno/admin-inventario.md` |
 | 2026-12-03 | Omar (con Claude y Antigravity) | Rediseño de administración parte 2 (gestión del muelle) y arqueo ciego: arqueo ciego en `/admin/caja` (`evaluateBlindCount` en `cash-desk.ts`, sin revelar esperado antes del conteo y nota obligatoria en diferencias), flota (`/admin/flota` con `VesselIcon`, KPIs, chofer/operación en vivo y bloqueo de cambio de estado en tránsito), choferes (`/admin/choferes` con viajes de hoy, en viaje ahora e historial de viajes), tarifas (`/admin/tarifas` con vigencia programable, confirmación Antes → Después y autor en historial), descuentos (`/admin/descuentos` con vista maestro-detalle, aprobados vigentes/por vencer y bitácora transaccional), horario semanal + suspensión + servicio extraordinario unificados con avisos en `/admin/avisos`, mapa en vivo del admin en 2 columnas con alertas de `max_trip_minutes`, `dev-demo.ts` enriquecido y nueva E2E `flota.spec.ts` |
 | 2026-12-03 | Omar (con Claude y Antigravity) | Correo real con Brevo (SMTP con STARTTLS, timeouts de 10 s, validación diferida en producción, manejo de fallos sin 500 ni deshacer cambios de contraseña y `npm run correo:prueba`) y arranque seguro de producción (`npm run prod:arranque`, lógica pura en `src/lib/prod-setup.ts` y catálogos compartidos en `prisma/catalog-data.ts`) |
+| 2026-12-04 | Omar (con Claude y Antigravity) | Rediseño del chofer (`/chofer`): «Mis embarcaciones» con `VesselIcon`, ocupación de pasajeros y vehículos, confirmación con lugares libres, consulta cada 10 s (`GET /api/chofer/embarcaciones`) e historial «Mis viajes de hoy» en hora de México (`listDriverTodayTrips`); «Viaje en tránsito» con cronómetro real `mm:ss`, `TripTracker` rediseñado (cola sin conexión, sin señal, permiso denegado, Wake Lock), mini mapa SVG ligero del trazo real (`crossing-progress.ts`), alerta de `max_trip_minutes` y advertencia de cruce corto (`crossing_minutes`); vista «Viaje terminado» con salida de regreso real; inventario en `docs/rediseno/chofer-inventario.md` |
+| 2026-12-04 | Omar (con Claude y Antigravity) | Rediseño de superadministración (`/superadmin`): barra superior morada (`--super: #3B2A5C`), tablero accionable en `/superadmin`, cuentas del personal con invitación por enlace de un solo uso (48 h alta / 30 min restablecer, sin contraseñas por correo y respaldo con contraseña temporal si falla SMTP), búsqueda, último acceso y acciones contextuales con confirmación; computadoras autorizadas con solicitudes pendientes en ámbar, navegador/sistema resumido (`authorized_devices.client_info`, migración `20261204120000_info_navegador_computadora`), filtros por muelle/estado y revocación confirmada; bitácora con chips por categoría (`auditActionCategory`), resumen legible + JSON saneado expandible y `GET /api/superadmin/bitacora/export.csv`; inventario en `docs/rediseno/superadmin-inventario.md` |
 
 ## Registro de errores y soluciones
 
@@ -333,6 +356,8 @@ npm run format             Prettier
 | 2026-12-03 | "Hydration failed" en `/admin/reportes` | Los `<title>` de las gráficas SVG mezclaban texto y variables (`{day.label}: Saldo {…}`); React 19 necesita una sola cadena dentro de `<title>` | Usar una plantilla: `<title>{`${a}: ${b}`}</title>` |
 | 2026-12-03 | Vercel no aplicaba las migraciones (Neon sin `announcements.icon` ni `cash_shifts.counted_cash`) | El *Build Command* era el predeterminado (`npm run build` → `next build`); `docs/ENTORNO_DESARROLLO.md` decía que migraba | Aplicadas a mano con la cadena directa de Neon y *Build Command* nuevo que migra solo en `VERCEL_ENV=production` (ver la guía) |
 | 2026-12-03 | En producción no se podía iniciar sesión ni registrarse | sin SMTP real (`SMTP_HOST=localhost` por defecto) y sin forma de aprobar la primera computadora del superadmin | Brevo por SMTP y `npm run prod:arranque` |
+| 2026-12-04 | La bitácora y el inicio del superadmin mostraban acciones en crudo (p. ej. `TRIP_FINISHED_RETURN_QUEUED`) | `AUDIT_ACTION_LABELS` usaba nombres que el código no escribe (`DRIVER_ASSIGNED`, `DISCOUNT_REQUEST_APPROVED`) y le faltaban 10 acciones reales | Se agregaron con su categoría y una prueba que revisa cada una; al crear una acción de bitácora nueva, agrégala al mapa en `src/domain/audit/audit-log.ts` |
+| 2026-12-04 | Tras reiniciar la computadora, Playwright falla en pruebas distintas (`toHaveURL` sin navegar) | `next dev` compila cada página la primera vez y tarda más que la espera de la prueba | Arrancar `npm run dev` antes y abrir las páginas principales una vez; luego correr la suite (Playwright reutiliza el servidor) |
 
 
 ## Datos pendientes de confirmar en campo

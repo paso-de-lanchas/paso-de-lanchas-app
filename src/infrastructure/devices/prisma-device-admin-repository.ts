@@ -11,6 +11,7 @@ function auditFor(id: string, audit: ChangeAudit) {
 const deviceFields = {
   id: true,
   name: true,
+  clientInfo: true,
   status: true,
   dockId: true,
   requestedAt: true,
@@ -24,6 +25,7 @@ const deviceFields = {
 function toView(row: {
   id: string;
   name: string;
+  clientInfo: string | null;
   status: DeviceView["status"];
   dockId: string | null;
   requestedAt: Date;

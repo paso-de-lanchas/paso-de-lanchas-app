@@ -9,6 +9,7 @@ import type { DockOption } from "../staff/ports";
 export interface DeviceView {
   id: string;
   name: string;
+  clientInfo?: string | null;
   status: DeviceStatus;
   dockId: string | null;
   dockName: string | null;

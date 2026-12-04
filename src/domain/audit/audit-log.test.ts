@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AUDIT_ACTION_LABELS,
+  AUDIT_CATEGORIES,
+  auditActionCategory,
   auditActionLabel,
+  auditActionsForCategory,
+  auditDeviceDisplay,
   mexicoDateRange,
   redactAuditDetails,
   startOfMexicoDay,
+  summarizeAuditDetails,
 } from "./audit-log";
 
 describe("fechas de la bitácora en hora de México", () => {
@@ -34,7 +40,7 @@ describe("fechas de la bitácora en hora de México", () => {
   });
 });
 
-describe("detalle de la bitácora", () => {
+describe("detalle y clasificación de la bitácora", () => {
   it("oculta contraseñas, tokens y secretos en cualquier nivel", () => {
     const redacted = redactAuditDetails({
       amountCents: 1000,
@@ -71,5 +77,61 @@ describe("detalle de la bitácora", () => {
     expect(auditActionLabel("TOPUP_ONLINE_CONFIRMED")).toBe("Recarga en línea confirmada");
     expect(auditActionLabel("WEBHOOK_REJECTED")).toBe("Notificación de pago rechazada");
     expect(auditActionLabel("ALGO_NUEVO")).toBe("ALGO_NUEVO");
+  });
+
+  it("clasifica TODAS las acciones registradas en una de las 4 categorías", () => {
+    for (const action of Object.keys(AUDIT_ACTION_LABELS)) {
+      const cat = auditActionCategory(action);
+      expect(AUDIT_CATEGORIES).toContain(cat);
+      expect(auditActionsForCategory(cat)).toContain(action);
+    }
+    expect(auditActionCategory("LOGIN_SUCCEEDED")).toBe("ACCESS");
+    expect(auditActionCategory("WALLET_TOPUP_CASH")).toBe("MONEY");
+    expect(auditActionCategory("TRIP_STARTED")).toBe("OPERATION");
+    expect(auditActionCategory("STAFF_ACCOUNT_CREATED")).toBe("CONFIG");
+    // Respaldo por prefijo para acciones futuras.
+    expect(auditActionCategory("LOGIN_FUTURE_EVENT")).toBe("ACCESS");
+    expect(auditActionCategory("WALLET_FUTURE_EVENT")).toBe("MONEY");
+    expect(auditActionCategory("DEPARTURE_FUTURE_EVENT")).toBe("OPERATION");
+    expect(auditActionCategory("SOMETHING_ELSE")).toBe("CONFIG");
+  });
+
+  it("resume detalles legibles en español y equipo", () => {
+    expect(summarizeAuditDetails("LOGIN_SUCCEEDED", null)).toBe("Acceso correcto");
+    expect(summarizeAuditDetails("WALLET_TOPUP_CASH", { amountCents: 2000 })).toBe("$20.00");
+    expect(
+      summarizeAuditDetails("STAFF_ACCOUNT_DEACTIVATED", { from: "ACTIVE", to: "INACTIVE" }),
+    ).toBe("Activa → Desactivada");
+    expect(summarizeAuditDetails("ACCOUNT_LOCKED", { attempts: 5 })).toBe("5 intentos fallidos");
+
+    expect(auditDeviceDisplay({ deviceName: "Taquilla 1", action: "LOGIN_SUCCEEDED" })).toBe(
+      "Taquilla 1",
+    );
+    expect(auditDeviceDisplay({ deviceName: null, action: "DEVICE_APPROVAL_REQUESTED" })).toBe(
+      "Equipo nuevo",
+    );
+    expect(
+      auditDeviceDisplay({ deviceName: null, action: "TRIP_STARTED", userRole: "DRIVER" }),
+    ).toBe("Celular del chofer");
+  });
+});
+
+describe("todas las acciones que escribe el código tienen nombre y categoría", () => {
+  // Estas se veían en crudo (p. ej. "TRIP_FINISHED_RETURN_QUEUED") en la bitácora y en el inicio.
+  const acciones = [
+    "DRIVER_ASSIGNED_TO_VESSEL",
+    "DRIVER_UNASSIGNED_FROM_VESSEL",
+    "DISCOUNT_APPROVED",
+    "DISCOUNT_REJECTED",
+    "TRIP_FINISHED_RETURN_QUEUED",
+    "INCIDENT_REPORTED",
+    "SERVICE_SUSPENDED",
+    "SERVICE_RESUMED",
+    "EXTRA_SERVICE_ENABLED",
+    "EXTRA_SERVICE_DISABLED",
+  ];
+  it.each(acciones)("%s tiene nombre en español", (accion) => {
+    expect(auditActionLabel(accion)).not.toBe(accion);
+    expect(AUDIT_ACTION_LABELS[accion]).toBeTruthy();
   });
 });

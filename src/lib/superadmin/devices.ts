@@ -1,6 +1,7 @@
 import {
   createApproveDevice,
   createListDevices,
+  createListDevicesOverview,
   createRenameDevice,
   createRevokeDevice,
 } from "@/application/devices/device-use-cases";
@@ -19,6 +20,7 @@ const deps = {
 };
 
 export const listDevices = createListDevices(deps);
+export const listDevicesOverview = createListDevicesOverview(deps);
 export const approveDevice = createApproveDevice(deps);
 export const revokeDevice = createRevokeDevice(deps);
 export const renameDevice = createRenameDevice(deps);

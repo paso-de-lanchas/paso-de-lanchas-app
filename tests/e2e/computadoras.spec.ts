@@ -1,21 +1,24 @@
 /**
- * Computadoras del muelle (issue #42): un administrador nuevo entra desde una computadora
- * desconocida, el superadministrador la aprueba en su pantalla, el administrador entra, y al
- * revocarla pierde la sesión. Usa las cuentas de `prisma/seed.ts` (corre `npm run db:seed`).
+ * Computadoras del muelle (issue #42 + rediseño): un administrador nuevo define su contraseña con
+ * el enlace de invitación, intenta entrar desde una computadora desconocida, el superadministrador
+ * la aprueba en su pantalla, el administrador entra, y al revocarla (con confirmación) pierde la sesión.
+ * Usa las cuentas de `prisma/seed.ts` (corre `npm run db:seed` antes) y Docker Mailpit.
  */
 import { expect, test } from "@playwright/test";
 
 import { DEVICE_PENDING, login, loginFromAuthorizedComputer } from "./auth-helpers";
+import { readLatestEmail } from "./support";
 
 test("el superadministrador aprueba y revoca la computadora de un administrador", async ({
   page,
   browser,
+  request,
 }) => {
-  // Dos navegadores, cuatro inicios de sesión con Argon2 y varias pantallas.
   test.slow();
   const stamp = Date.now();
   const adminName = `Admin E2E ${stamp}`;
   const adminEmail = `admin.e2e.${stamp}@pasolanchas.test`;
+  const adminPassword = `admin-e2e-${stamp}`;
 
   // 1. El superadministrador crea la cuenta del administrador (issue #41).
   await page.goto("/login");
@@ -27,38 +30,50 @@ test("el superadministrador aprueba y revoca la computadora de un administrador"
   await page.getByRole("textbox", { name: "Celular" }).fill("921 555 0202");
   await page.getByRole("combobox", { name: "Muelle" }).selectOption({ label: "Villa Allende" });
   await page.getByRole("button", { name: "Crear cuenta" }).click();
-  const temporaryPassword = (await page.getByTestId("temporary-password").textContent())!.trim();
+  await expect(page.getByText("Cuenta creada")).toBeVisible();
 
-  // 2. El administrador entra desde su computadora (otro navegador): queda pendiente.
+  // El administrador activa su cuenta definiendo su contraseña desde el correo de invitación.
+  const mailText = await readLatestEmail(request, adminEmail);
+  const inviteLink = mailText.match(/https?:\/\/\S+\/recuperar\/\S+/)?.[0];
+  expect(inviteLink).toBeTruthy();
+
   const adminContext = await browser.newContext();
   const adminPage = await adminContext.newPage();
+  await adminPage.goto(inviteLink!);
+  await adminPage.getByLabel("Contraseña nueva", { exact: true }).fill(adminPassword);
+  await adminPage.getByLabel("Repite la contraseña nueva").fill(adminPassword);
+  await adminPage.getByRole("button", { name: "Guardar contraseña" }).click();
+  await expect(adminPage.getByText("¡Listo! Tu contraseña cambió.")).toBeVisible();
+
+  // 2. El administrador intenta entrar desde su computadora (otro navegador): queda pendiente.
   await adminPage.goto("/login");
-  await login(adminPage, adminEmail, temporaryPassword);
+  await login(adminPage, adminEmail, adminPassword);
   await expect(adminPage.getByText(DEVICE_PENDING)).toBeVisible();
 
   // 3. El superadministrador ve la solicitud y la aprueba con nombre y muelle.
   await page.goto("/superadmin/computadoras");
-  const request = page.getByRole("article", { name: `Computadora de ${adminName}` });
-  await expect(request.getByText(adminEmail)).toBeVisible();
-  await expect(request.getByRole("combobox", { name: "Muelle" })).toHaveValue(/.+/);
-  await request.getByRole("textbox", { name: "Nombre" }).fill(`Taquilla E2E ${stamp}`);
-  await request.getByRole("button", { name: "Aprobar" }).click();
-  await expect(request).toHaveCount(0);
+  const pendingReq = page.getByRole("article", { name: `Computadora de ${adminName}` });
+  await expect(pendingReq.getByText(adminEmail)).toBeVisible();
+  await expect(pendingReq.getByRole("combobox", { name: "Muelle" })).toHaveValue(/.+/);
+  await pendingReq.getByRole("textbox", { name: "Nombre" }).fill(`Taquilla E2E ${stamp}`);
+  await pendingReq.getByRole("button", { name: "Aprobar" }).click();
+  await expect(pendingReq).toHaveCount(0);
 
-  // 4. Ya entra (y como su contraseña es temporal, primero debe cambiarla).
-  await login(adminPage, adminEmail, temporaryPassword);
-  await expect(adminPage).toHaveURL(/\/cuenta\/cambiar-contrasena$/);
+  // 4. Ya entra a su panel de administración.
+  await login(adminPage, adminEmail, adminPassword);
+  await expect(adminPage).toHaveURL(/\/admin$/);
 
-  // 5. Al revocarla, su sesión deja de servir y no puede volver a entrar desde ahí.
+  // 5. Al revocarla con confirmación, su sesión deja de servir y no puede volver a entrar desde ahí.
   await page.goto("/superadmin/computadoras?estado=APPROVED");
   const approved = page.getByRole("article", { name: `Taquilla E2E ${stamp}` });
   await expect(approved.getByText("Villa Allende")).toBeVisible();
-  await approved.getByRole("button", { name: "Revocar acceso" }).click();
+  await approved.getByRole("button", { name: "Revocar" }).click();
+  await approved.getByRole("button", { name: "Confirmar revocación" }).click();
   await expect(approved).toHaveCount(0);
 
   await adminPage.reload();
   await expect(adminPage).toHaveURL(/\/login/);
-  await login(adminPage, adminEmail, temporaryPassword);
+  await login(adminPage, adminEmail, adminPassword);
   await expect(adminPage.getByText("El acceso desde esta computadora fue retirado")).toBeVisible();
 
   await page.goto("/superadmin/computadoras?estado=REVOKED");

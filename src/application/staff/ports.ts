@@ -1,4 +1,8 @@
-import type { AccountStatusCode, StaffRole } from "@/domain/staff/staff-rules";
+import type {
+  AccountStatusCode,
+  EffectiveStaffStatus,
+  StaffRole,
+} from "@/domain/staff/staff-rules";
 
 import type { ChangeAudit } from "../shared/ports";
 
@@ -17,17 +21,25 @@ export interface StaffAccount {
   mustChangePassword: boolean;
   failedLoginAttempts: number;
   lockedUntil: Date | null;
+  lastLoginAt: Date | null;
   createdAt: Date;
 }
 
 export interface StaffFilter {
   role?: StaffRole;
   status?: AccountStatusCode;
+  effectiveStatus?: EffectiveStaffStatus;
+  search?: string;
 }
 
 export interface DockOption {
   id: string;
   name: string;
+}
+
+export interface OneTimeTokenData {
+  tokenHash: string;
+  expiresAt: Date;
 }
 
 export interface NewStaffAccount {
@@ -38,6 +50,7 @@ export interface NewStaffAccount {
   dockId: string | null;
   passwordHash: string;
   createdAt: Date;
+  invitationToken: OneTimeTokenData;
 }
 
 export interface StaffRepository {
@@ -52,7 +65,8 @@ export interface StaffRepository {
    * misma transacción (entidad "user", id de la cuenta): o quedan las dos cosas o ninguna.
    */
   /**
-   * Crea la cuenta ACTIVE, con el correo ya confirmado y `must_change_password`.
+   * Crea la cuenta ACTIVE con `must_change_password = true` (pendiente de primer acceso) y su
+   * token de invitación de un solo uso en la misma transacción.
    * Devuelve null (sin registrar nada) si el correo ya lo usa otra cuenta.
    */
   create(account: NewStaffAccount, audit: ChangeAudit): Promise<{ id: string } | null>;
@@ -69,9 +83,14 @@ export interface StaffRepository {
   /** Quita el bloqueo por intentos: contador en 0 y sin `locked_until`. False si no existe. */
   unlock(id: string, audit: ChangeAudit): Promise<boolean>;
   /**
-   * En una transacción: guarda la contraseña temporal, marca `must_change_password`, quita el
-   * bloqueo por intentos, invalida sus enlaces de recuperación y borra todas sus sesiones.
-   * False si la cuenta no existe.
+   * En una transacción: guarda la contraseña temporal de respaldo, marca `must_change_password`,
+   * quita el bloqueo por intentos, invalida enlaces previos, crea el nuevo enlace de un solo uso
+   * y borra todas sus sesiones. False si la cuenta no existe.
    */
-  resetPassword(id: string, passwordHash: string, audit: ChangeAudit): Promise<boolean>;
+  resetPassword(
+    id: string,
+    passwordHash: string,
+    resetToken: OneTimeTokenData,
+    audit: ChangeAudit,
+  ): Promise<boolean>;
 }

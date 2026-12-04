@@ -7,6 +7,7 @@ import { DOCKS } from "../staff/test-doubles";
 import {
   createApproveDevice,
   createListDevices,
+  createListDevicesOverview,
   createRenameDevice,
   createRevokeDevice,
 } from "./device-use-cases";
@@ -105,6 +106,7 @@ function setup() {
     devices,
     audit,
     list: createListDevices(deps),
+    overview: createListDevicesOverview(deps),
     approve: createApproveDevice(deps),
     revoke: createRevokeDevice(deps),
     rename: createRenameDevice(deps),
@@ -119,6 +121,12 @@ describe("computadoras del muelle (RF-120, RF-121)", () => {
     expect(pending.status).toBe("PENDING");
     expect(pending.devices).toHaveLength(2);
     expect(pending.docks).toEqual(DOCKS);
+
+    const overview = await s.overview();
+    expect(overview.pending).toHaveLength(2);
+    expect(overview.approved).toHaveLength(1);
+    expect(overview.revoked).toHaveLength(0);
+    expect(overview.docks).toEqual(DOCKS);
   });
 
   it("aprueba la computadora de un administrador en su muelle, con nombre y bitácora", async () => {

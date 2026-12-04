@@ -56,3 +56,37 @@ export function hasLoginLockout(
 ): boolean {
   return account.failedLoginAttempts > 0 || (!!account.lockedUntil && account.lockedUntil > now);
 }
+
+/** Estado visible y filtrable de una cuenta del personal en el panel del superadministrador. */
+export const EFFECTIVE_STAFF_STATUSES = [
+  "ACTIVE",
+  "LOCKED",
+  "PENDING_FIRST_ACCESS",
+  "INACTIVE",
+] as const;
+export type EffectiveStaffStatus = (typeof EFFECTIVE_STAFF_STATUSES)[number];
+
+/**
+ * Clasifica una cuenta del personal para mostrarla en la tabla y filtros:
+ * - INACTIVE → Desactivada
+ * - BLOCKED o bloqueo vigente por intentos fallidos → Bloqueada
+ * - PENDING_VERIFICATION o `mustChangePassword` (invitación/temporal sin definir) → Pendiente de primer acceso
+ * - Resto → Activa
+ */
+export function effectiveStaffStatus(
+  account: {
+    status: AccountStatusCode;
+    mustChangePassword: boolean;
+    lockedUntil: Date | null;
+  },
+  now: Date,
+): EffectiveStaffStatus {
+  if (account.status === "INACTIVE") return "INACTIVE";
+  if (account.status === "BLOCKED" || (!!account.lockedUntil && account.lockedUntil > now)) {
+    return "LOCKED";
+  }
+  if (account.status === "PENDING_VERIFICATION" || account.mustChangePassword) {
+    return "PENDING_FIRST_ACCESS";
+  }
+  return "ACTIVE";
+}

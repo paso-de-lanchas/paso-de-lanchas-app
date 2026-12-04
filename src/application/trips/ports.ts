@@ -1,4 +1,5 @@
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { VesselKind, VesselStatus } from "@/domain/fleet/vessel";
 import type { ChangeAudit } from "@/application/shared/ports";
 
 export interface TripDeparture {
@@ -33,26 +34,63 @@ export interface TripRepository {
   }): Promise<TripDeparture>;
 }
 
+export interface DriverVesselVehicleSpace {
+  vehicleTypeId: number;
+  vehicleTypeName: string;
+  capacity: number;
+  occupied: number;
+}
+
 export interface DriverVesselDeparture {
   id: string;
   status: DepartureStatus;
+  queuePosition: number | null;
+  originDockCode: string;
   originDockName: string;
+  destinationDockCode: string;
   destinationDockName: string;
   occupiedSeats: number;
   passengerCapacity: number;
   departedAt: Date | null;
+  vehicleCapacities: DriverVesselVehicleSpace[];
 }
 
 export interface DriverVessel {
   vesselId: string;
   code: string;
   name: string;
+  kind: VesselKind;
+  color: string | null;
+  passengerCapacity: number;
+  status: VesselStatus;
   /** La salida activa (en fila, abordando, cerrada o en tránsito). La base permite una por embarcación. */
   departure: DriverVesselDeparture | null;
 }
 
 export interface DriverVesselsReader {
   listVesselsOfDriver(driverId: string): Promise<DriverVessel[]>;
+}
+
+export interface DriverTodayTrip {
+  id: string;
+  vesselCode: string;
+  vesselName: string;
+  vesselKind: VesselKind;
+  originDockName: string;
+  destinationDockName: string;
+  occupiedSeats: number;
+  passengerCapacity: number;
+  departedAt: Date;
+  arrivedAt: Date;
+}
+
+export interface DriverTodayTripsReader {
+  /** Viajes finalizados del chofer en el rango [from, to) (hora de México). */
+  listFinishedTripsByDriverInRange(
+    driverId: string,
+    from: Date,
+    to: Date,
+  ): Promise<DriverTodayTrip[]>;
 }
 
 export interface LocationRow {

@@ -17,7 +17,7 @@ test("el superadministrador ve su inicio de sesión en la bitácora y la filtra"
     .click();
   await expect(page.getByRole("heading", { name: "Bitácora" })).toBeVisible();
 
-  await page.getByLabel("Acción").selectOption("LOGIN_SUCCEEDED");
+  await page.getByLabel("Acción", { exact: true }).selectOption("LOGIN_SUCCEEDED");
   await page.getByLabel("Usuario (correo)").fill("superadmin@pasolanchas.test");
   await page.getByRole("button", { name: "Filtrar" }).click();
 
@@ -25,6 +25,11 @@ test("el superadministrador ve su inicio de sesión en la bitácora y la filtra"
   const firstRow = page.getByRole("row").nth(1);
   await expect(firstRow).toContainText("Inicio de sesión");
   await expect(firstRow).toContainText("superadmin@pasolanchas.test");
+
+  // Los chips por categoría filtran la bitácora y el botón de exportar CSV queda accesible.
+  await page.getByRole("link", { name: "Accesos" }).click();
+  await expect(page).toHaveURL(/categoria=ACCESS/);
+  await expect(page.getByRole("link", { name: "Exportar CSV" })).toBeVisible();
 
   // Un filtro alterado a mano no truena la página: se ignora y se avisa.
   await page.goto("/superadmin/bitacora?accion=drop%20table&desde=2026-02-31");

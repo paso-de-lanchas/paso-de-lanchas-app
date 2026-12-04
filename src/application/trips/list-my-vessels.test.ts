@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { VesselStatus } from "@/domain/fleet/vessel";
 import { DomainError } from "@/domain/shared/domain-error";
 
 import { createListMyVessels } from "./list-my-vessels";
@@ -7,20 +8,29 @@ import type { DriverVessel } from "./ports";
 
 function vessel(
   status: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT" | "QUEUED" | null,
+  vesselStatus: VesselStatus = "ACTIVE",
 ): DriverVessel {
   return {
     vesselId: "v-1",
     code: "L-01",
     name: "Lancha 1",
+    kind: "BOAT",
+    color: "Azul",
+    passengerCapacity: 40,
+    status: vesselStatus,
     departure: status
       ? {
           id: "dep-1",
           status,
+          queuePosition: status === "QUEUED" ? 2 : null,
+          originDockCode: "COA",
           originDockName: "Coatzacoalcos",
+          destinationDockCode: "VAL",
           destinationDockName: "Villa Allende",
           occupiedSeats: 12,
           passengerCapacity: 40,
           departedAt: null,
+          vehicleCapacities: [],
         }
       : null,
   };
@@ -52,6 +62,14 @@ describe("listMyVessels", () => {
     expect(result.canStart).toBe(canStart);
     expect(result.canFinish).toBe(canFinish);
   });
+
+  it.each(["MAINTENANCE", "SEIZED", "OUT_OF_SERVICE"] as const)(
+    "una embarcación %s no puede iniciar viaje",
+    async (vesselStatus) => {
+      const [result] = await listWith(vessel("BOARDING", vesselStatus))("driver-1");
+      expect(result.canStart).toBe(false);
+    },
+  );
 
   it("rechaza un chofer vacío", async () => {
     await expect(listWith()("  ")).rejects.toThrow(DomainError);

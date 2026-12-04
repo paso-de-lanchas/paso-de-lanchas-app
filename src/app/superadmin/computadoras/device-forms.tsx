@@ -1,28 +1,30 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import type { DockOption } from "@/application/staff/ports";
-import { FieldError, FormAlert, inputClass } from "@/components/form-fields";
+import { FieldError, FormAlert } from "@/components/form-fields";
 
 import {
   approveDeviceAction,
   type DeviceActionState,
+  rejectDeviceAction,
   renameDeviceAction,
   revokeDeviceAction,
 } from "./actions";
 
-const primaryClass =
-  "bg-brand rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60";
-const dangerClass =
-  "rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-800 disabled:opacity-60";
+const amberInputClass =
+  "h-10 rounded-[10px] border border-[#9a5b00] bg-white px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-[#9a5b00]/40";
+
+const inlineInputClass =
+  "border-line-strong text-ink focus:border-super h-9 rounded-lg border bg-white px-2.5 text-sm outline-none";
 
 function Done({ state }: { state: DeviceActionState }) {
   return (
     <>
       <FormAlert message={state.error} />
       {state.done && (
-        <p role="status" className="text-success-ink text-sm font-bold">
+        <p role="status" className="text-success-ink text-xs font-bold">
           {state.done}
         </p>
       )}
@@ -39,7 +41,7 @@ interface ApproveFormProps {
   docks: DockOption[];
 }
 
-/** Aprobar asignando nombre y muelle, o rechazar la solicitud. */
+/** Aprobar asignando nombre y muelle, o rechazar la solicitud pendiente. */
 export function ApproveDeviceForm({
   deviceId,
   name,
@@ -52,7 +54,7 @@ export function ApproveDeviceForm({
     {},
   );
   const [rejectState, reject, rejecting] = useActionState<DeviceActionState, FormData>(
-    revokeDeviceAction.bind(null, deviceId),
+    rejectDeviceAction.bind(null, deviceId),
     {},
   );
   const errors = state.fieldErrors ?? {};
@@ -60,10 +62,10 @@ export function ApproveDeviceForm({
   const dockFieldId = `dock-${deviceId}`;
 
   return (
-    <div className="flex flex-col gap-3">
-      <form action={approve} className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
+      <form action={approve} className="flex flex-wrap items-end gap-2.5">
         <div className="flex flex-col gap-1">
-          <label htmlFor={nameId} className="text-sm font-bold">
+          <label htmlFor={nameId} className="text-warning-ink text-xs font-bold">
             Nombre
           </label>
           <input
@@ -74,12 +76,11 @@ export function ApproveDeviceForm({
             maxLength={60}
             aria-invalid={!!errors.name}
             aria-describedby={`${nameId}-error`}
-            className={inputClass}
+            className={`${amberInputClass} w-48`}
           />
-          <FieldError id={`${nameId}-error`} message={errors.name} />
         </div>
         <div className="flex flex-col gap-1">
-          <label htmlFor={dockFieldId} className="text-sm font-bold">
+          <label htmlFor={dockFieldId} className="text-warning-ink text-xs font-bold">
             Muelle
           </label>
           <select
@@ -89,7 +90,7 @@ export function ApproveDeviceForm({
             required={!allowOffice}
             aria-invalid={!!errors.dockId}
             aria-describedby={`${dockFieldId}-error`}
-            className={inputClass}
+            className={amberInputClass}
           >
             {allowOffice ? (
               <option value="">Oficina (sin muelle)</option>
@@ -104,25 +105,38 @@ export function ApproveDeviceForm({
               </option>
             ))}
           </select>
-          <FieldError id={`${dockFieldId}-error`} message={errors.dockId} />
         </div>
-        <div className="flex flex-wrap gap-3">
-          <button type="submit" disabled={approving} className={primaryClass}>
-            Aprobar
+        <div className="flex items-center gap-2">
+          <button
+            type="submit"
+            disabled={approving || rejecting}
+            className="pressable h-10 cursor-pointer rounded-[10px] bg-[#1e6b3a] px-4 text-sm font-bold text-white transition-colors hover:bg-[#16532c] disabled:opacity-60"
+          >
+            {approving ? "Aprobando…" : "Aprobar"}
           </button>
-          <button type="submit" formAction={reject} disabled={rejecting} className={dangerClass}>
-            Rechazar
+          <button
+            type="submit"
+            formAction={reject}
+            disabled={approving || rejecting}
+            className="pressable h-10 cursor-pointer rounded-[10px] border border-[#a32020] bg-white px-4 text-sm font-bold text-[#a32020] transition-colors hover:bg-[#fbe4e4] disabled:opacity-60"
+          >
+            {rejecting ? "Rechazando…" : "Rechazar"}
           </button>
         </div>
       </form>
+      <FieldError id={`${nameId}-error`} message={errors.name} />
+      <FieldError id={`${dockFieldId}-error`} message={errors.dockId} />
       <Done state={state} />
       <Done state={rejectState} />
     </div>
   );
 }
 
-/** Renombrar o revocar una computadora aprobada. */
+/** Renombrar o revocar (con confirmación) una computadora aprobada. */
 export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name: string }) {
+  const [editing, setEditing] = useState(false);
+  const [confirmingRevoke, setConfirmingRevoke] = useState(false);
+
   const [renameState, rename, renaming] = useActionState<DeviceActionState, FormData>(
     renameDeviceAction.bind(null, deviceId),
     {},
@@ -134,11 +148,30 @@ export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name
   const nameId = `rename-${deviceId}`;
 
   return (
-    <div className="flex flex-col gap-3">
-      <form action={rename} className="flex flex-wrap items-end gap-3">
-        <div className="flex min-w-48 flex-1 flex-col gap-1">
-          <label htmlFor={nameId} className="text-sm font-bold">
-            Nombre
+    <div className="flex flex-col items-end gap-2">
+      {!editing && !confirmingRevoke && (
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className="border-line-strong text-ink hover:bg-surface h-9 cursor-pointer rounded-lg border bg-white px-3 text-xs font-bold transition-colors"
+          >
+            Renombrar
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmingRevoke(true)}
+            className="h-9 cursor-pointer rounded-lg border border-[#a32020] bg-white px-3 text-xs font-bold text-[#a32020] transition-colors hover:bg-[#fbe4e4]"
+          >
+            Revocar
+          </button>
+        </div>
+      )}
+
+      {editing && (
+        <form action={rename} className="flex flex-wrap items-center justify-end gap-1.5">
+          <label htmlFor={nameId} className="sr-only">
+            Nuevo nombre
           </label>
           <input
             id={nameId}
@@ -148,20 +181,47 @@ export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name
             maxLength={60}
             aria-invalid={!!renameState.fieldErrors?.name}
             aria-describedby={`${nameId}-error`}
-            className={inputClass}
+            className={`${inlineInputClass} w-44`}
           />
-        </div>
-        <button type="submit" disabled={renaming} className={primaryClass}>
-          Guardar nombre
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={renaming}
+            className="bg-super hover:bg-super-hover h-9 cursor-pointer rounded-lg px-3 text-xs font-bold text-white disabled:opacity-60"
+          >
+            {renaming ? "Guardando…" : "Guardar"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditing(false)}
+            className="border-line-strong text-ink h-9 cursor-pointer rounded-lg border bg-white px-2.5 text-xs font-bold"
+          >
+            Cancelar
+          </button>
+        </form>
+      )}
+
+      {confirmingRevoke && (
+        <form action={revoke} className="flex flex-wrap items-center justify-end gap-1.5">
+          <span className="text-danger-ink text-xs font-bold">¿Cerrar sesiones y revocar?</span>
+          <button
+            type="submit"
+            disabled={revoking}
+            className="bg-danger-ink h-9 cursor-pointer rounded-lg px-3 text-xs font-bold text-white disabled:opacity-60"
+          >
+            {revoking ? "Revocando…" : "Confirmar revocación"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmingRevoke(false)}
+            className="border-line-strong text-ink h-9 cursor-pointer rounded-lg border bg-white px-2.5 text-xs font-bold"
+          >
+            Cancelar
+          </button>
+        </form>
+      )}
+
       <FieldError id={`${nameId}-error`} message={renameState.fieldErrors?.name} />
       <Done state={renameState} />
-      <form action={revoke}>
-        <button type="submit" disabled={revoking} className={dangerClass}>
-          Revocar acceso
-        </button>
-      </form>
       <Done state={revokeState} />
     </div>
   );
