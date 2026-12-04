@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { createListMyTrips } from "@/application/passenger-info/list-my-trips";
 import { SkeletonHeader, SkeletonList, SkeletonRegion } from "@/components/ui/skeleton";
+import { intRangeSchema } from "@/domain/shared/validators";
 import { PrismaPassengerInfoRepository } from "@/infrastructure/passenger-info/prisma-passenger-info-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -25,10 +26,13 @@ async function MyTripsContent({ searchParams }: MyTripsPageProps) {
   const sessionUser = await requireRole("PASSENGER");
   const resolvedParams = await searchParams;
   const rawPage = Array.isArray(resolvedParams.page) ? resolvedParams.page[0] : resolvedParams.page;
+  const page = intRangeSchema({ min: 1, max: 10_000 })
+    .catch(1)
+    .parse(rawPage ?? 1);
 
   const repo = new PrismaPassengerInfoRepository();
   const listMyTrips = createListMyTrips({ repo });
-  const result = await listMyTrips(sessionUser.id, rawPage);
+  const result = await listMyTrips(sessionUser.id, String(page));
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6">

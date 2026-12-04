@@ -31,15 +31,16 @@ test("un pasajero se registra, confirma su correo e inicia sesión", async ({ pa
   expect(link).toBeTruthy();
 
   await page.goto(link!);
-  await page.getByRole("button", { name: "Confirmar mi correo" }).click();
-  await expect(page.getByText("¡Listo! Tu cuenta está activa.")).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?verificacion=ok$/);
+  expect(page.url()).not.toContain("token=");
+  await expect(page.getByText("Confirmaste tu correo. Ya puedes iniciar sesión.")).toBeVisible();
 
-  // El mismo enlace ya no sirve.
+  // El mismo enlace ya no sirve y no deja el token en la URL.
   await page.goto(link!);
-  await page.getByRole("button", { name: "Confirmar mi correo" }).click();
-  await expect(page.getByText("Este enlace ya se usó")).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?verificacion=usado$/);
+  expect(page.url()).not.toContain("token=");
+  await expect(page.getByText(/Tu correo ya está confirmado/)).toBeVisible();
 
-  await page.goto("/login");
   await page.getByLabel("Correo electrónico").fill(email);
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();

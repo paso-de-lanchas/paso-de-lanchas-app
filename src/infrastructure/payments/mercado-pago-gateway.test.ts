@@ -114,8 +114,9 @@ describe("createMercadoPagoGateway", () => {
     ).rejects.toMatchObject({ code: "PAYMENT_CONFIGURATION_MISSING" });
   });
 
-  it("refuses a non-test Access Token", async () => {
+  it("refuses a non-test Access Token in sandbox mode", async () => {
     const gateway = createMercadoPagoGateway({
+      mode: "sandbox",
       accessToken: "APP_USR-live-token",
       webhookSecret: secret,
       appUrl: "https://example.test",
@@ -129,5 +130,55 @@ describe("createMercadoPagoGateway", () => {
         payerEmail: "passenger@example.test",
       }),
     ).rejects.toMatchObject({ code: "TEST_CREDENTIALS_REQUIRED" });
+  });
+
+  it("uses init_point in production mode with an APP_USR- Access Token", async () => {
+    vi.spyOn(Preference.prototype, "create").mockResolvedValueOnce({
+      api_response: { status: 201, headers: ["content-type", ["application/json"]] },
+      init_point: "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=123",
+      sandbox_init_point: "https://sandbox.mercadopago.test/checkout",
+    });
+    const gateway = createMercadoPagoGateway({
+      mode: "production",
+      accessToken: "APP_USR-live-token",
+      webhookSecret: secret,
+      appUrl: "https://pasolanchas.example",
+    });
+
+    await expect(
+      gateway.createCheckout({
+        paymentId: "payment-id",
+        idempotencyKey: "idempotency-key",
+        amount: Money.fromPesos("100.00"),
+        payerEmail: "passenger@example.test",
+      }),
+    ).resolves.toEqual({
+      redirectUrl: "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=123",
+    });
+  });
+
+  it("refuses a TEST- Access Token in production mode without leaking the token", async () => {
+    const gateway = createMercadoPagoGateway({
+      mode: "production",
+      accessToken: "TEST-secret-token-value",
+      webhookSecret: secret,
+      appUrl: "https://pasolanchas.example",
+    });
+
+    await expect(
+      gateway.createCheckout({
+        paymentId: "payment-id",
+        idempotencyKey: "idempotency-key",
+        amount: Money.fromPesos("100.00"),
+        payerEmail: "passenger@example.test",
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      return (
+        error instanceof Error &&
+        "code" in error &&
+        (error as { code: string }).code === "PRODUCTION_CREDENTIALS_REQUIRED" &&
+        !error.message.includes("TEST-secret-token-value")
+      );
+    });
   });
 });

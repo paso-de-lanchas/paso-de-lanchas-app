@@ -38,6 +38,7 @@ export async function POST(request: Request): Promise<Response> {
   const confirmOnlinePayment = createConfirmOnlinePayment({
     payments: new PrismaPaymentRepository(),
     gateway: createMercadoPagoGateway({
+      mode: env.MP_MODE,
       accessToken: env.MP_ACCESS_TOKEN,
       webhookSecret: env.MP_WEBHOOK_SECRET,
       appUrl: env.APP_URL,

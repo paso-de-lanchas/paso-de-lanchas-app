@@ -39,4 +39,12 @@ export class PrismaAccountRepository implements AccountRepository {
       select: profileSelect,
     });
   }
+
+  async updatePhotoUrl(userId: string, photoUrl: string | null): Promise<PassengerProfile> {
+    return prisma.user.update({
+      where: { id: userId },
+      data: { photoUrl },
+      select: profileSelect,
+    });
+  }
 }

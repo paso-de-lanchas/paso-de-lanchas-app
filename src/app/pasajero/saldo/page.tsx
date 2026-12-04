@@ -2,12 +2,14 @@ import { ChevronLeft, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { z } from "zod";
 
 import { systemClock } from "@/application/shared/ports";
 import { createGetBalance } from "@/application/wallet/get-balance";
 import { createListTransactions } from "@/application/wallet/list-transactions";
 import type { WalletTransactionFilter, WalletTransactionItem } from "@/application/wallet/ports";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
+import { intRangeSchema } from "@/domain/shared/validators";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -171,16 +173,30 @@ interface PassengerWalletPageProps {
   searchParams: Promise<{ page?: string; tipo?: string }>;
 }
 
+const walletSearchParamsSchema = z.object({
+  page: intRangeSchema({ min: 1, max: 10_000 }).catch(1),
+  tipo: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.enum(["todos", "viajes", "recargas", "reembolsos", "ajustes"]))
+    .catch("todos"),
+});
+
 async function PassengerWalletContent({ searchParams }: PassengerWalletPageProps) {
   const passenger = await requireRole("PASSENGER");
-  const { page = "1", tipo } = await searchParams;
-  const activeFilter = parseFilterParam(tipo);
+  const rawParams = await searchParams;
+  const parsedParams = walletSearchParamsSchema.parse({
+    page: rawParams.page ?? 1,
+    tipo: rawParams.tipo ?? "todos",
+  });
+  const activeFilter = parseFilterParam(parsedParams.tipo);
   const now = systemClock.now();
   const repo = new PrismaWalletRepository();
 
   const [balance, history] = await Promise.all([
     createGetBalance({ repo, clock: systemClock })(passenger.id),
-    createListTransactions(repo)(passenger.id, page, activeFilter),
+    createListTransactions(repo)(passenger.id, String(parsedParams.page), activeFilter),
   ]);
 
   const displayedPageCount = Math.max(history.totalPages, 1);

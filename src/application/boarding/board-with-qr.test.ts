@@ -29,7 +29,8 @@ interface State {
   balances: Map<string, number>;
   vehicles: Map<string, BoardingVehicle[]>;
   vehicleSpace: Map<number, { capacity: number; occupied: number }>;
-  boardings: Array<CreateBoardingData & { id: string; status: "BOARDED" }>;
+  boardings: Array<CreateBoardingData & { id: string; status: "BOARDED" | "CANCELLED" }>;
+  activeDiscountedPassengerIds?: Set<string>;
   fares: FareOption[];
   closed: boolean;
   audits: ChangeAudit[];
@@ -96,7 +97,18 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
 
   async hasActiveBoarding(_tx: "tx", departureId: string, passengerId: string) {
     return this.state.boardings.some(
-      (b) => b.departureId === departureId && b.passengerId === passengerId,
+      (b) =>
+        b.departureId === departureId && b.passengerId === passengerId && b.status === "BOARDED",
+    );
+  }
+
+  async hasActiveDiscountedBoarding(_tx: "tx", passengerId: string) {
+    if (this.state.activeDiscountedPassengerIds?.has(passengerId)) return true;
+    return this.state.boardings.some(
+      (b) =>
+        b.passengerId === passengerId &&
+        b.status !== "CANCELLED" &&
+        (b.fareCategory === "STUDENT" || b.fareCategory === "INAPAM"),
     );
   }
 
@@ -244,6 +256,27 @@ describe("escanear el QR: cobro y lugar en una sola transacción", () => {
       fareCategory: "STUDENT",
       amountCents: 500,
       discountType: "STUDENT",
+      discountAlreadyInUse: false,
+    });
+  });
+
+  it("si el pasajero ya tiene un viaje en curso con descuento, cobra tarifa general y lo avisa", async () => {
+    store.state.passengers.set("ana", {
+      ...ana,
+      discount: {
+        type: "STUDENT",
+        status: "APPROVED",
+        validUntil: new Date("2026-12-31T00:00:00.000Z"),
+      },
+    });
+    store.state.activeDiscountedPassengerIds = new Set(["ana"]);
+
+    const result = await board({ qr: "QR-ANA" }, ADMIN);
+    expect(result).toMatchObject({
+      fareCategory: "GENERAL",
+      amountCents: 1000,
+      discountType: null,
+      discountAlreadyInUse: true,
     });
   });
 

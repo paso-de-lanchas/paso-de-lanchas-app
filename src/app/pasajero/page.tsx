@@ -9,6 +9,8 @@ import { systemClock } from "@/application/shared/ports";
 import { createGetBalance } from "@/application/wallet/get-balance";
 import { LiveMap } from "@/components/live-map/live-map";
 import { LogoutButton } from "@/components/logout-button";
+import { PassengerAvatar } from "@/components/passenger/passenger-avatar";
+import { PrismaAccountRepository } from "@/infrastructure/account/prisma-account-repository";
 import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
 import { createPrismaBoardingQueries } from "@/infrastructure/boarding/prisma-boarding-queries";
 import { createPrismaLiveMapRepository } from "@/infrastructure/map/prisma-live-map-repository";
@@ -67,17 +69,20 @@ export default async function PassengerPage() {
   const getBalance = createGetBalance({ repo: walletRepo, clock: systemClock });
   const getLiveMap = createGetLiveMap({ repo: mapRepo, clock: systemClock });
 
-  const [initialStatus, currentBoarding, notices, balance, initialMap] = await Promise.all([
-    getDocksStatus(),
-    createPrismaBoardingQueries().findCurrentPassengerBoarding(user.id),
-    listPassengerNotices(),
-    getBalance(user.id).catch(() => ({
-      balanceCents: 0,
-      currentGeneralFareCents: null,
-      belowGeneralFare: false,
-    })),
-    getLiveMap(),
-  ]);
+  const [initialStatus, currentBoarding, notices, balance, initialMap, profile] = await Promise.all(
+    [
+      getDocksStatus(),
+      createPrismaBoardingQueries().findCurrentPassengerBoarding(user.id),
+      listPassengerNotices(),
+      getBalance(user.id).catch(() => ({
+        balanceCents: 0,
+        currentGeneralFareCents: null,
+        belowGeneralFare: false,
+      })),
+      getLiveMap(),
+      new PrismaAccountRepository().findById(user.id),
+    ],
+  );
 
   const initials = getInitials(user.fullName);
   const hasLiveNotices =
@@ -90,14 +95,9 @@ export default async function PassengerPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-4 pt-[max(env(safe-area-inset-top),1.25rem)] pb-6">
-      {/* 1. Encabezado cálido con círculo de iniciales */}
+      {/* 1. Encabezado cálido con avatar o iniciales */}
       <header className="section-enter flex items-center gap-3.5">
-        <span
-          aria-hidden="true"
-          className="bg-brand font-heading flex size-12 shrink-0 items-center justify-center rounded-full text-base font-bold text-white shadow-[0_2px_8px_rgb(11_60_93/0.22)]"
-        >
-          {initials}
-        </span>
+        <PassengerAvatar initials={initials} photoKey={profile?.photoUrl ?? null} size="md" />
 
         <div className="min-w-0 flex-1">
           <h1 className="text-brand-accent text-xs font-bold tracking-wider uppercase">Pasajero</h1>

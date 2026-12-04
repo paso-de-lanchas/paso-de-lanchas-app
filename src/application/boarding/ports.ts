@@ -170,6 +170,8 @@ export interface BoardingStore<Tx = unknown> {
   lockBoardingDeparture(tx: Tx, dockId: string): Promise<LockedDeparture | null>;
   findPassenger(tx: Tx, userId: string): Promise<BoardingPassenger | null>;
   hasActiveBoarding(tx: Tx, departureId: string, passengerId: string): Promise<boolean>;
+  /** True si el pasajero ya tiene un abordaje con descuento (Estudiante/INAPAM) en un viaje en curso. */
+  hasActiveDiscountedBoarding(tx: Tx, passengerId: string): Promise<boolean>;
   listPassengerVehicles(tx: Tx, ownerId: string): Promise<BoardingVehicle[]>;
   getVehicleSpace(tx: Tx, departureId: string, vehicleTypeId: number): Promise<VehicleSpace | null>;
   listFares(tx: Tx, vesselKind: VesselKind, at: Date): Promise<FareOption[]>;

@@ -51,7 +51,7 @@ export function VehicleForm({
   const [model, setModel] = useState(initialValues?.model ?? "");
   const [color, setColor] = useState(initialValues?.color ?? "");
   const [plate, setPlate] = useState(initialValues?.plate ?? "");
-  const [photoUrl, setPhotoUrl] = useState(initialValues?.photoUrl ?? "");
+  const [photoLoadFailed, setPhotoLoadFailed] = useState(false);
 
   const selectedType =
     vehicleTypes.find((type) => String(type.id) === selectedTypeId) ?? vehicleTypes[0] ?? null;
@@ -220,22 +220,42 @@ export function VehicleForm({
         espacios ni guiones.
       </p>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="photoUrl" className={labelClass}>
-          Fotografía (opcional)
+      <div className="flex flex-col gap-2">
+        <label htmlFor="photo" className={labelClass}>
+          Fotografía del vehículo (opcional)
         </label>
+        {mode === "edit" && vehicleId && initialValues?.hasPhoto && (
+          <div className="border-line bg-surface/60 flex items-center gap-3 rounded-xl border p-2.5">
+            {!photoLoadFailed ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/api/vehiculos/${vehicleId}/foto`}
+                alt={`Fotografía de ${previewTitle}`}
+                onError={() => setPhotoLoadFailed(true)}
+                className="size-16 shrink-0 rounded-lg object-cover"
+              />
+            ) : (
+              <span className="border-line text-ink-muted flex size-16 shrink-0 items-center justify-center rounded-lg border bg-white text-center text-[11px] font-semibold">
+                Sin imagen
+              </span>
+            )}
+            <label className="text-ink flex cursor-pointer items-center gap-2 text-xs font-semibold">
+              <input type="checkbox" name="removePhoto" className="size-4 accent-[#0b3c5d]" />
+              Quitar fotografía actual
+            </label>
+          </div>
+        )}
         <input
-          id="photoUrl"
-          name="photoUrl"
-          type="url"
-          value={photoUrl}
-          onChange={(event) => setPhotoUrl(event.target.value)}
-          placeholder="https://..."
-          aria-invalid={!!errors.photoUrl}
-          aria-describedby={errors.photoUrl ? "photoUrl-error" : undefined}
-          className={inputClass}
+          id="photo"
+          name="photo"
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/*"
+          aria-describedby="photo-help"
+          className="border-line-strong text-ink file:bg-brand/10 file:text-brand hover:file:bg-brand/20 block w-full cursor-pointer rounded-xl border bg-white px-3 py-2 text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:px-3 file:py-1.5 file:text-xs file:font-bold"
         />
-        <FieldError id="photoUrl-error" message={errors.photoUrl} />
+        <p id="photo-help" className="text-ink-muted text-xs">
+          Sube una foto desde tu cámara o galería (JPEG, PNG o WebP, máximo 5 MB).
+        </p>
       </div>
 
       <FormAlert message={state.error} />

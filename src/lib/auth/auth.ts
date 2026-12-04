@@ -143,7 +143,11 @@ export async function signIn(input: LoginInput): Promise<LoginResult> {
       deviceToken: store.get(DEVICE_COOKIE)?.value,
       clientInfo,
     });
-    store.set(SESSION_COOKIE, result.token, sessionCookieOptions(result.expiresAt));
+    store.set(
+      SESSION_COOKIE,
+      result.token,
+      sessionCookieOptions(result.expiresAt, result.user.role),
+    );
     return result;
   } catch (error) {
     // Computadora nueva: se guarda su token para que, ya aprobada, la reconozca.

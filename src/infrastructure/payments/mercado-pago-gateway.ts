@@ -15,7 +15,10 @@ import type {
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 
+export type MercadoPagoMode = "sandbox" | "production";
+
 export interface MercadoPagoGatewayConfig {
+  mode?: MercadoPagoMode;
   accessToken: string | undefined;
   webhookSecret: string | undefined;
   appUrl: string;
@@ -29,26 +32,34 @@ function paymentStatus(status: string): VerifiedProviderPayment["status"] {
   return "REJECTED";
 }
 
-function getClient(accessToken: string | undefined): MercadoPagoConfig {
+function getClient(accessToken: string | undefined, mode: MercadoPagoMode): MercadoPagoConfig {
   if (!accessToken) {
     throw new DomainError(
       "PAYMENT_CONFIGURATION_MISSING",
       "Configura MP_ACCESS_TOKEN para habilitar las recargas en línea.",
     );
   }
-  if (!accessToken.startsWith("TEST-")) {
+  if (mode === "sandbox" && !accessToken.startsWith("TEST-")) {
     throw new DomainError(
       "TEST_CREDENTIALS_REQUIRED",
-      "Las recargas de este entorno solo aceptan un Access Token de prueba de Mercado Pago.",
+      "MP_MODE=sandbox solo acepta un Access Token de prueba (TEST-) de Mercado Pago.",
+    );
+  }
+  if (mode === "production" && !accessToken.startsWith("APP_USR-")) {
+    throw new DomainError(
+      "PRODUCTION_CREDENTIALS_REQUIRED",
+      "MP_MODE=production requiere un Access Token de producción (APP_USR-) de Mercado Pago.",
     );
   }
   return new MercadoPagoConfig({ accessToken });
 }
 
 export function createMercadoPagoGateway(config: MercadoPagoGatewayConfig): PaymentGateway {
+  const mode: MercadoPagoMode = config.mode ?? "sandbox";
+
   return {
     async createCheckout(input: CreateCheckoutInput) {
-      const client = getClient(config.accessToken);
+      const client = getClient(config.accessToken, mode);
       const preference = await new Preference(client).create({
         body: {
           external_reference: input.paymentId,
@@ -72,10 +83,16 @@ export function createMercadoPagoGateway(config: MercadoPagoGatewayConfig): Paym
         requestOptions: { idempotencyKey: input.idempotencyKey },
       });
 
-      if (!preference.sandbox_init_point) {
-        throw new Error("Mercado Pago no devolvió la URL segura de Checkout Pro de prueba.");
+      const redirectUrl =
+        mode === "production" ? preference.init_point : preference.sandbox_init_point;
+      if (!redirectUrl) {
+        throw new Error(
+          mode === "production"
+            ? "Mercado Pago no devolvió la URL segura de Checkout Pro."
+            : "Mercado Pago no devolvió la URL segura de Checkout Pro de prueba.",
+        );
       }
-      return { redirectUrl: preference.sandbox_init_point };
+      return { redirectUrl };
     },
 
     async verifyWebhook(headers: PaymentWebhookHeaders) {
@@ -101,7 +118,7 @@ export function createMercadoPagoGateway(config: MercadoPagoGatewayConfig): Paym
 
       if (!headers.dataId) return null;
 
-      const providerPayment = await new Payment(getClient(config.accessToken)).get({
+      const providerPayment = await new Payment(getClient(config.accessToken, mode)).get({
         id: headers.dataId,
       });
       if (

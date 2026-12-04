@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { createCloseCashShift } from "@/application/cash/cash-desk";
 import { DomainError } from "@/domain/shared/domain-error";
+import { longTextSchema, pesoAmountSchema } from "@/domain/shared/validators";
 import { PrismaCashShiftRepository } from "@/infrastructure/cash/prisma-cash-shift-repository";
 import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
@@ -21,23 +22,18 @@ export type CloseShiftState =
     }
   | { status: "error"; message: string };
 
-const MONEY_INPUT_REGEX = /^\d+(?:\.\d{1,2})?$/;
-
 const closeShiftSchema = z.object({
-  countedCash: z
-    .string()
-    .trim()
-    .min(1, "Ingresa el efectivo contado en caja antes de cerrar el turno.")
-    .regex(
-      MONEY_INPUT_REGEX,
+  countedCash: pesoAmountSchema({
+    min: 0,
+    max: 1_000_000,
+    invalidMessage:
       "El efectivo contado debe ser un número igual o mayor a 0 con máximo 2 decimales.",
-    )
-    .transform((v) => Math.round(Number(v) * 100)),
-  differenceNote: z
-    .string()
-    .trim()
-    .max(500, "La explicación no puede exceder 500 caracteres.")
-    .optional(),
+  }).transform((v) => Math.round(v * 100)),
+  differenceNote: longTextSchema({
+    min: 1,
+    max: 500,
+    tooLongMessage: "La explicación no puede exceder 500 caracteres.",
+  }).optional(),
 });
 
 /** Cierra el turno de caja del administrador con arqueo ciego y bitácora. */

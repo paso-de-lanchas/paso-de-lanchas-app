@@ -20,12 +20,14 @@ export interface VehicleCardView {
   color: string;
   plate: string;
   formattedFare: string | null;
+  hasPhoto?: boolean;
 }
 
 const INITIAL_DELETE_STATE: DeleteVehicleState = {};
 
 function VehicleCard({ vehicle }: { vehicle: VehicleCardView }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [photoFailed, setPhotoFailed] = useState(false);
   const action = removeVehicleAction.bind(null, vehicle.id);
   const [deleteState, deleteAction, isDeleting] = useActionState(action, INITIAL_DELETE_STATE);
 
@@ -34,12 +36,22 @@ function VehicleCard({ vehicle }: { vehicle: VehicleCardView }) {
   return (
     <li className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-3.5 shadow-[0_1px_2px_rgb(15_36_51/0.04)]">
       <div className="flex items-center gap-3">
-        <VehicleIcon
-          typeName={vehicle.vehicleTypeName}
-          color={vehicle.color}
-          variant="badge"
-          size="md"
-        />
+        {vehicle.hasPhoto && !photoFailed ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/api/vehiculos/${vehicle.id}/foto`}
+            alt={`Foto de ${displayName}`}
+            onError={() => setPhotoFailed(true)}
+            className="border-line size-12 shrink-0 rounded-xl border object-cover"
+          />
+        ) : (
+          <VehicleIcon
+            typeName={vehicle.vehicleTypeName}
+            color={vehicle.color}
+            variant="badge"
+            size="md"
+          />
+        )}
 
         <div className="min-w-0 flex-1">
           <p className="text-ink truncate text-base leading-snug font-bold">{displayName}</p>

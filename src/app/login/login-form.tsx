@@ -17,7 +17,16 @@ import { PasswordInput } from "@/components/forms/password-input";
 import { loginAction, type LoginState } from "./actions";
 
 export function LoginForm() {
-  const next = useSearchParams().get("next") ?? "";
+  const searchParams = useSearchParams();
+  const next = searchParams.get("next") ?? "";
+  const verificationParam = searchParams.get("verificacion");
+  const verification =
+    verificationParam === "ok" ||
+    verificationParam === "usado" ||
+    verificationParam === "vencido" ||
+    verificationParam === "invalido"
+      ? verificationParam
+      : null;
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
 
   return (
@@ -37,7 +46,7 @@ export function LoginForm() {
           autoCapitalize="none"
           spellCheck={false}
           required
-          maxLength={120}
+          maxLength={254}
           // El correo se conserva si falla el intento; la contraseña no.
           defaultValue={state.email}
           placeholder="tucorreo@ejemplo.com"
@@ -61,6 +70,53 @@ export function LoginForm() {
           ¿Olvidaste tu contraseña?
         </Link>
       </div>
+
+      {!state.error && verification === "ok" && (
+        <p
+          role="status"
+          className="bg-success-bg text-success-ink rounded-xl border border-[#1e6b3a]/25 px-4 py-3 text-sm font-bold"
+        >
+          Confirmaste tu correo. Ya puedes iniciar sesión.
+        </p>
+      )}
+
+      {/* Un enlace "usado" siempre dejó la cuenta confirmada (se marca y se activa en la misma
+          transacción). Pasa cuando el antivirus del correo, p. ej. Outlook, lo abre antes que la
+          persona: se avisa en positivo para no confundir. */}
+      {!state.error && verification === "usado" && (
+        <div
+          role="status"
+          className="bg-success-bg text-success-ink rounded-xl px-4 py-3 text-sm font-semibold"
+        >
+          Tu correo ya está confirmado. Ya puedes iniciar sesión.
+        </div>
+      )}
+
+      {!state.error && verification === "vencido" && (
+        <div
+          role="alert"
+          className="bg-warning-bg text-warning-ink rounded-xl border border-amber-300 px-4 py-3 text-sm font-semibold"
+        >
+          El enlace de confirmación venció.{" "}
+          <Link href="/registro" className="font-bold underline underline-offset-4">
+            Pide otro enlace
+          </Link>
+          .
+        </div>
+      )}
+
+      {!state.error && verification === "invalido" && (
+        <div
+          role="alert"
+          className="bg-danger-bg text-danger-ink rounded-xl border border-red-200 px-4 py-3 text-sm font-semibold"
+        >
+          El enlace de confirmación no es válido.{" "}
+          <Link href="/registro" className="font-bold underline underline-offset-4">
+            Pide otro enlace
+          </Link>
+          .
+        </div>
+      )}
 
       <FormAlert message={state.error} tone={state.tone} />
 

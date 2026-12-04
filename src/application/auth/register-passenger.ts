@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { EMAIL_VERIFICATION_HOURS, emailTokenExpiresAt } from "@/domain/auth/email-token";
-import { normalizeMexicanPhone } from "@/domain/auth/phone";
 import { DomainError } from "@/domain/shared/domain-error";
+import { mexicanPhoneSchema, personNameSchema } from "@/domain/shared/validators";
 
 import { InputError, parseInput } from "../shared/input-error";
 import type { AuditLogger, Clock } from "../shared/ports";
@@ -17,20 +17,14 @@ import type {
 } from "./ports";
 
 export const registerInputSchema = z.object({
-  fullName: z
-    .string()
-    .trim()
-    .min(3, "Escribe tu nombre completo.")
-    .max(120, "El nombre es demasiado largo."),
-  email: emailSchema,
-  phone: z.string().transform((value, ctx) => {
-    const phone = normalizeMexicanPhone(value);
-    if (!phone) {
-      ctx.addIssue({ code: "custom", message: "Escribe tu celular a 10 dígitos." });
-      return z.NEVER;
-    }
-    return phone;
+  fullName: personNameSchema({
+    min: 3,
+    max: 80,
+    requiredMessage: "Escribe tu nombre completo.",
+    tooLongMessage: "El nombre es demasiado largo.",
   }),
+  email: emailSchema,
+  phone: mexicanPhoneSchema("Escribe tu celular a 10 dígitos."),
   password: newPasswordSchema,
   acceptPrivacy: z.literal(true, "Debes aceptar el aviso de privacidad para crear tu cuenta."),
 });

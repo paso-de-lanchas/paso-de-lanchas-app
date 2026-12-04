@@ -422,6 +422,21 @@ export class PrismaBoardingStore
     return count > 0;
   }
 
+  async hasActiveDiscountedBoarding(tx: Tx, passengerId: string): Promise<boolean> {
+    // Bloquea la fila del pasajero dentro de la transacción para serializar dos escaneos
+    // simultáneos (incluso en muelles distintos) y evitar que ambos obtengan descuento.
+    await tx.$executeRaw`SELECT id FROM users WHERE id = ${passengerId}::uuid FOR UPDATE`;
+    const count = await tx.boarding.count({
+      where: {
+        passengerId,
+        status: { not: "CANCELLED" },
+        fareCategory: { in: ["STUDENT", "INAPAM"] },
+        departure: { status: { notIn: ["FINISHED", "CANCELLED"] } },
+      },
+    });
+    return count > 0;
+  }
+
   async listPassengerVehicles(tx: Tx, ownerId: string): Promise<BoardingVehicle[]> {
     const vehicles = await tx.vehicle.findMany({
       where: { ownerId, deletedAt: null },

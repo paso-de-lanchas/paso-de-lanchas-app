@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { shortTextSchema } from "@/domain/shared/validators";
+
 export const ALLOWED_CREDENTIAL_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 
 export const MAX_CREDENTIAL_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -34,11 +36,12 @@ export const approveDiscountSchema = z.object({
 export const rejectDiscountSchema = z.object({
   requestId: z.string().trim().min(1, "El identificador de la solicitud es obligatorio."),
   decision: z.literal("REJECT"),
-  rejectionReason: z
-    .string({ error: "Debes indicar el motivo del rechazo." })
-    .trim()
-    .min(1, "Debes indicar el motivo del rechazo.")
-    .max(300, "El motivo del rechazo no puede exceder 300 caracteres."),
+  rejectionReason: shortTextSchema({
+    min: 1,
+    max: 300,
+    requiredMessage: "Debes indicar el motivo del rechazo.",
+    tooLongMessage: "El motivo del rechazo no puede exceder 300 caracteres.",
+  }),
 });
 
 export const reviewDiscountSchema = z.discriminatedUnion("decision", [

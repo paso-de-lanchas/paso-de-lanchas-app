@@ -4,13 +4,18 @@ import { parseInput } from "@/application/shared/input-error";
 import { systemClock, type Clock } from "@/application/shared/ports";
 import { assertCanCancelBoarding } from "@/domain/boarding/boarding-cancellation";
 import { BoardingError } from "@/domain/boarding/boarding";
+import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 import { retryConcurrentUpdate } from "@/application/wallet/retry-concurrent-update";
 
 import type { BoardingCancellationStore } from "./ports";
 
 export const cancelBoardingSchema = z.object({
-  boardingId: z.string().uuid("El abordaje no es válido."),
-  reason: z.string().trim().min(1, "Escribe el motivo de la cancelación.").max(500),
+  boardingId: uuidSchema("El abordaje no es válido."),
+  reason: shortTextSchema({
+    min: 1,
+    max: 500,
+    requiredMessage: "Escribe el motivo de la cancelación.",
+  }),
 });
 
 export interface CancelBoardingActor {

@@ -406,4 +406,78 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
     expect(full.code).toBe("VEHICLE_SPACE_FULL");
     expect(await balanceOf(other.user.id)).toBe(10_000);
   });
+
+  it("dos escaneos simultáneos del mismo pasajero con descuento solo otorgan un descuento y al volver a terminar el viaje se recupera", async () => {
+    const now = new Date();
+    const existingStudent = await db.fare.findFirst({
+      where: {
+        vesselKind: "BOAT",
+        category: "STUDENT",
+        vehicleTypeId: null,
+        validFrom: { lte: now },
+        OR: [{ validTo: null }, { validTo: { gt: now } }],
+      },
+    });
+    if (!existingStudent) {
+      await db.fare.create({
+        data: {
+          vesselKind: "BOAT",
+          category: "STUDENT",
+          amount: "5.00",
+          validFrom: new Date(now.getTime() - 60_000),
+          createdById: adminId,
+        },
+      });
+    }
+
+    const firstDock = await createBoardingDock(10);
+    const secondDock = await createBoardingDock(10);
+    const { user } = await createPassenger("100.00");
+    await db.discountRequest.create({
+      data: {
+        userId: user.id,
+        discountType: "STUDENT",
+        credentialPhotoUrl: "credentials/test.jpg",
+        status: "APPROVED",
+        validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        reviewedById: adminId,
+        reviewedAt: now,
+      },
+    });
+
+    const credential = await db.qrCredential.findFirstOrThrow({ where: { userId: user.id } });
+    const qrStep1 = `QR-DISC-1-${user.id}`;
+    const qrStep2 = `QR-DISC-2-${user.id}`;
+    verifier.codes.set(qrStep1, { userId: user.id, credentialId: credential.id, timeStep: 10 });
+    verifier.codes.set(qrStep2, { userId: user.id, credentialId: credential.id, timeStep: 11 });
+
+    // Dos escaneos simultáneos en muelles distintos con distintos timeStep:
+    // solo uno recibe tarifa STUDENT y el otro recibe GENERAL con discountAlreadyInUse=true.
+    const [r1, r2] = await Promise.all([
+      board()({ qr: qrStep1 }, firstDock.actor),
+      board()({ qr: qrStep2 }, secondDock.actor),
+    ]);
+
+    const categories = [r1.fareCategory, r2.fareCategory].sort();
+    expect(categories).toEqual(["GENERAL", "STUDENT"]);
+    const generalResult = r1.fareCategory === "GENERAL" ? r1 : r2;
+    const studentResult = r1.fareCategory === "STUDENT" ? r1 : r2;
+    expect(generalResult.discountAlreadyInUse).toBe(true);
+    expect(studentResult.discountAlreadyInUse).toBe(false);
+
+    // Al finalizar la salida donde usó el descuento, vuelve a poder usarlo en otra salida.
+    const discountedDepartureId =
+      r1.fareCategory === "STUDENT" ? firstDock.departure.id : secondDock.departure.id;
+    await db.departure.update({
+      where: { id: discountedDepartureId },
+      data: { status: "FINISHED", arrivedAt: new Date() },
+    });
+
+    const thirdDock = await createBoardingDock(10);
+    const qrStep3 = `QR-DISC-3-${user.id}`;
+    verifier.codes.set(qrStep3, { userId: user.id, credentialId: credential.id, timeStep: 12 });
+    const r3 = await board()({ qr: qrStep3 }, thirdDock.actor);
+    expect(r3.fareCategory).toBe("STUDENT");
+    expect(r3.discountAlreadyInUse).toBe(false);
+  });
 });

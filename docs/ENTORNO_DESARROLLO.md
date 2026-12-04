@@ -398,6 +398,53 @@ $env:DATABASE_URL = 'postgresql://…'; npm run prod:arranque -- retirar-cuentas
 $env:DATABASE_URL = 'postgresql://…'; npm run prod:arranque -- retirar-cuentas-de-prueba --confirmar; Remove-Item Env:DATABASE_URL
 ```
 
+### 4.5 Almacenamiento privado de archivos (Vercel Blob)
+
+Las credenciales de descuento (Estudiante/INAPAM), las fotos de vehículos y las fotos de perfil se
+guardan con `access: "private"` mediante `@vercel/blob` y solo se sirven por rutas API protegidas
+(`Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`).
+
+- **En tu computadora (desarrollo y pruebas):** **no hace falta** crear un Blob Store ni definir
+  `BLOB_READ_WRITE_TOKEN`. Cuando la variable no existe y `NODE_ENV !== "production"`, la app usa
+  `LocalFileStorage` en la carpeta `uploads/` (ignorada por `.gitignore`).
+- **En producción (Vercel):** el sistema de archivos de Vercel es efímero y de solo lectura, por lo
+  que en producción sin `BLOB_READ_WRITE_TOKEN` la subida falla con un mensaje claro. Para activarlo:
+  1. Entra a tu proyecto en **Vercel → Storage → Create Database → Blob → Create**.
+  2. Elige un nombre (p. ej. `paso-de-lanchas-private`) y **conéctalo al proyecto** (`Production` y
+     `Preview`). Vercel agrega automáticamente `BLOB_READ_WRITE_TOKEN` a las variables de entorno.
+  3. Vuelve a desplegar si ya había un despliegue activo.
+- **Privacidad (LFPDPPP):** los archivos se guardan bajo `credentials/`, `vehicles/` y `profiles/`
+  con nombres UUID aleatorios sin datos personales. Al aprobar, rechazar o vencer una credencial,
+  el archivo se conserva mientras el equipo/PO define el plazo formal de retención y borrado
+  conforme a LFPDPPP.
+
+### 4.6 Cobrar con dinero real (Mercado Pago en producción)
+
+Por defecto la app corre en modo prueba (`MP_MODE="sandbox"`), donde exige un token `TEST-` y usa
+`sandbox_init_point`. Para cobrar dinero real en producción sigue estos pasos:
+
+1. **Activa tu cuenta de Mercado Pago para cobrar:** completa la verificación de identidad, cuenta
+   bancaria de retiro y datos fiscales en tu cuenta de Mercado Pago México.
+2. **Crea o abre tu aplicación en Mercado Pago Developers:** entra a
+   mercadopago.com.mx/developers → **Tus integraciones** → selecciona o crea la aplicación de
+   *Pagos en línea (Checkout Pro)*.
+3. **Copia las credenciales de PRODUCCIÓN:** en *Credenciales de producción* copia el **Access Token**
+   (empieza con `APP_USR-`). **Nunca** lo pegues en `.env.local` ni en el repositorio.
+4. **Configura las variables en Vercel** (*Settings → Environment Variables*, solo en **Production**):
+   - `MP_MODE="production"`
+   - `MP_ACCESS_TOKEN="APP_USR-…"` (el Access Token de producción)
+   - `MP_WEBHOOK_SECRET="<clave secreta de firma de Webhooks>"`
+   - `APP_URL="<URL pública HTTPS de producción en Vercel>"`
+   *(Si el modo y el prefijo del token no coinciden —por ejemplo `MP_MODE=production` con un token
+   `TEST-`—, la pasarela rechaza la operación con un error de configuración sin mostrar el token.)*
+5. **Registra la URL de notificaciones (Webhook):** en *Webhooks → Configurar notificaciones* (modo
+   producción), registra `<APP_URL>/api/payments/webhook`, activa el evento **`payment`** (`Pagos`)
+   y guarda la clave secreta resultante en `MP_WEBHOOK_SECRET` en Vercel. Vuelve a desplegar.
+6. **Prueba controlada con dinero real:** realiza una recarga real por el monto mínimo (p. ej. $10
+   MXN), verifica que el webhook acredite el saldo una sola vez y aparezca en `/pasajero/saldo` y en
+   la bitácora (`TOPUP_ONLINE_CONFIRMED`), y después **reembolsa ese cobro** desde el panel de
+   Mercado Pago.
+
 ---
 
 ## 5. Rutina diaria

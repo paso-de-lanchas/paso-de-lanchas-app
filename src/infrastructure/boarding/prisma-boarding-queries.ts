@@ -3,6 +3,7 @@ import type {
   DockBoardingSummary,
   PassengerBoardingView,
 } from "@/application/boarding/boarding-queries";
+import { isDiscountActive } from "@/domain/account/discount";
 import { estimateDeparture } from "@/domain/passenger-info/eta";
 import { Money } from "@/domain/shared/money";
 import type { PrismaClient } from "@/generated/prisma/client";
@@ -93,6 +94,30 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
             )
           : null;
       const walletBalance = boarding.passenger?.wallet?.balance;
+      let discountAlreadyInUse = false;
+      if (boarding.fareCategory === "GENERAL" && departure.vessel.kind === "BOAT") {
+        const now = new Date();
+        const [approvedDiscount, otherDiscountedCount] = await Promise.all([
+          db.discountRequest.findFirst({
+            where: { userId: passengerId, status: "APPROVED" },
+            orderBy: [{ reviewedAt: "desc" }, { createdAt: "desc" }],
+            select: { discountType: true, status: true, validUntil: true },
+          }),
+          db.boarding.count({
+            where: {
+              id: { not: boarding.id },
+              passengerId,
+              status: { not: "CANCELLED" },
+              fareCategory: { in: ["STUDENT", "INAPAM"] },
+              departure: { status: { notIn: ["FINISHED", "CANCELLED"] } },
+            },
+          }),
+        ]);
+        discountAlreadyInUse =
+          otherDiscountedCount > 0 &&
+          approvedDiscount !== null &&
+          isDiscountActive(approvedDiscount, now);
+      }
       return {
         boardingId: boarding.id,
         seatNumber: boarding.seatNumber,
@@ -105,6 +130,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         destinationDockName: departure.destinationDock.name,
         driverFirstName: firstNameOf(departure.driver?.fullName),
         fareCategory: boarding.fareCategory,
+        discountAlreadyInUse,
         amountCents: Money.fromPesos(boarding.amountCharged).cents,
         balanceAfterCents:
           walletBalance !== undefined ? Money.fromPesos(walletBalance).cents : null,

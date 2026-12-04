@@ -11,6 +11,7 @@ import {
   isFullAfterBoarding,
   nextSeatNumber,
 } from "@/domain/boarding/boarding";
+import { resolveDiscountForBoarding } from "@/domain/boarding/discount-eligibility";
 import type { FareCategory } from "@/domain/fares/fare";
 import { createFareStrategy } from "@/domain/fares/fare-strategy-factory";
 import type { DiscountType } from "@/domain/account/discount";
@@ -49,6 +50,8 @@ export interface BoardingConfirmation {
   balanceAfterCents: number;
   /** Si se cobró con descuento, para que el admin revise la credencial (RF-050). */
   discountType: DiscountType | null;
+  /** true si tenía descuento vigente pero ya estaba en uso en otro viaje en curso. */
+  discountAlreadyInUse: boolean;
   vehicle: { plate: string; vehicleTypeName: string; color?: string | null } | null;
   departureClosed: boolean;
 }
@@ -184,8 +187,22 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           );
         }
 
+        const hasActiveDiscounted =
+          departure.vesselKind === "BOAT" && passenger.discount !== null
+            ? await deps.store.hasActiveDiscountedBoarding(tx, passenger.id)
+            : false;
+        const discountResolution = resolveDiscountForBoarding({
+          discount: passenger.discount,
+          hasActiveDiscountedBoarding: hasActiveDiscounted,
+          vesselKind: departure.vesselKind,
+          at,
+        });
+
         const fare = createFareStrategy(departure.vesselKind).resolve(
-          { vehicleTypeId: vehicle?.vehicleTypeId ?? null, discount: passenger.discount },
+          {
+            vehicleTypeId: vehicle?.vehicleTypeId ?? null,
+            discount: discountResolution.effectiveDiscount,
+          },
           await deps.store.listFares(tx, departure.vesselKind, at),
           at,
         );
@@ -223,6 +240,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
               fareId: fare.fareId,
               fareCategory: fare.category,
               amountCents: fare.amount.cents,
+              discountAlreadyInUse: discountResolution.discountAlreadyInUse,
               vehicleId: vehicle?.id ?? null,
               dockId,
               deviceId,
@@ -251,6 +269,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           amountCents: fare.amount.cents,
           balanceAfterCents: created.balanceAfter.cents,
           discountType,
+          discountAlreadyInUse: discountResolution.discountAlreadyInUse,
           vehicle: vehicle
             ? {
                 plate: vehicle.plate,

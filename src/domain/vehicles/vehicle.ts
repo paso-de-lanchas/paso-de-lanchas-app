@@ -1,3 +1,4 @@
+import { isSafeStoragePathname } from "@/domain/files/image-validation";
 import { DomainError } from "@/domain/shared/domain-error";
 
 export const VEHICLE_BRAND_MAX_LENGTH = 40;
@@ -25,6 +26,9 @@ export function isValidPlate(normalizedPlate: string): boolean {
 }
 
 export function isValidPhotoUrl(url: string): boolean {
+  if (isSafeStoragePathname(url) && url.startsWith("vehicles/")) {
+    return true;
+  }
   try {
     const parsed = new URL(url);
     return parsed.protocol === "http:" || parsed.protocol === "https:";

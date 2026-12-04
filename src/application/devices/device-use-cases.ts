@@ -9,6 +9,7 @@ import {
   isValidDeviceDock,
 } from "@/domain/auth/authorized-device";
 import { DomainError } from "@/domain/shared/domain-error";
+import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 
 import { InputError, parseInput } from "../shared/input-error";
 import type { Clock } from "../shared/ports";
@@ -30,14 +31,12 @@ export interface DeviceActor {
   id: string;
 }
 
-const nameSchema = z
-  .string()
-  .trim()
-  .min(3, "Escribe un nombre para reconocerla, por ejemplo «Taquilla COA 1».")
-  .max(
-    DEVICE_NAME_MAX_LENGTH,
-    `El nombre puede tener como máximo ${DEVICE_NAME_MAX_LENGTH} caracteres.`,
-  );
+const nameSchema = shortTextSchema({
+  min: 3,
+  max: DEVICE_NAME_MAX_LENGTH,
+  requiredMessage: "Escribe un nombre para reconocerla, por ejemplo «Taquilla COA 1».",
+  tooLongMessage: `El nombre puede tener como máximo ${DEVICE_NAME_MAX_LENGTH} caracteres.`,
+});
 
 export const approveDeviceSchema = z.object({
   name: nameSchema,
@@ -47,7 +46,7 @@ export const approveDeviceSchema = z.object({
     .trim()
     .optional()
     .transform((value) => value || null)
-    .pipe(z.uuid("Elige un muelle.").nullable()),
+    .pipe(uuidSchema("Elige un muelle.").nullable()),
 });
 
 export interface ApproveDeviceInput {

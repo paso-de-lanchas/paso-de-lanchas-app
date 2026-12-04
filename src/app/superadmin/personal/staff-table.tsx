@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { FormAlert } from "@/components/form-fields";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { EffectiveStaffStatus, StaffRole } from "@/domain/staff/staff-rules";
 
 import { EFFECTIVE_STATUS_LABEL, EFFECTIVE_STATUS_STYLE } from "../labels";
@@ -69,44 +70,37 @@ export function StaffTable({ rows }: { rows: StaffRowView[] }) {
     );
   }
 
+  const confirmTitle =
+    confirm?.kind === "DEACTIVATE"
+      ? "¿Desactivar esta cuenta?"
+      : confirm?.kind === "REACTIVATE"
+        ? "¿Reactivar esta cuenta?"
+        : confirm?.kind === "UNLOCK"
+          ? "¿Desbloquear esta cuenta?"
+          : "¿Restablecer la contraseña?";
+
+  const confirmDescription = !confirm
+    ? ""
+    : confirm.kind === "DEACTIVATE"
+      ? `¿Desactivar la cuenta de ${confirm.row.fullName}? Se cerrarán sus sesiones abiertas al instante.`
+      : confirm.kind === "REACTIVATE"
+        ? `¿Reactivar la cuenta de ${confirm.row.fullName}? Podrá volver a iniciar sesión.`
+        : confirm.kind === "UNLOCK"
+          ? `¿Desbloquear la cuenta de ${confirm.row.fullName} y reiniciar sus intentos fallidos?`
+          : `¿Restablecer el acceso de ${confirm.row.fullName}? Se cerrarán sus sesiones y se enviará un enlace de un solo uso (30 min).`;
+
   return (
     <div className="flex flex-col gap-3">
-      {confirm && (
-        <div
-          role="alertdialog"
-          aria-label="Confirmar acción sobre la cuenta"
-          className="bg-warning-bg text-warning-ink flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9a5b00]/30 p-3.5 text-sm"
-        >
-          <p className="font-semibold">
-            {confirm.kind === "DEACTIVATE" &&
-              `¿Desactivar la cuenta de ${confirm.row.fullName}? Se cerrarán sus sesiones abiertas al instante.`}
-            {confirm.kind === "REACTIVATE" &&
-              `¿Reactivar la cuenta de ${confirm.row.fullName}? Podrá volver a iniciar sesión.`}
-            {confirm.kind === "UNLOCK" &&
-              `¿Desbloquear la cuenta de ${confirm.row.fullName} y reiniciar sus intentos fallidos?`}
-            {confirm.kind === "RESET" &&
-              `¿Restablecer el acceso de ${confirm.row.fullName}? Se cerrarán sus sesiones y se enviará un enlace de un solo uso (30 min).`}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={runConfirmedAction}
-              disabled={isPending}
-              className="bg-super hover:bg-super-hover min-h-9 cursor-pointer rounded-lg px-3.5 text-xs font-bold text-white disabled:opacity-50"
-            >
-              {isPending ? "Aplicando…" : "Confirmar"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirm(null)}
-              disabled={isPending}
-              className="border-line-strong text-ink min-h-9 cursor-pointer rounded-lg border bg-white px-3 text-xs font-bold"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirmTitle}
+        description={confirmDescription}
+        confirmLabel={confirm?.kind === "RESET" ? "Sí, restablecer" : "Confirmar"}
+        tone={confirm?.kind === "DEACTIVATE" || confirm?.kind === "RESET" ? "danger" : "default"}
+        pending={isPending}
+        onConfirm={runConfirmedAction}
+        onCancel={() => setConfirm(null)}
+      />
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[680px] border-collapse text-left text-[15px]">

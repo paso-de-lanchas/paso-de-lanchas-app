@@ -37,6 +37,7 @@ for (const account of accounts) {
     await expect(page.getByRole("heading", { name: account.heading })).toBeVisible();
 
     await page.getByRole("button", { name: "Cerrar sesión" }).click();
+    await page.getByRole("button", { name: "Sí, cerrar sesión" }).click();
     await expect(page).toHaveURL(/\/login$/);
     await page.goto(account.section);
     await expect(page).toHaveURL(/\/login\?next=/);
@@ -55,6 +56,8 @@ test("un administrador no entra desde la computadora de otro muelle", async ({ p
   await loginFromAuthorizedComputer(page, "admin.coa@pasolanchas.test");
   await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
+  await page.getByRole("button", { name: "Sí, cerrar sesión" }).click();
+  await expect(page).toHaveURL(/\/login$/);
 
   // Misma computadora (de Coatzacoalcos), administrador de Villa Allende.
   await login(page, "admin.val@pasolanchas.test");
@@ -96,5 +99,6 @@ test("el administrador cierra sesión desde el menú lateral en cualquier págin
   await expect(page).toHaveURL(/\/admin$/);
   await page.goto("/admin/flota");
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
+  await page.getByRole("button", { name: "Sí, cerrar sesión" }).click();
   await expect(page).toHaveURL(/\/login$/);
 });

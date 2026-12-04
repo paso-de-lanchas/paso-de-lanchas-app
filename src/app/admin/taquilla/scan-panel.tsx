@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+import { DISCOUNT_IN_USE_NOTICE } from "@/domain/boarding/discount-eligibility";
 
 import { scanQrAction, type ScanState } from "./actions";
 
@@ -281,6 +282,13 @@ function ScanResult({ state }: { state: ScanState }) {
               Descuento {CATEGORY_LABELS[c.discountType]}: revisa su credencial vigente antes de
               dejarlo pasar.
             </p>
+          </div>
+        )}
+
+        {c.discountAlreadyInUse && (
+          <div className="bg-warning-bg text-warning-ink mt-4 flex items-center gap-2.5 rounded-xl p-3 text-sm font-bold">
+            <AlertCircle className="size-5 shrink-0" aria-hidden="true" />
+            <p>{DISCOUNT_IN_USE_NOTICE}</p>
           </div>
         )}
 

@@ -3,10 +3,16 @@
 import { useActionState, useState } from "react";
 
 import { LogoutButton } from "@/components/logout-button";
+import { PassengerAvatar } from "@/components/passenger/passenger-avatar";
 import { PrivacyNoticeContent } from "@/components/privacy-notice";
 import { getProfileInitials } from "@/domain/account/passenger-profile";
 
-import { type ProfileActionState, updatePassengerProfileAction } from "./actions";
+import {
+  type ProfileActionState,
+  type ProfilePhotoActionState,
+  updatePassengerProfileAction,
+  updateProfilePhotoAction,
+} from "./actions";
 
 interface ProfileFormProps {
   profile: {
@@ -20,6 +26,7 @@ interface ProfileFormProps {
 }
 
 const initialState: ProfileActionState = { status: "idle" };
+const initialPhotoState: ProfilePhotoActionState = { status: "idle" };
 
 function formatAcceptanceDate(isoDate: string | null): string {
   if (!isoDate) {
@@ -33,21 +40,20 @@ function formatAcceptanceDate(isoDate: string | null): string {
 
 export function ProfileForm({ profile }: ProfileFormProps) {
   const [state, formAction, isPending] = useActionState(updatePassengerProfileAction, initialState);
+  const [photoState, photoFormAction, isPhotoPending] = useActionState(
+    updateProfilePhotoAction,
+    initialPhotoState,
+  );
   const [showPrivacyText, setShowPrivacyText] = useState(false);
 
   const initials = getProfileInitials(profile.fullName);
 
   return (
     <div className="space-y-5">
-      {/* Encabezado de perfil y foto (campo deshabilitado según #16) */}
+      {/* Encabezado de perfil y foto */}
       <section className="border-line rounded-2xl border bg-white p-5 shadow-xs">
         <div className="flex items-center gap-4">
-          <div
-            aria-hidden="true"
-            className="bg-brand font-heading flex h-16 w-16 shrink-0 items-center justify-center rounded-full text-xl font-bold text-white"
-          >
-            {initials}
-          </div>
+          <PassengerAvatar initials={initials} photoKey={profile.photoUrl} size="lg" />
           <div className="min-w-0 flex-1">
             <p className="font-heading text-ink truncate text-base font-bold">{profile.fullName}</p>
             <p className="text-ink-muted truncate text-xs">{profile.email}</p>
@@ -58,25 +64,60 @@ export function ProfileForm({ profile }: ProfileFormProps) {
           <LogoutButton variant="danger" />
         </div>
 
-        <div className="border-line mt-4 border-t pt-4">
-          <label htmlFor="profile-photo-disabled" className="text-ink block text-xs font-bold">
+        <form action={photoFormAction} className="border-line mt-4 space-y-2.5 border-t pt-4">
+          <label htmlFor="profile-photo" className="text-ink block text-xs font-bold">
             Foto de perfil (opcional)
           </label>
-          <div className="mt-1.5 flex items-center gap-2">
-            <input
-              id="profile-photo-disabled"
-              type="file"
-              accept="image/*"
-              disabled
-              aria-describedby="photo-disabled-hint"
-              className="border-line bg-surface text-ink-muted block w-full cursor-not-allowed rounded-xl border px-3 py-2 text-xs opacity-60 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-200 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-600"
-            />
-          </div>
-          <p id="photo-disabled-hint" className="text-ink-muted mt-1 text-[11px]">
-            Subida de fotografía temporalmente deshabilitada mientras se habilita el almacenamiento
-            de archivos.
+          {photoState.status === "success" && photoState.message ? (
+            <p
+              role="status"
+              className="bg-success-bg text-success-ink rounded-xl px-3 py-2 text-xs font-bold"
+            >
+              {photoState.message}
+            </p>
+          ) : null}
+          {photoState.status === "error" && photoState.message ? (
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700"
+            >
+              {photoState.message}
+            </p>
+          ) : null}
+          <input
+            id="profile-photo"
+            name="profilePhoto"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/*"
+            aria-describedby="photo-hint"
+            className="border-line bg-surface text-ink file:bg-brand/10 file:text-brand hover:file:bg-brand/20 block w-full cursor-pointer rounded-xl border px-3 py-2 text-xs file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:px-2.5 file:py-1 file:text-xs file:font-semibold"
+          />
+          <p id="photo-hint" className="text-ink-muted text-[11px]">
+            JPEG, PNG o WebP (máximo 5 MB). Se guarda de forma privada y se muestra en tu avatar.
           </p>
-        </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              name="intent"
+              value="upload"
+              disabled={isPhotoPending}
+              className="bg-brand hover:bg-brand-accent inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl px-4 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isPhotoPending ? "Guardando foto…" : "Guardar foto"}
+            </button>
+            {profile.photoUrl ? (
+              <button
+                type="submit"
+                name="intent"
+                value="remove"
+                disabled={isPhotoPending}
+                className="border-line text-ink hover:bg-surface inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border bg-white px-3.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Quitar foto
+              </button>
+            ) : null}
+          </div>
+        </form>
       </section>
 
       {/* Formulario de datos personales */}
@@ -129,8 +170,10 @@ export function ProfileForm({ profile }: ProfileFormProps) {
             id="fullName"
             name="fullName"
             type="text"
+            autoComplete="name"
             required
-            maxLength={120}
+            minLength={2}
+            maxLength={80}
             defaultValue={profile.fullName}
             placeholder="Tu nombre y apellidos"
             className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm focus:outline-none"
@@ -145,8 +188,9 @@ export function ProfileForm({ profile }: ProfileFormProps) {
             id="phone"
             name="phone"
             type="tel"
-            inputMode="numeric"
-            maxLength={10}
+            autoComplete="tel-national"
+            inputMode="tel"
+            maxLength={20}
             defaultValue={profile.phone ?? ""}
             placeholder="Ej. 9211234567"
             className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm focus:outline-none"
