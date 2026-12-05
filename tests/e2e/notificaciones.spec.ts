@@ -30,13 +30,12 @@ test("el pasajero recibe notificación al acreditarse una recarga, la marca como
   await expect(adminPage.getByRole("status")).toContainText("Recarga");
   await adminContext.close();
 
-  // 2. El pasajero entra a /pasajero y abre Notificaciones desde la barra inferior
+  // 2. El pasajero entra a /pasajero y abre Notificaciones desde la campana del encabezado
   await page.goto("/login");
   await login(page, "pasajero@pasolanchas.test");
   await expect(page).toHaveURL(/\/pasajero/);
 
-  const bottomNav = page.getByRole("navigation", { name: "Navegación principal" });
-  await bottomNav.getByRole("link", { name: /Notificaciones/i }).click();
+  await page.getByRole("link", { name: /Notificaciones/i }).click();
   await expect(page).toHaveURL(/\/pasajero\/notificaciones/);
 
   const notifSection = page.locator("section", {

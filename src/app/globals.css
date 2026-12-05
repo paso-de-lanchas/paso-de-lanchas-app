@@ -431,6 +431,55 @@ body {
   animation: qr-refresh-fade 150ms ease-out both;
 }
 
+/* Ola continua en la barra de progreso del QR (solo transform, quieta en reduced-motion). */
+@keyframes qr-wave-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.qr-wave {
+  will-change: transform;
+  animation: qr-wave-slide 2.4s linear infinite;
+}
+
+/* Botón principal con silueta de casco de lancha: leve balanceo al presionar (120 ms). */
+.boat-btn {
+  transition:
+    transform 120ms var(--ease-snappy),
+    filter 150ms ease;
+}
+
+.boat-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: rotate(-1deg) translateY(1px);
+}
+
+.boat-hull {
+  clip-path: polygon(0% 0%, calc(100% - 22px) 0%, 100% 50%, calc(100% - 22px) 100%, 0% 100%);
+  border-radius: 14px 0 0 14px;
+}
+
+/* Modal de mapa ampliado: entrada centrada (scale 0.96 -> 1 + opacity, 200 ms ease-out). */
+.map-modal-dialog {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 200ms var(--ease-snappy),
+    transform 200ms var(--ease-snappy);
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.map-modal-dialog::backdrop {
+  background: rgb(15 36 51 / 0.55);
+  backdrop-filter: blur(4px);
+}
+
 /* Entrada celebratoria corta al confirmar abordaje (solo transform/opacity). */
 @keyframes boarded-enter {
   from {
@@ -505,8 +554,19 @@ body {
   .vessel-marker-pulse,
   .live-dot-pulse,
   .qr-refresh-fade,
+  .qr-wave,
   .boarded-enter {
     animation: none;
+  }
+  .boat-btn:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: none;
+  }
+  .map-modal-dialog {
+    transition: none;
+    @starting-style {
+      opacity: 1;
+      transform: none;
+    }
   }
   .home-cta-hover:hover,
   .home-cta-hover:active:not(:disabled) {
@@ -529,4 +589,20 @@ body {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+}
+
+/* Detecta el autocompletado del navegador: Chrome/Safari no disparan `input` al rellenar,
+   pero sí `animationstart`; useFormValidity lo escucha para habilitar el botón principal. */
+@keyframes autofill-detect {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+input:-webkit-autofill {
+  animation-name: autofill-detect;
+  animation-duration: 1ms;
 }

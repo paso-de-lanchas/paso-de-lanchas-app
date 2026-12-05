@@ -47,20 +47,28 @@ test("un pasajero se registra, confirma su correo e inicia sesión", async ({ pa
   await expect(page).toHaveURL(/\/pasajero$/);
 });
 
-test("el registro marca los datos inválidos sin perder lo escrito", async ({ page }) => {
+test("el registro mantiene deshabilitado el botón con datos inválidos y lo habilita al corregirlos", async ({
+  page,
+}) => {
   await page.goto("/registro");
+  const submitButton = page.getByRole("button", { name: "Crear cuenta" });
+
+  await expect(submitButton).toBeDisabled();
+  await expect(page.getByText("Completa los campos obligatorios para continuar.")).toBeVisible();
+
   await page.getByLabel("Nombre completo").fill("Ana Pérez");
   await page.getByLabel("Correo electrónico").fill("ana@pasolanchas.test");
   await page.getByLabel("Celular").fill("12345");
   await page.getByLabel("Contraseña", { exact: true }).fill("soloLetras");
   await page.getByLabel("Leí y acepto el aviso de privacidad").check();
-  await page.getByRole("button", { name: "Crear cuenta" }).click();
 
-  await expect(page.getByText("Escribe tu celular a 10 dígitos.")).toBeVisible();
-  await expect(
-    page.getByText("La contraseña debe tener al menos una letra y un número."),
-  ).toBeVisible();
+  await expect(submitButton).toBeDisabled();
   await expect(page.getByLabel("Nombre completo")).toHaveValue("Ana Pérez");
+
+  await page.getByLabel("Celular").fill("921 123 4567");
+  await page.getByLabel("Contraseña", { exact: true }).fill("lancha2026");
+
+  await expect(submitButton).toBeEnabled();
 });
 
 test("con un correo ya registrado la respuesta es la misma", async ({ page }) => {

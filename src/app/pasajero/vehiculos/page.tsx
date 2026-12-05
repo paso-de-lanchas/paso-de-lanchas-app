@@ -1,6 +1,4 @@
-import { ChevronLeft } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 
 import { systemClock } from "@/application/shared/ports";
@@ -13,6 +11,7 @@ import { PrismaVehicleFareProvider } from "@/infrastructure/vehicles/prisma-vehi
 import { PrismaVehicleRepository } from "@/infrastructure/vehicles/prisma-vehicle-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
+import { PassengerPageHeader } from "../passenger-page-header";
 import { type VehicleCardView, VehiclesGallery } from "./vehicles-gallery";
 
 export const metadata: Metadata = { title: "Mis vehículos" };
@@ -78,18 +77,7 @@ async function PassengerVehiclesContent() {
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-6">
-      <header className="flex items-center gap-2.5">
-        <Link
-          href="/pasajero"
-          aria-label="Volver al inicio"
-          className="pressable border-line text-ink hover:border-brand/40 focus-visible:ring-brand-accent/40 flex size-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full border bg-white outline-none focus-visible:ring-4"
-        >
-          <ChevronLeft className="size-5" aria-hidden="true" />
-        </Link>
-        <h1 className="font-heading text-brand text-[22px] leading-tight font-bold tracking-[-0.02em]">
-          Mis vehículos
-        </h1>
-      </header>
+      <PassengerPageHeader title="Mis vehículos" />
 
       <VehiclesGallery vehicles={vehicleViews} vehicleTypes={vehicleTypes} />
     </main>

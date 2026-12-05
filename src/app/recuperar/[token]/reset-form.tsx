@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 
 import {
   FormAlert,
   NEW_PASSWORD_HELP,
+  NEW_PASSWORD_PATTERN,
   PasswordField,
   primaryLinkClass,
   standaloneLinkClass,
   SubmitButton,
   SuccessBox,
 } from "@/components/form-fields";
+import { useFormValidity } from "@/components/forms/use-form-validity";
 
 import { resetPasswordAction, type ResetState } from "../actions";
 
@@ -20,6 +22,8 @@ export function ResetForm({ token }: { token: string }) {
     resetPasswordAction,
     {},
   );
+  const formRef = useRef<HTMLFormElement>(null);
+  const isValid = useFormValidity(formRef, state);
   const errors = state.fieldErrors ?? {};
 
   if (state.done) {
@@ -36,12 +40,15 @@ export function ResetForm({ token }: { token: string }) {
   }
 
   return (
-    <form action={formAction} className="flex w-full flex-col gap-5 text-left">
+    <form ref={formRef} action={formAction} className="flex w-full flex-col gap-5 text-left">
       <input type="hidden" name="token" value={token} />
       <PasswordField
         name="password"
         label="Contraseña nueva"
         autoComplete="new-password"
+        minLength={8}
+        pattern={NEW_PASSWORD_PATTERN}
+        title={NEW_PASSWORD_HELP}
         help={NEW_PASSWORD_HELP}
         error={errors.password}
       />
@@ -49,6 +56,7 @@ export function ResetForm({ token }: { token: string }) {
         name="confirmPassword"
         label="Repite la contraseña nueva"
         autoComplete="new-password"
+        minLength={8}
         error={errors.confirmPassword}
       />
       <FormAlert message={state.error} />
@@ -59,7 +67,7 @@ export function ResetForm({ token }: { token: string }) {
           </Link>
         </div>
       )}
-      <SubmitButton pending={pending} pendingLabel="Guardando…">
+      <SubmitButton pending={pending} pendingLabel="Guardando…" disabled={!isValid}>
         Guardar contraseña
       </SubmitButton>
     </form>

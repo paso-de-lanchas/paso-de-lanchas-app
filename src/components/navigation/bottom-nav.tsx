@@ -18,6 +18,8 @@ export type NavItem = {
   exact?: boolean;
   /** true = solo se ve el ícono; el nombre queda para lectores de pantalla (requiere `icon`). */
   iconOnly?: boolean;
+  /** true = botón circular elevado al centro de la barra (acción principal como QR). */
+  featured?: boolean;
 };
 
 export function isActive(pathname: string, item: NavItem) {
@@ -34,6 +36,33 @@ export function BottomNav({ items }: { items: NavItem[] }) {
       <div className="mx-auto flex max-w-3xl items-stretch">
         {items.map((item) => {
           const active = isActive(pathname, item);
+          if (item.featured) {
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                aria-label={item.ariaLabel}
+                className={cn(
+                  "pressable focus-visible:ring-brand-accent/40 flex min-h-14 min-w-0 flex-1 cursor-pointer touch-manipulation flex-col items-center justify-end gap-0.5 px-1 pb-1.5 text-[11px] leading-tight transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                  active ? "text-brand font-bold" : "text-ink-muted hover:text-ink font-semibold",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "-mt-5 flex size-14 shrink-0 items-center justify-center rounded-full text-white ring-4 ring-white transition-[background-color,box-shadow] duration-150",
+                    active
+                      ? "bg-brand-accent shadow-[0_8px_20px_rgb(11_94_112/0.38)]"
+                      : "bg-brand hover:bg-brand-hover shadow-[0_6px_16px_rgb(11_60_93/0.32)]",
+                  )}
+                >
+                  {item.icon}
+                </span>
+                <span className="max-w-full truncate">{item.label}</span>
+              </Link>
+            );
+          }
           return (
             <Link
               key={item.href}

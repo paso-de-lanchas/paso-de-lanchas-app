@@ -6,6 +6,8 @@ import { systemClock } from "@/application/shared/ports";
 import { PrismaPassengerInfoRepository } from "@/infrastructure/passenger-info/prisma-passenger-info-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
+import { NotificationBell } from "../notification-bell";
+
 export const metadata: Metadata = { title: "Horarios y tarifas" };
 
 export default async function ScheduleAndFaresPage() {
@@ -16,14 +18,17 @@ export default async function ScheduleAndFaresPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6">
-      <header>
-        <Link href="/pasajero" className="text-brand text-xs font-bold hover:underline">
-          ← Volver a Muelles
-        </Link>
-        <h1 className="font-heading text-ink mt-1 text-2xl font-bold">Horarios y tarifas</h1>
-        <p className="text-ink-muted text-xs">
-          Horarios de servicio por muelle y tarifas vigentes para lancha y transbordador (RF-086).
-        </p>
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <Link href="/pasajero" className="text-brand text-xs font-bold hover:underline">
+            ← Volver a Muelles
+          </Link>
+          <h1 className="font-heading text-ink mt-1 text-2xl font-bold">Horarios y tarifas</h1>
+          <p className="text-ink-muted text-xs">
+            Horarios de servicio por muelle y tarifas vigentes para lancha y transbordador (RF-086).
+          </p>
+        </div>
+        <NotificationBell />
       </header>
 
       <section aria-labelledby="fares-heading" className="space-y-3">

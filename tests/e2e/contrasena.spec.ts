@@ -85,6 +85,8 @@ test("cambiar la contraseña pide la actual", async ({ page }) => {
   await login(page, email, "actual-2026");
   await expect(page).toHaveURL(/\/pasajero$/);
 
+  await page.getByRole("link", { name: "Ir a Mi cuenta" }).click();
+  await expect(page).toHaveURL(/\/pasajero\/cuenta$/);
   await page.getByRole("link", { name: "Cambiar contraseña" }).click();
   await expect(page).toHaveURL(/\/cuenta\/cambiar-contrasena$/);
   await page.getByLabel("Contraseña actual").fill("equivocada-2026");

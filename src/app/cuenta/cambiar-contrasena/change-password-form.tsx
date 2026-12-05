@@ -5,9 +5,11 @@ import { useActionState, useRef, useState } from "react";
 import {
   FormAlert,
   NEW_PASSWORD_HELP,
+  NEW_PASSWORD_PATTERN,
   PasswordField,
   SubmitButton,
 } from "@/components/form-fields";
+import { useFormValidity } from "@/components/forms/use-form-validity";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 import { changePasswordAction, type ChangePasswordState } from "./actions";
@@ -20,6 +22,7 @@ export function ChangePasswordForm({ temporary }: { temporary: boolean }) {
   const formRef = useRef<HTMLFormElement>(null);
   const confirmedRef = useRef(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const isValid = useFormValidity(formRef, state);
   const errors = state.fieldErrors ?? {};
 
   return (
@@ -49,6 +52,9 @@ export function ChangePasswordForm({ temporary }: { temporary: boolean }) {
           name="password"
           label="Contraseña nueva"
           autoComplete="new-password"
+          minLength={8}
+          pattern={NEW_PASSWORD_PATTERN}
+          title={NEW_PASSWORD_HELP}
           help={NEW_PASSWORD_HELP}
           error={errors.password}
         />
@@ -56,10 +62,11 @@ export function ChangePasswordForm({ temporary }: { temporary: boolean }) {
           name="confirmPassword"
           label="Repite la contraseña nueva"
           autoComplete="new-password"
+          minLength={8}
           error={errors.confirmPassword}
         />
         <FormAlert message={state.error} />
-        <SubmitButton pending={pending} pendingLabel="Guardando…">
+        <SubmitButton pending={pending} pendingLabel="Guardando…" disabled={!isValid}>
           Cambiar contraseña
         </SubmitButton>
         <p className="text-ink-muted text-center text-sm leading-relaxed">

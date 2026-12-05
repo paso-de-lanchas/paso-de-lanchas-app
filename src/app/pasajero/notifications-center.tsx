@@ -10,7 +10,7 @@ import {
   type SerializedPartitionedNotifications,
 } from "@/domain/notifications/notification";
 
-import { NOTIFICATIONS_UPDATED_EVENT } from "./passenger-bottom-nav";
+import { NOTIFICATIONS_UPDATED_EVENT } from "./notification-bell";
 
 function formatMexicoDateTime(isoDate: string): string {
   return new Intl.DateTimeFormat("es-MX", {

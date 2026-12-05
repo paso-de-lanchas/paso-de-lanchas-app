@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 
 import {
   FormAlert,
@@ -11,6 +11,7 @@ import {
   SubmitButton,
   SuccessBox,
 } from "@/components/form-fields";
+import { useFormValidity } from "@/components/forms/use-form-validity";
 
 import { requestResetAction, type RequestResetState } from "./actions";
 
@@ -19,6 +20,8 @@ export function RequestResetForm() {
     requestResetAction,
     {},
   );
+  const formRef = useRef<HTMLFormElement>(null);
+  const isValid = useFormValidity(formRef, state);
 
   if (state.sentTo) {
     return (
@@ -39,7 +42,7 @@ export function RequestResetForm() {
   }
 
   return (
-    <form action={formAction} className="flex w-full flex-col gap-5 text-left">
+    <form ref={formRef} action={formAction} className="flex w-full flex-col gap-5 text-left">
       <div className="flex flex-col gap-1.5">
         <label htmlFor="email" className={labelClass}>
           Correo electrónico
@@ -53,7 +56,7 @@ export function RequestResetForm() {
           autoCapitalize="none"
           spellCheck={false}
           required
-          maxLength={120}
+          maxLength={254}
           defaultValue={state.email}
           placeholder="tucorreo@ejemplo.com"
           className={inputClass}
@@ -62,7 +65,7 @@ export function RequestResetForm() {
 
       <FormAlert message={state.error} />
 
-      <SubmitButton pending={pending} pendingLabel="Enviando…">
+      <SubmitButton pending={pending} pendingLabel="Enviando…" disabled={!isValid}>
         Enviar enlace
       </SubmitButton>
 

@@ -36,6 +36,11 @@ for (const account of accounts) {
     await expect(page).toHaveURL(new RegExp(`${account.section}$`));
     await expect(page.getByRole("heading", { name: account.heading })).toBeVisible();
 
+    if (account.section === "/pasajero") {
+      await page.getByRole("link", { name: "Ir a Mi cuenta" }).click();
+      await expect(page).toHaveURL(/\/pasajero\/cuenta$/);
+    }
+
     await page.getByRole("button", { name: "Cerrar sesión" }).click();
     await page.getByRole("button", { name: "Sí, cerrar sesión" }).click();
     await expect(page).toHaveURL(/\/login$/);

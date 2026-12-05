@@ -1,4 +1,4 @@
-import { BadgePercent, ChevronRight, Clock, History, KeyRound, QrCode } from "lucide-react";
+import { BadgePercent, ChevronRight, Clock, History, QrCode } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -8,8 +8,8 @@ import { createGetDocksStatus } from "@/application/passenger-info/get-docks-sta
 import { systemClock } from "@/application/shared/ports";
 import { createGetBalance } from "@/application/wallet/get-balance";
 import { LiveMap } from "@/components/live-map/live-map";
-import { LogoutButton } from "@/components/logout-button";
 import { PassengerAvatar } from "@/components/passenger/passenger-avatar";
+import { BoatLink } from "@/components/ui/boat-button";
 import { PrismaAccountRepository } from "@/infrastructure/account/prisma-account-repository";
 import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
 import { createPrismaBoardingQueries } from "@/infrastructure/boarding/prisma-boarding-queries";
@@ -20,6 +20,7 @@ import { requireRole } from "@/lib/auth/require-role";
 
 import { BoardingNotice } from "./boarding-notice";
 import { DocksLiveBoard } from "./docks-live-board";
+import { NotificationBell } from "./notification-bell";
 import { ServiceAnnouncements } from "./service-announcements";
 
 export const metadata: Metadata = { title: "Pasajero" };
@@ -95,17 +96,27 @@ export default async function PassengerPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-5 px-4 pt-[max(env(safe-area-inset-top),1.25rem)] pb-6">
-      {/* 1. Encabezado cálido con avatar o iniciales */}
-      <header className="section-enter flex items-center gap-3.5">
-        <PassengerAvatar initials={initials} photoKey={profile?.photoUrl ?? null} size="md" />
+      {/* 1. Encabezado cálido con avatar/saludo enlazados a Mi cuenta y campana */}
+      <header className="section-enter flex items-center justify-between gap-3">
+        <Link
+          href="/pasajero/cuenta"
+          aria-label="Ir a Mi cuenta"
+          className="pressable focus-visible:ring-brand-accent/40 -mx-2 flex min-w-0 flex-1 cursor-pointer touch-manipulation items-center gap-3.5 rounded-2xl px-2 py-1.5 transition-colors duration-150 outline-none hover:bg-white/80 focus-visible:ring-4"
+        >
+          <PassengerAvatar initials={initials} photoKey={profile?.photoUrl ?? null} size="md" />
 
-        <div className="min-w-0 flex-1">
-          <h1 className="text-brand-accent text-xs font-bold tracking-wider uppercase">Pasajero</h1>
-          <p className="font-heading text-ink truncate text-xl leading-tight font-bold tracking-[-0.02em] sm:text-2xl">
-            Hola, {user.fullName}
-          </p>
-          <p className="text-ink-muted text-xs">Coatzacoalcos y Villa Allende</p>
-        </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-brand-accent text-xs font-bold tracking-wider uppercase">
+              Pasajero
+            </h1>
+            <p className="font-heading text-ink truncate text-xl leading-tight font-bold tracking-[-0.02em] sm:text-2xl">
+              Hola, {user.fullName}
+            </p>
+            <p className="text-ink-muted text-xs">Coatzacoalcos y Villa Allende</p>
+          </div>
+        </Link>
+
+        <NotificationBell />
       </header>
 
       {/* 2. Tarjeta "Tu saldo" */}
@@ -142,13 +153,13 @@ export default async function PassengerPage() {
         </div>
       </section>
 
-      {/* 3. Botón grande "Mostrar mi QR" debajo de "Tu saldo" */}
+      {/* 3. Botón principal con silueta de lancha "Mostrar mi QR" debajo de "Tu saldo" */}
       <div className="section-enter enter-delay-2">
-        <Link
+        <BoatLink
           href="/pasajero/qr"
+          tone="accent"
           aria-label="Mostrar mi QR"
           aria-describedby="passenger-qr-desc"
-          className="pressable bg-brand-accent hover:bg-brand focus-visible:ring-brand-accent/40 flex min-h-16 w-full cursor-pointer touch-manipulation items-center justify-center gap-3 rounded-2xl px-5 py-3.5 text-white shadow-[0_4px_14px_rgb(11_94_112/0.26)] outline-none focus-visible:ring-4"
         >
           <QrCode className="size-7 shrink-0 text-white" aria-hidden="true" />
           <span className="font-heading text-lg leading-tight font-bold tracking-[-0.01em]">
@@ -157,7 +168,7 @@ export default async function PassengerPage() {
               para abordar
             </span>
           </span>
-        </Link>
+        </BoatLink>
       </div>
 
       {/* 4. Avisos del servicio y aviso de abordaje */}
@@ -227,21 +238,6 @@ export default async function PassengerPage() {
           ))}
         </div>
       </section>
-
-      {/* 8. Acciones secundarias de cuenta */}
-      <footer
-        aria-label="Acciones de cuenta"
-        className="section-enter enter-delay-6 border-line flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t pt-4 text-sm"
-      >
-        <Link
-          href="/cuenta/cambiar-contrasena"
-          className="text-brand-accent decoration-brand-accent/40 hover:decoration-brand-accent focus-visible:ring-brand-accent/40 inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded font-bold underline underline-offset-4 outline-none focus-visible:ring-2"
-        >
-          <KeyRound className="size-4 shrink-0" aria-hidden="true" />
-          Cambiar contraseña
-        </Link>
-        <LogoutButton />
-      </footer>
     </main>
   );
 }
