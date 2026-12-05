@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronLeft, CircleCheck, WifiOff } from "lucide-react";
+import { Check, CircleCheck, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +9,8 @@ import type { PassengerBoardingView } from "@/application/boarding/boarding-quer
 import { SkeletonQr } from "@/components/ui/skeleton";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { buildQrPayload, timeStepAt } from "@/domain/qr/qr-payload";
+import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
+import { bodyStyleFor } from "@/domain/vehicles/vehicle-catalog";
 import { codeForTimeStep } from "@/infrastructure/qr/totp";
 import {
   deleteStoredQrCredential,
@@ -24,6 +26,7 @@ import {
   type TravelMode,
 } from "@/lib/qr-storage";
 
+import { PassengerPageHeader } from "../passenger-page-header";
 import { BoardedConfirmation } from "./boarded-confirmation";
 
 type Status = "loading" | "ready" | "offline" | "error";
@@ -344,6 +347,8 @@ export function QrScreen({
       ? Math.min(1, Math.max(0, secondsLeft / stepSeconds))
       : 1;
   const isFreshWindow = secondsLeft === stepSeconds;
+  const isLowTime = secondsLeft !== null && secondsLeft <= 5;
+  const waveOffsetPercent = (1 - countdownRatio) * 100;
 
   const passengerLine = displayCategory
     ? `${displayName} · ${CATEGORY_DISPLAY[displayCategory]}`
@@ -379,18 +384,7 @@ export function QrScreen({
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3.5 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-6">
       {/* Encabezado */}
-      <header className="flex items-center gap-2.5">
-        <Link
-          href="/pasajero"
-          aria-label="Volver al inicio"
-          className="pressable border-line text-ink hover:border-brand/40 focus-visible:ring-brand-accent/40 flex size-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full border bg-white outline-none focus-visible:ring-4"
-        >
-          <ChevronLeft className="size-5" aria-hidden="true" />
-        </Link>
-        <h1 className="font-heading text-brand text-[22px] leading-tight font-bold tracking-[-0.02em]">
-          Mi QR para abordar
-        </h1>
-      </header>
+      <PassengerPageHeader title="Mi QR para abordar" />
 
       {/* Franja sin conexión */}
       {isOffline && status === "ready" && (
@@ -487,6 +481,11 @@ export function QrScreen({
                       <VehicleIcon
                         typeName={vehicle.vehicleTypeName}
                         color={vehicle.color}
+                        bodyStyle={bodyStyleFor({
+                          kind: vehicleKindFromTypeName(vehicle.vehicleTypeName),
+                          brand: vehicle.brand,
+                          model: vehicle.model,
+                        })}
                         variant="badge"
                         size="md"
                       />
@@ -589,27 +588,61 @@ export function QrScreen({
               </div>
             </div>
 
-            {/* Cuenta regresiva */}
+            {/* Cuenta regresiva con ola de agua */}
             <div className="flex w-full flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2 text-sm">
                 <span className="text-ink-muted">El código cambia cada {stepSeconds} s</span>
-                <span className="text-ink font-bold tabular-nums" aria-live="off">
+                <span
+                  className={
+                    "font-bold tabular-nums transition-colors duration-300 " +
+                    (isLowTime ? "text-warning-ink" : "text-ink")
+                  }
+                  aria-live="off"
+                >
                   Se renueva en {secondsLeft} s
                 </span>
               </div>
               <div
-                aria-hidden="true"
-                className="h-2 w-full overflow-hidden rounded-full bg-[#e4ebf0] motion-reduce:hidden"
+                role="progressbar"
+                aria-label="Tiempo restante del código QR"
+                aria-valuemin={0}
+                aria-valuemax={stepSeconds}
+                aria-valuenow={secondsLeft ?? stepSeconds}
+                className="relative h-3.5 w-full overflow-hidden rounded-full bg-[#e4ebf0]"
               >
                 <div
                   className={
-                    "bg-brand-accent h-full w-full origin-left " +
+                    "relative h-full w-full overflow-hidden rounded-full " +
                     (isFreshWindow
                       ? "transition-none"
-                      : "transition-transform duration-1000 ease-linear")
+                      : "transition-transform duration-1000 ease-linear motion-reduce:transition-none")
                   }
-                  style={{ transform: `scaleX(${countdownRatio})` }}
-                />
+                  style={{ transform: `translateX(-${waveOffsetPercent}%)` }}
+                >
+                  <svg
+                    viewBox="0 0 240 20"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                    className="qr-wave block h-full w-[200%]"
+                  >
+                    {/* Cresta clara de la ola */}
+                    <path
+                      d="M0 7 Q15 2 30 7 T60 7 T90 7 T120 7 T150 7 T180 7 T210 7 T240 7 L240 20 L0 20 Z"
+                      className={
+                        "transition-colors duration-300 " +
+                        (isLowTime ? "fill-[#f5ad0a]" : "fill-sky")
+                      }
+                    />
+                    {/* Cuerpo profundo del agua */}
+                    <path
+                      d="M0 10 Q15 6 30 10 T60 10 T90 10 T120 10 T150 10 T180 10 T210 10 T240 10 L240 20 L0 20 Z"
+                      className={
+                        "transition-colors duration-300 " +
+                        (isLowTime ? "fill-[#d97706]" : "fill-brand-accent")
+                      }
+                    />
+                  </svg>
+                </div>
               </div>
             </div>
 

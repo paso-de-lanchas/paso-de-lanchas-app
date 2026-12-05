@@ -8,6 +8,7 @@ import { intRangeSchema } from "@/domain/shared/validators";
 import { PrismaPassengerInfoRepository } from "@/infrastructure/passenger-info/prisma-passenger-info-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
+import { NotificationBell } from "../notification-bell";
 import { formatTripDate } from "./format-trip-date";
 
 export const metadata: Metadata = { title: "Mis viajes" };
@@ -36,14 +37,17 @@ async function MyTripsContent({ searchParams }: MyTripsPageProps) {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6">
-      <header>
-        <Link href="/pasajero" className="text-brand text-xs font-bold hover:underline">
-          ← Volver a Muelles
-        </Link>
-        <h1 className="font-heading text-ink mt-1 text-2xl font-bold">Mis viajes</h1>
-        <p className="text-ink-muted text-xs">
-          Historial de cruces realizados del más reciente al más antiguo (RF-087).
-        </p>
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <Link href="/pasajero" className="text-brand text-xs font-bold hover:underline">
+            ← Volver a Muelles
+          </Link>
+          <h1 className="font-heading text-ink mt-1 text-2xl font-bold">Mis viajes</h1>
+          <p className="text-ink-muted text-xs">
+            Historial de cruces realizados del más reciente al más antiguo (RF-087).
+          </p>
+        </div>
+        <NotificationBell />
       </header>
 
       {result.items.length === 0 ? (

@@ -2,8 +2,8 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import { AlertTriangle, Car, Clock, Navigation, Ship, Users, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Car, Clock, Maximize2, Navigation, Ship, Users, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { LiveMap as LiveMapData, LiveVessel } from "@/application/map/get-live-map";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -180,6 +180,7 @@ export function LiveMap({
   showOccupancy,
   embedded = false,
   layout = "stack",
+  inModal = false,
 }: {
   initial: LiveMapData;
   showOccupancy: boolean;
@@ -187,18 +188,38 @@ export function LiveMap({
   embedded?: boolean;
   /** "sidebar" coloca la lista de embarcaciones a un lado en escritorio (vista de administración). */
   layout?: "stack" | "sidebar";
+  /** true cuando se monta dentro del modal ampliado (ocupa todo el alto disponible). */
+  inModal?: boolean;
 }) {
   const [data, setData] = useState(initial);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
   const [offline, setOffline] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<{ lib: MapLibre; map: MapInstance } | null>(null);
   const dockMarkersRef = useRef<MarkerInstance[]>([]);
   const vesselMarkersRef = useRef<Map<string, AnimatedVesselMarker>>(new Map());
   const prefersReducedMotionRef = useRef(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const expandButtonRef = useRef<HTMLButtonElement>(null);
+  const modalTitleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (expanded) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+      expandButtonRef.current?.focus();
+    }
+  }, [expanded]);
 
   const selectedVessel =
     selectedId !== null ? (data.vessels.find((v) => v.departureId === selectedId) ?? null) : null;
@@ -261,10 +282,16 @@ export function LiveMap({
         });
 
         map.touchZoomRotate.disableRotation();
-        map.addControl(new lib.NavigationControl({ showCompass: false }), "top-right");
+        map.addControl(
+          new lib.NavigationControl({ showCompass: false }),
+          embedded ? "bottom-right" : "top-right",
+        );
 
         map.on("load", () => {
           if (cancelled) return;
+          if (inModal) {
+            map.resize();
+          }
           if (!map.getSource(ROUTE_SOURCE_ID)) {
             map.addSource(ROUTE_SOURCE_ID, {
               type: "geojson",
@@ -304,6 +331,11 @@ export function LiveMap({
             maxZoom: 16,
             animate: false,
           });
+          if (inModal) {
+            window.requestAnimationFrame(() => {
+              if (!cancelled) map.resize();
+            });
+          }
           setMapReady(true);
         });
 
@@ -330,7 +362,7 @@ export function LiveMap({
       mapRef.current?.map.remove();
       mapRef.current = null;
     };
-  }, [initial.docks]);
+  }, [initial.docks, embedded, inModal]);
 
   // 3) Mantener marcadores de muelles y animar suavemente los de embarcaciones.
   useEffect(() => {
@@ -426,14 +458,16 @@ export function LiveMap({
 
   const isSidebar = layout === "sidebar";
   const overdueVessels = showOccupancy ? data.vessels.filter((v) => v.overdue) : [];
-  const mapHeightClass = embedded
-    ? "h-[360px]"
-    : isSidebar
-      ? "h-[60vh] min-h-[440px]"
-      : "h-[55vh] min-h-80";
+  const mapHeightClass = inModal
+    ? "h-full min-h-[320px] flex-1"
+    : embedded
+      ? "h-[360px]"
+      : isSidebar
+        ? "h-[60vh] min-h-[440px]"
+        : "h-[55vh] min-h-80";
 
   const mapBox = (
-    <div className="flex flex-col gap-3">
+    <div className={inModal ? "flex h-full flex-1 flex-col gap-2" : "flex flex-col gap-3"}>
       {mapError ? (
         <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
           Este equipo no puede mostrar el mapa. La misma información está disponible en la lista.
@@ -460,6 +494,20 @@ export function LiveMap({
             <span aria-hidden="true" className="live-dot-pulse size-2 rounded-full bg-[#1e6b3a]" />
             En vivo
           </div>
+
+          {/* Botón "Ampliar mapa" en el mapa incrustado */}
+          {embedded && !inModal && (
+            <button
+              ref={expandButtonRef}
+              type="button"
+              onClick={() => setExpanded(true)}
+              aria-label="Ampliar mapa"
+              title="Ampliar mapa"
+              className="pressable border-line text-ink hover:border-brand/40 hover:text-brand focus-visible:ring-brand-accent/40 absolute top-3 right-3 z-20 flex size-11 cursor-pointer touch-manipulation items-center justify-center rounded-xl border bg-white/95 shadow-[0_2px_8px_rgb(15_36_51/0.16)] backdrop-blur-xs outline-none focus-visible:ring-4"
+            >
+              <Maximize2 className="size-5" aria-hidden="true" />
+            </button>
+          )}
 
           {/* Popup accesible con los detalles de la embarcación seleccionada */}
           {selectedVessel ? (
@@ -664,7 +712,7 @@ export function LiveMap({
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className={inModal ? "flex h-full flex-1 flex-col gap-3" : "flex flex-col gap-4"}>
       {overdueVessels.length > 0 && (
         <div
           role="alert"
@@ -680,7 +728,9 @@ export function LiveMap({
         </div>
       )}
 
-      {isSidebar ? (
+      {inModal ? (
+        mapBox
+      ) : isSidebar ? (
         <div className="grid items-start gap-5 lg:grid-cols-12">
           <div className="lg:col-span-8">{mapBox}</div>
           <div className="lg:col-span-4">{listSection}</div>
@@ -690,6 +740,46 @@ export function LiveMap({
           {mapBox}
           {listSection}
         </>
+      )}
+
+      {embedded && !inModal && (
+        <dialog
+          ref={dialogRef}
+          aria-labelledby={modalTitleId}
+          onCancel={(event) => {
+            event.preventDefault();
+            setExpanded(false);
+          }}
+          onClick={(event) => {
+            if (event.target === dialogRef.current) {
+              setExpanded(false);
+            }
+          }}
+          className="map-modal-dialog border-line text-ink m-auto h-[80dvh] w-[min(92vw,960px)] max-w-none overflow-hidden rounded-2xl border bg-white p-0 shadow-2xl open:flex open:flex-col"
+        >
+          <div className="border-line flex items-center justify-between gap-3 border-b px-4 py-3">
+            <div className="min-w-0">
+              <h2
+                id={modalTitleId}
+                className="font-heading text-ink truncate text-base font-bold sm:text-lg"
+              >
+                Mapa en vivo
+              </h2>
+              <p className="text-ink-muted text-xs">Toca una embarcación para ver detalles</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExpanded(false)}
+              aria-label="Cerrar"
+              className="pressable border-line text-ink hover:border-brand/40 hover:bg-surface focus-visible:ring-brand-accent/40 flex size-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-xl border bg-white outline-none focus-visible:ring-4"
+            >
+              <X className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col p-3">
+            {expanded ? <LiveMap initial={data} showOccupancy={showOccupancy} inModal /> : null}
+          </div>
+        </dialog>
       )}
     </div>
   );

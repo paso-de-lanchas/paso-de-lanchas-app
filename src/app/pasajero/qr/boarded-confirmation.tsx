@@ -7,6 +7,8 @@ import type { PassengerBoardingView } from "@/application/boarding/boarding-quer
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { DISCOUNT_IN_USE_NOTICE } from "@/domain/boarding/discount-eligibility";
 import type { FareCategory } from "@/domain/fares/fare";
+import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
+import { bodyStyleFor } from "@/domain/vehicles/vehicle-catalog";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
@@ -130,6 +132,11 @@ export function BoardedConfirmation({
               <VehicleIcon
                 typeName={boarding.vehicleTypeName}
                 color={boarding.vehicleColor}
+                bodyStyle={bodyStyleFor({
+                  kind: vehicleKindFromTypeName(boarding.vehicleTypeName ?? ""),
+                  brand: boarding.vehicleBrand,
+                  model: boarding.vehicleModel,
+                })}
                 variant="badge"
                 size="sm"
               />

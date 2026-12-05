@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 
 import {
   FormAlert,
@@ -13,6 +13,7 @@ import {
   SubmitButton,
 } from "@/components/form-fields";
 import { PasswordInput } from "@/components/forms/password-input";
+import { useFormValidity } from "@/components/forms/use-form-validity";
 
 import { loginAction, type LoginState } from "./actions";
 
@@ -28,9 +29,11 @@ export function LoginForm() {
       ? verificationParam
       : null;
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
+  const formRef = useRef<HTMLFormElement>(null);
+  const isValid = useFormValidity(formRef, state);
 
   return (
-    <form action={formAction} className="flex w-full flex-col gap-5">
+    <form ref={formRef} action={formAction} className="flex w-full flex-col gap-5">
       <input type="hidden" name="next" value={next} />
 
       <div className="flex flex-col gap-1.5">
@@ -120,7 +123,7 @@ export function LoginForm() {
 
       <FormAlert message={state.error} tone={state.tone} />
 
-      <SubmitButton pending={pending} pendingLabel="Entrando…">
+      <SubmitButton pending={pending} pendingLabel="Entrando…" disabled={!isValid}>
         Iniciar sesión
       </SubmitButton>
 

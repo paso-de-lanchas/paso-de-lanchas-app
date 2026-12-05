@@ -1,7 +1,9 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 
+import { MEXICAN_PHONE_PATTERN, SubmitButton } from "@/components/form-fields";
+import { useFormValidity } from "@/components/forms/use-form-validity";
 import { LogoutButton } from "@/components/logout-button";
 import { PassengerAvatar } from "@/components/passenger/passenger-avatar";
 import { PrivacyNoticeContent } from "@/components/privacy-notice";
@@ -45,6 +47,8 @@ export function ProfileForm({ profile }: ProfileFormProps) {
     initialPhotoState,
   );
   const [showPrivacyText, setShowPrivacyText] = useState(false);
+  const profileFormRef = useRef<HTMLFormElement>(null);
+  const isProfileValid = useFormValidity(profileFormRef, state);
 
   const initials = getProfileInitials(profile.fullName);
 
@@ -122,6 +126,7 @@ export function ProfileForm({ profile }: ProfileFormProps) {
 
       {/* Formulario de datos personales */}
       <form
+        ref={profileFormRef}
         action={formAction}
         className="border-line space-y-4 rounded-2xl border bg-white p-5 shadow-xs"
       >
@@ -191,6 +196,8 @@ export function ProfileForm({ profile }: ProfileFormProps) {
             autoComplete="tel-national"
             inputMode="tel"
             maxLength={20}
+            pattern={MEXICAN_PHONE_PATTERN}
+            title="Escribe tu celular a 10 dígitos o déjalo vacío."
             defaultValue={profile.phone ?? ""}
             placeholder="Ej. 9211234567"
             className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm focus:outline-none"
@@ -200,13 +207,13 @@ export function ProfileForm({ profile }: ProfileFormProps) {
           </p>
         </div>
 
-        <button
-          type="submit"
-          disabled={isPending}
-          className="bg-brand hover:bg-brand-accent w-full rounded-xl px-4 py-3 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-60"
+        <SubmitButton
+          pending={isPending}
+          pendingLabel="Guardando cambios..."
+          disabled={!isProfileValid}
         >
-          {isPending ? "Guardando cambios..." : "Guardar cambios"}
-        </button>
+          Guardar cambios
+        </SubmitButton>
       </form>
 
       {/* Aviso de privacidad aceptado (RF-014) */}

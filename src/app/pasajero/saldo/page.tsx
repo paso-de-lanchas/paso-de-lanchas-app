@@ -1,4 +1,4 @@
-import { ChevronLeft, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -13,6 +13,7 @@ import { intRangeSchema } from "@/domain/shared/validators";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
+import { PassengerPageHeader } from "../passenger-page-header";
 import { TransactionHistory, type WalletTransactionRowView } from "./transaction-history";
 
 export const metadata: Metadata = { title: "Mi saldo" };
@@ -206,18 +207,7 @@ async function PassengerWalletContent({ searchParams }: PassengerWalletPageProps
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-6">
       {/* Encabezado */}
-      <header className="flex items-center gap-2.5">
-        <Link
-          href="/pasajero"
-          aria-label="Volver al inicio"
-          className="pressable border-line text-ink hover:border-brand/40 focus-visible:ring-brand-accent/40 flex size-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full border bg-white outline-none focus-visible:ring-4"
-        >
-          <ChevronLeft className="size-5" aria-hidden="true" />
-        </Link>
-        <h1 className="font-heading text-brand text-[22px] leading-tight font-bold tracking-[-0.02em]">
-          Mi saldo
-        </h1>
-      </header>
+      <PassengerPageHeader title="Mi saldo" />
 
       {/* Tarjeta de marca "Saldo actual" */}
       <section

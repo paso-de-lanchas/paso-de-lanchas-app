@@ -2,7 +2,7 @@
 
 import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 
 import {
   FieldError,
@@ -10,17 +10,22 @@ import {
   inputClass,
   labelClass,
   linkClass,
+  MEXICAN_PHONE_PATTERN,
   NEW_PASSWORD_HELP,
+  NEW_PASSWORD_PATTERN,
   PasswordField,
   standaloneLinkClass,
   SubmitButton,
   SuccessBox,
 } from "@/components/form-fields";
+import { useFormValidity } from "@/components/forms/use-form-validity";
 
 import { registerAction, type RegisterState } from "./actions";
 
 export function RegisterForm() {
   const [state, formAction, pending] = useActionState<RegisterState, FormData>(registerAction, {});
+  const formRef = useRef<HTMLFormElement>(null);
+  const isValid = useFormValidity(formRef, state);
   const errors = state.fieldErrors ?? {};
 
   if (state.sentTo) {
@@ -42,7 +47,7 @@ export function RegisterForm() {
   }
 
   return (
-    <form action={formAction} className="flex w-full flex-col gap-5 text-left">
+    <form ref={formRef} action={formAction} className="flex w-full flex-col gap-5 text-left">
       <div className="flex flex-col gap-1.5">
         <label htmlFor="fullName" className={labelClass}>
           Nombre completo
@@ -52,7 +57,7 @@ export function RegisterForm() {
           name="fullName"
           autoComplete="name"
           required
-          minLength={3}
+          minLength={2}
           maxLength={80}
           defaultValue={state.values?.fullName}
           placeholder="Tu nombre y apellidos"
@@ -76,7 +81,7 @@ export function RegisterForm() {
           autoCapitalize="none"
           spellCheck={false}
           required
-          maxLength={120}
+          maxLength={254}
           defaultValue={state.values?.email}
           placeholder="tucorreo@ejemplo.com"
           aria-invalid={!!errors.email}
@@ -98,6 +103,8 @@ export function RegisterForm() {
           inputMode="tel"
           required
           maxLength={20}
+          pattern={MEXICAN_PHONE_PATTERN}
+          title="Escribe tu celular a 10 dígitos."
           placeholder="10 dígitos"
           defaultValue={state.values?.phone}
           aria-invalid={!!errors.phone}
@@ -112,6 +119,8 @@ export function RegisterForm() {
         label="Contraseña"
         autoComplete="new-password"
         minLength={8}
+        pattern={NEW_PASSWORD_PATTERN}
+        title={NEW_PASSWORD_HELP}
         help={NEW_PASSWORD_HELP}
         error={errors.password}
       />
@@ -140,7 +149,7 @@ export function RegisterForm() {
 
       {state.error && !state.fieldErrors && <FormAlert message={state.error} />}
 
-      <SubmitButton pending={pending} pendingLabel="Creando tu cuenta…">
+      <SubmitButton pending={pending} pendingLabel="Creando tu cuenta…" disabled={!isValid}>
         Crear cuenta
       </SubmitButton>
 

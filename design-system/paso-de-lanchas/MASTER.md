@@ -160,6 +160,31 @@
 }
 ```
 
+### Paso de Lanchas Custom Components (Ronda B · 2026-12-04)
+
+#### BoatButton / BoatLink (`src/components/ui/boat-button.tsx`)
+- **Uso exclusivo:** acciones principales de formularios (`SubmitButton`) y CTA `"Mostrar mi QR"` en `/pasajero`. Nunca en botones secundarios, de peligro ni en administración.
+- **Forma:** popa recta con esquinas redondeadas a la izquierda, proa en punta hacia la derecha (`.boat-hull` con `clip-path: polygon(...)`) y línea de flotación sutil (`bg-sky/35` o `#7be0f0/40`) en una capa `aria-hidden="true"` interna para que el área táctil (≥ 56 px) y el anillo `focus-visible` no se recorten.
+- **Padding de texto:** `pl-5 pr-9` (o `pr-10` en `BoatLink`) para centrar el texto sin que la proa lo corte.
+- **Interacción:** `.boat-btn:active` aplica `rotate(-1deg) translateY(1px)` en `120ms var(--ease-snappy)`; desactivado en `prefers-reduced-motion: reduce`.
+- **Estado deshabilitado:** relleno gris (`bg-line-strong/35`), texto `text-ink-muted`, sin sombra (`filter-none`), `cursor-not-allowed`, `aria-disabled="true"` y texto de ayuda vinculado con `aria-describedby`.
+
+#### Ola de progreso del QR (`.qr-wave` en `src/app/globals.css`)
+- Barra `role="progressbar"` (`h-3.5 rounded-full bg-[#e4ebf0]`) con SVG de doble cresta repetible (`width: 200%`) animada únicamente con `transform: translateX(0 → -50%)` en `2.4s linear infinite`.
+- El llenado se desplaza con `translateX(-X%)` (`transition-transform duration-1000 ease-linear`) para reflejar el tiempo restante sin deformar la onda.
+- Cuando faltan ≤ 5 s cambia suavemente (`duration-300`, sin parpadeo) a tonos ámbar (`#f5ad0a` / `#d97706`).
+- En `prefers-reduced-motion: reduce`, `.qr-wave` queda quieta (`animation: none`).
+
+#### Botón destacado de la barra inferior (`BottomNav` · `featured: true`)
+- Barra de 5 ítems (`Inicio · Vehículos · QR · Saldo · Cuenta`) respetando `env(safe-area-inset-bottom)`.
+- El ítem central con `featured: true` renderiza un círculo elevado de `56px` (`size-14`, `-mt-5`, `ring-4 ring-white`, `bg-brand` o `bg-brand-accent` cuando está activo) con ícono blanco, sombra suave y etiqueta `"QR"` debajo.
+
+#### Modal de mapa ampliado (`.map-modal-dialog` en `src/components/live-map/live-map.tsx`)
+- Disparado desde el botón `"Ampliar mapa"` (`Maximize2`, `size-11` en la esquina superior derecha del mapa incrustado).
+- `<dialog>` nativo centrado de `min(92vw, 960px) × 80dvh`, bordes `rounded-2xl`, `::backdrop` con `rgb(15 36 51 / 0.55)` y `backdrop-filter: blur(4px)`.
+- Entrada: `opacity 0 → 1` y `scale(0.96 → 1)` en `200ms var(--ease-snappy)` vía `@starting-style` (sin transición en `prefers-reduced-motion: reduce`).
+- Botón `"Cerrar"` (`X`, 44 px), cierre con `Esc` y clic en el fondo, `map.resize()` al montar y retorno automático del foco al botón `"Ampliar mapa"`.
+
 ---
 
 ## Style Guidelines

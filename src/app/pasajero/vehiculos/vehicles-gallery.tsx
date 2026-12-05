@@ -7,6 +7,8 @@ import { useActionState, useState } from "react";
 import type { ActiveVehicleType } from "@/application/vehicles/ports";
 import { FormAlert } from "@/components/form-fields";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
+import { bodyStyleFor } from "@/domain/vehicles/vehicle-catalog";
 
 import { type DeleteVehicleState, removeVehicleAction } from "./actions";
 import { VehicleForm } from "./vehicle-form";
@@ -48,6 +50,11 @@ function VehicleCard({ vehicle }: { vehicle: VehicleCardView }) {
           <VehicleIcon
             typeName={vehicle.vehicleTypeName}
             color={vehicle.color}
+            bodyStyle={bodyStyleFor({
+              kind: vehicleKindFromTypeName(vehicle.vehicleTypeName),
+              brand: vehicle.brand,
+              model: vehicle.model,
+            })}
             variant="badge"
             size="md"
           />

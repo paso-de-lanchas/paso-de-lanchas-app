@@ -66,7 +66,13 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           createdAt: true,
           passenger: { select: { wallet: { select: { balance: true } } } },
           vehicle: {
-            select: { plate: true, color: true, vehicleType: { select: { name: true } } },
+            select: {
+              plate: true,
+              brand: true,
+              model: true,
+              color: true,
+              vehicleType: { select: { name: true } },
+            },
           },
           departure: {
             select: {
@@ -139,6 +145,8 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         vehiclePlate: boarding.vehicle?.plate ?? null,
         vehicleTypeName: boarding.vehicle?.vehicleType.name ?? null,
         vehicleColor: boarding.vehicle?.color ?? null,
+        vehicleBrand: boarding.vehicle?.brand ?? null,
+        vehicleModel: boarding.vehicle?.model ?? null,
         estimatedDepartureMinutes: eta?.minutesRemaining ?? null,
         estimatedDepartureLabel: eta && eta.minutesRemaining !== null ? eta.label : null,
       };

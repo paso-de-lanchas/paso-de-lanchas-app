@@ -189,6 +189,26 @@ repositorio:
     `"Cerrar sesión"`, `"Cambiar contraseña"` y `"Restablecer contraseña"` del superadministrador.
   - Sesión del personal (`ADMIN`, `SUPERADMIN`, `DRIVER`): cookie de sesión del navegador (sin `expires`/`maxAge`); el
     pasajero conserva su cookie persistente de 30 días y la computadora autorizada conserva su cookie de 400 días.
+- **Ronda B de rediseño del pasajero (2026-12-04):**
+  - Barra de progreso del QR (`/pasajero/qr`) con ola de agua animada (`.qr-wave` solo con `transform: translateX`,
+    `role="progressbar"` y cambio a tono ámbar sin parpadeo cuando faltan ≤ 5 s; quieta en `prefers-reduced-motion`).
+  - Personalidad marítima con `BoatButton`/`BoatLink` (`src/components/ui/boat-button.tsx`, silueta de casco de lancha
+    con proa a la derecha, línea de flotación, anillo de foco sin recorte y balanceo de 120 ms al presionar) usado en
+    `SubmitButton` y `"Mostrar mi QR"`.
+  - Validación en vivo con `useFormValidity` (`src/components/forms/use-form-validity.ts`): `SubmitButton` deshabilitado
+    y en gris con texto de ayuda (`aria-describedby`) hasta que los campos obligatorios cumplan los atributos HTML
+    equivalentes a Zod en login, registro, recuperar, restablecer, cambiar contraseña, vehículos y datos personales de
+    Mi cuenta.
+  - Inicio del pasajero (`/pasajero`): avatar y saludo `"Hola, {nombre}"` como un solo enlace `"Ir a Mi cuenta"`,
+    retiro del pie `"Acciones de cuenta"` y nueva sección `"Seguridad"` con `"Cambiar contraseña"` en `/pasajero/cuenta`.
+  - Campana de notificaciones (`src/app/pasajero/notification-bell.tsx`) arriba a la derecha en los encabezados de las
+    pantallas principales del pasajero (`PassengerPageHeader`) y nueva barra inferior de 5 ítems (`Inicio · Vehículos ·
+    QR · Saldo · Cuenta`) con **QR elevado al centro** (`featured: true` en `BottomNav`).
+  - Mapa en vivo incrustado con botón `"Ampliar mapa"` (`Maximize2`, 44 px) que abre un `<dialog>` nativo centrado
+    (`92vw × 80dvh`, máx. 960 px, fondo desenfocado, `map.resize()`, cierre con Esc/clic fuera y retorno de foco).
+  - Catálogo puro de marcas y modelos en México 2015–2026 (`src/domain/vehicles/vehicle-catalog.ts`) con 10 carrocerías
+    ilustradas en SVG plano sin logotipos (`VehicleIcon`), combobox accesible con búsqueda y opción libre
+    (`CatalogCombobox`) en el formulario de vehículos y uso de `bodyStyleFor` en galería, QR y `"¡Listo, abordaste!"`.
 
 ## Stack (versiones instaladas)
 
@@ -337,6 +357,7 @@ npm run format             Prettier
 | 2026-12-04 | Omar (con Claude y Antigravity) | Rediseño del chofer (`/chofer`): «Mis embarcaciones» con `VesselIcon`, ocupación de pasajeros y vehículos, confirmación con lugares libres, consulta cada 10 s (`GET /api/chofer/embarcaciones`) e historial «Mis viajes de hoy» en hora de México (`listDriverTodayTrips`); «Viaje en tránsito» con cronómetro real `mm:ss`, `TripTracker` rediseñado (cola sin conexión, sin señal, permiso denegado, Wake Lock), mini mapa SVG ligero del trazo real (`crossing-progress.ts`), alerta de `max_trip_minutes` y advertencia de cruce corto (`crossing_minutes`); vista «Viaje terminado» con salida de regreso real; inventario en `docs/rediseno/chofer-inventario.md` |
 | 2026-12-04 | Omar (con Claude y Antigravity) | Rediseño de superadministración (`/superadmin`): barra superior morada (`--super: #3B2A5C`), tablero accionable en `/superadmin`, cuentas del personal con invitación por enlace de un solo uso (48 h alta / 30 min restablecer, sin contraseñas por correo y respaldo con contraseña temporal si falla SMTP), búsqueda, último acceso y acciones contextuales con confirmación; computadoras autorizadas con solicitudes pendientes en ámbar, navegador/sistema resumido (`authorized_devices.client_info`, migración `20261204120000_info_navegador_computadora`), filtros por muelle/estado y revocación confirmada; bitácora con chips por categoría (`auditActionCategory`), resumen legible + JSON saneado expandible y `GET /api/superadmin/bitacora/export.csv`; inventario en `docs/rediseno/superadmin-inventario.md` |
 | 2026-12-04 | Omar (con Claude y Antigravity) | Seguridad, reglas de negocio y archivos: validadores Zod de lista blanca (`src/domain/shared/validators.ts`, `docs/rediseno/validaciones.md`); regla de un solo descuento por viaje en curso dentro de `boardWithQr` con bloqueo del pasajero y aviso en taquilla y `"¡Listo, abordaste!"`; almacenamiento privado real con `@vercel/blob` 2.9.0 (`FileStorage`, `VercelBlobStorage`, `LocalFileStorage` solo en local, magic bytes JPEG/PNG/WebP ≤ 5 MB) para credenciales, vehículos (sin campo de URL) y foto de perfil; Mercado Pago con `MP_MODE` (`sandbox`/`production`); verificación de correo directa a `/login` sin token en la URL; `ConfirmDialog` accesible en cerrar sesión y cambios/restablecimientos de contraseña; cookie de sesión del navegador para personal (`ADMIN`/`SUPERADMIN`/`DRIVER`) |
+| 2026-12-04 | Omar (con Claude y Antigravity) | Ronda B de rediseño del pasajero: barra del QR con ola de agua animada (`.qr-wave`, ámbar en ≤ 5 s, quieta en reduced-motion); `BoatButton`/`BoatLink` con silueta de casco de lancha en `SubmitButton` y `"Mostrar mi QR"`; `useFormValidity` con botón gris deshabilitado y texto de ayuda hasta completar campos obligatorios en login, registro, recuperar, restablecer, cambiar contraseña, vehículos y Mi cuenta; enlace único `"Ir a Mi cuenta"` en `/pasajero`, retiro del pie y sección `"Seguridad"` en `/pasajero/cuenta`; campana `NotificationBell` arriba a la derecha en encabezados del pasajero y barra inferior de 5 ítems con QR destacado al centro (`featured` en `BottomNav`); botón `"Ampliar mapa"` con `<dialog>` modal nativo y `map.resize()`; catálogo puro de marcas/modelos en México (`vehicle-catalog.ts`), 10 carrocerías SVG en `VehicleIcon`, `CatalogCombobox` accesible con opción libre y pruebas Vitest/Playwright actualizadas |
 
 ## Registro de errores y soluciones
 
@@ -379,6 +400,7 @@ npm run format             Prettier
 | 2026-12-03 | Vercel no aplicaba las migraciones (Neon sin `announcements.icon` ni `cash_shifts.counted_cash`) | El *Build Command* era el predeterminado (`npm run build` → `next build`); `docs/ENTORNO_DESARROLLO.md` decía que migraba | Aplicadas a mano con la cadena directa de Neon y *Build Command* nuevo que migra solo en `VERCEL_ENV=production` (ver la guía) |
 | 2026-12-03 | En producción no se podía iniciar sesión ni registrarse | sin SMTP real (`SMTP_HOST=localhost` por defecto) y sin forma de aprobar la primera computadora del superadmin | Brevo por SMTP y `npm run prod:arranque` |
 | 2026-12-04 | La bitácora y el inicio del superadmin mostraban acciones en crudo (p. ej. `TRIP_FINISHED_RETURN_QUEUED`) | `AUDIT_ACTION_LABELS` usaba nombres que el código no escribe (`DRIVER_ASSIGNED`, `DISCOUNT_REQUEST_APPROVED`) y le faltaban 10 acciones reales | Se agregaron con su categoría y una prueba que revisa cada una; al crear una acción de bitácora nueva, agrégala al mapa en `src/domain/audit/audit-log.ts` |
+| 2026-12-04 | Con el botón deshabilitado hasta que el formulario sea válido, el login quedaba gris tras el autocompletado del navegador | Chrome/Safari rellenan sin disparar `input` | `input:-webkit-autofill` lanza una animación `autofill-detect` (en `globals.css`) y `useFormValidity` escucha `animationstart` y `focusin` |
 | 2026-12-04 | Tras reiniciar la computadora, Playwright falla en pruebas distintas (`toHaveURL` sin navegar) | `next dev` compila cada página la primera vez y tarda más que la espera de la prueba | Arrancar `npm run dev` antes y abrir las páginas principales una vez; luego correr la suite (Playwright reutiliza el servidor) |
 
 

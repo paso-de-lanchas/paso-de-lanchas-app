@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 
 import type { ActiveVehicleType } from "@/application/vehicles/ports";
 import {
@@ -11,7 +11,11 @@ import {
   labelClass,
   SubmitButton,
 } from "@/components/form-fields";
+import { CatalogCombobox } from "@/components/forms/catalog-combobox";
+import { useFormValidity } from "@/components/forms/use-form-validity";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
+import { bodyStyleFor, listBrands, listModels } from "@/domain/vehicles/vehicle-catalog";
 
 import {
   addVehicleAction,
@@ -52,9 +56,28 @@ export function VehicleForm({
   const [color, setColor] = useState(initialValues?.color ?? "");
   const [plate, setPlate] = useState(initialValues?.plate ?? "");
   const [photoLoadFailed, setPhotoLoadFailed] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const isValid = useFormValidity(formRef, `${selectedTypeId}|${brand}|${model}|${color}|${plate}`);
 
   const selectedType =
     vehicleTypes.find((type) => String(type.id) === selectedTypeId) ?? vehicleTypes[0] ?? null;
+  const selectedKind = vehicleKindFromTypeName(selectedType?.name ?? "");
+  const brandOptions = listBrands(selectedKind);
+  const modelOptions = listModels(selectedKind, brand);
+  const previewBodyStyle = bodyStyleFor({ kind: selectedKind, brand, model });
+
+  const brandPlaceholder =
+    selectedKind === "MOTORCYCLE"
+      ? "Ej. Italika"
+      : selectedKind === "BICYCLE"
+        ? "Ej. Genérica"
+        : "Ej. Nissan";
+  const modelPlaceholder =
+    selectedKind === "MOTORCYCLE"
+      ? "Ej. FT150"
+      : selectedKind === "BICYCLE"
+        ? "Ej. Urbana"
+        : "Ej. Versa";
 
   const previewTitle = [brand.trim(), model.trim()].filter(Boolean).join(" ") || "Tu vehículo";
   const previewSubtitle = [
@@ -64,14 +87,16 @@ export function VehicleForm({
 
   return (
     <form
+      ref={formRef}
       action={formAction}
       className="border-line flex flex-col gap-4 rounded-2xl border bg-white p-5 shadow-[0_1px_3px_rgb(15_36_51/0.05)]"
     >
-      {/* Vista previa en vivo según tipo y color */}
+      {/* Vista previa en vivo según tipo, carrocería y color */}
       <div className="border-line bg-surface/60 flex items-center gap-3.5 rounded-2xl border p-3.5">
         <VehicleIcon
           typeName={selectedType?.name}
           color={color}
+          bodyStyle={previewBodyStyle}
           variant="badge"
           size="lg"
           className="bg-white"
@@ -138,18 +163,18 @@ export function VehicleForm({
           <label htmlFor="brand" className={labelClass}>
             Marca
           </label>
-          <input
+          <CatalogCombobox
             id="brand"
             name="brand"
-            type="text"
             value={brand}
-            onChange={(event) => setBrand(event.target.value)}
-            placeholder="Ej. Nissan"
+            onChange={setBrand}
+            options={brandOptions}
+            otherLabel="Otra marca"
+            placeholder={brandPlaceholder}
             maxLength={40}
             required
-            aria-invalid={!!errors.brand}
-            aria-describedby={errors.brand ? "brand-error" : undefined}
-            className={inputClass}
+            invalid={!!errors.brand}
+            describedBy={errors.brand ? "brand-error" : undefined}
           />
           <FieldError id="brand-error" message={errors.brand} />
         </div>
@@ -158,18 +183,18 @@ export function VehicleForm({
           <label htmlFor="model" className={labelClass}>
             Modelo
           </label>
-          <input
+          <CatalogCombobox
             id="model"
             name="model"
-            type="text"
             value={model}
-            onChange={(event) => setModel(event.target.value)}
-            placeholder="Ej. Versa"
+            onChange={setModel}
+            options={modelOptions}
+            otherLabel="Otro modelo"
+            placeholder={modelPlaceholder}
             maxLength={40}
             required
-            aria-invalid={!!errors.model}
-            aria-describedby={errors.model ? "model-error" : undefined}
-            className={inputClass}
+            invalid={!!errors.model}
+            describedBy={errors.model ? "model-error" : undefined}
           />
           <FieldError id="model-error" message={errors.model} />
         </div>
@@ -205,7 +230,10 @@ export function VehicleForm({
             value={plate}
             onChange={(event) => setPlate(event.target.value)}
             placeholder="Ej. YXZ123A"
+            minLength={3}
             maxLength={15}
+            pattern="^[A-Za-z0-9\s-]{3,15}$"
+            title="Solo letras, números y guiones (entre 3 y 15 caracteres)."
             required
             aria-invalid={!!errors.plate}
             aria-describedby="plate-help plate-error"
@@ -264,6 +292,7 @@ export function VehicleForm({
         <SubmitButton
           pending={isPending}
           pendingLabel={mode === "edit" ? "Guardando cambios…" : "Guardando vehículo…"}
+          disabled={!isValid}
         >
           {mode === "edit" ? "Guardar cambios" : "Guardar vehículo"}
         </SubmitButton>

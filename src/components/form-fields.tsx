@@ -1,7 +1,9 @@
 /** Piezas comunes de los formularios (login, registro, contraseñas, superadmin). */
 import { CircleAlert, CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
+import { useId } from "react";
 
 import { PasswordInput } from "@/components/forms/password-input";
+import { BoatButton } from "@/components/ui/boat-button";
 
 /** Campo de texto: 52 px de alto (dedo cómodo), borde con contraste 3:1 y anillo de foco visible. */
 export const inputClass =
@@ -37,16 +39,28 @@ export function SubmitButton({
   disabled?: boolean;
   children: React.ReactNode;
 }) {
+  const helpId = useId();
+  const isInvalidDisabled = Boolean(disabled) && !pending;
+  const isDisabled = pending || Boolean(disabled);
+
   return (
-    <button
-      type="submit"
-      disabled={pending || disabled}
-      aria-busy={pending}
-      className={submitClass}
-    >
-      {pending && <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />}
-      {pending ? pendingLabel : children}
-    </button>
+    <div className="flex w-full flex-col gap-1.5">
+      <BoatButton
+        type="submit"
+        disabled={isDisabled}
+        aria-busy={pending || undefined}
+        aria-describedby={isInvalidDisabled ? helpId : undefined}
+        className={pending ? "aria-busy:cursor-progress aria-busy:opacity-80" : undefined}
+      >
+        {pending && <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />}
+        {pending ? pendingLabel : children}
+      </BoatButton>
+      {isInvalidDisabled && (
+        <p id={helpId} className="text-ink-muted text-center text-xs">
+          Completa los campos obligatorios para continuar.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -109,6 +123,8 @@ interface PasswordFieldProps {
   error?: string;
   help?: string;
   minLength?: number;
+  pattern?: string;
+  title?: string;
 }
 
 /** Campo de contraseña con mostrar/ocultar. La etiqueta va aparte para que su nombre sea solo `label`. */
@@ -119,6 +135,8 @@ export function PasswordField({
   error,
   help,
   minLength,
+  pattern,
+  title,
 }: PasswordFieldProps) {
   const describedBy = [help && `${name}-help`, `${name}-error`].filter(Boolean).join(" ");
   return (
@@ -133,6 +151,8 @@ export function PasswordField({
         required
         minLength={minLength}
         maxLength={128}
+        pattern={pattern}
+        title={title}
         aria-invalid={!!error}
         aria-describedby={describedBy}
         className={inputClass}
@@ -148,3 +168,5 @@ export function PasswordField({
 }
 
 export const NEW_PASSWORD_HELP = "Mínimo 8 caracteres, con al menos una letra y un número.";
+export const NEW_PASSWORD_PATTERN = "(?=.*[A-Za-zÀ-ÿ])(?=.*\\d).{8,128}";
+export const MEXICAN_PHONE_PATTERN = "^(?:\\+?52)?(?:[\\s\\-()]*\\d){10}[\\s\\-()]*$";
