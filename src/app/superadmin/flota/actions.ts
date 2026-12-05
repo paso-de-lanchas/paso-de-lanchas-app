@@ -75,7 +75,7 @@ export async function createVesselAction(
   _prevState: VesselActionState,
   formData: FormData,
 ): Promise<VesselActionState> {
-  const user = await assertRole("ADMIN", "SUPERADMIN");
+  const user = await assertRole("SUPERADMIN");
 
   try {
     const repo = new PrismaVesselRepository(prisma);
@@ -93,8 +93,8 @@ export async function createVesselAction(
     };
   }
 
-  revalidatePath("/admin/flota");
-  redirect("/admin/flota");
+  revalidatePath("/superadmin/flota");
+  redirect("/superadmin/flota");
 }
 
 export async function updateVesselAction(
@@ -102,7 +102,7 @@ export async function updateVesselAction(
   _prevState: VesselActionState,
   formData: FormData,
 ): Promise<VesselActionState> {
-  const user = await assertRole("ADMIN", "SUPERADMIN");
+  const user = await assertRole("SUPERADMIN");
 
   try {
     const repo = new PrismaVesselRepository(prisma);
@@ -120,9 +120,9 @@ export async function updateVesselAction(
     };
   }
 
-  revalidatePath("/admin/flota");
-  revalidatePath("/admin/flota/" + vesselId);
-  redirect("/admin/flota");
+  revalidatePath("/superadmin/flota");
+  revalidatePath("/superadmin/flota/" + vesselId);
+  redirect("/superadmin/flota");
 }
 
 export async function changeVesselStatusAction(
@@ -130,7 +130,7 @@ export async function changeVesselStatusAction(
   _prevState: VesselStatusActionState,
   formData: FormData,
 ): Promise<VesselStatusActionState> {
-  const user = await assertRole("ADMIN", "SUPERADMIN");
+  const user = await assertRole("SUPERADMIN");
 
   const rawToStatus = String(formData.get("toStatus") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
@@ -161,8 +161,8 @@ export async function changeVesselStatusAction(
     };
   }
 
-  revalidatePath("/admin/flota");
-  revalidatePath("/admin/flota/" + vesselId);
+  revalidatePath("/superadmin/flota");
+  revalidatePath("/superadmin/flota/" + vesselId);
 
   return {
     error: null,

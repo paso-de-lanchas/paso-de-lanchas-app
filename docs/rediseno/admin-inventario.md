@@ -8,7 +8,7 @@
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
 | Barra superior azul marino con marca, insignia del muelle, computadora autorizada, nombre del admin y botón «Cerrar sesión» | Existe en ambos (en la app era solo menú lateral simple) | Rediseñar `src/app/admin/layout.tsx` con cabecera azul marino (`--brand`) + menú lateral agrupado en escritorio y barra desplazable en tablet/móvil, conservando `nav[aria-label="Navegación principal"]`, nombres de enlaces de las pruebas (`Avisos`, `Caja` / `Corte de caja`, etc.) y botón «Cerrar sesión» accesible en toda página. |
-| Agrupación de secciones: Operación diaria · Gestión · Análisis | Solo en la app (mejorada) | Agrupar los enlaces en: **Operación diaria** (Inicio, Taquilla, Operación, Recargas, Corte de caja), **Gestión** (Flota, Choferes, Tarifas, Descuentos, Horario y avisos), **Análisis** (Reportes, Mapa en vivo). |
+| Agrupación de secciones: Operación diaria · Gestión · Análisis | Actualizado 2026-12-05 (bloque 1) | `AdminNav` usa el componente compartido `SideNav` (`tone="brand"`). Grupos actuales: **Operación diaria** (Inicio, Taquilla, Operación, Recargas, Corte de caja), **Gestión** (Tarifas, Descuentos, Avisos — pendientes de mover a `/superadmin` en bloque 2), **Análisis** (Mapa en vivo). **Flota, Choferes y Reportes** se trasladaron a `/superadmin/{flota,choferes,reportes}` con redirecciones permanentes en `next.config.ts`. |
 | Panel de inicio `/admin` | Solo en la app (era placeholder `ModulePlaceholder`) | Reemplazar el placeholder por un tablero operativo real del turno de su muelle: embarcación abordando con barra de ocupación, fila del muelle, viajes en tránsito con alertas de `max_trip_minutes`, resumen del día del muelle (`createGetDayDashboard`), turno de caja abierto, avisos activos y accesos grandes a tareas frecuentes. Conservar heading `"Administrador (taquilla)"` para `login.spec.ts`. |
 
 ## 2. Taquilla (`/admin/taquilla`)
@@ -53,7 +53,9 @@
 | Imprimir corte / exportar CSV | Solo en prototipo (`AdminCorte.dc.html`) | Agregar botón «Imprimir corte» (`window.print()` con `@media print`) y descarga CSV del corte actual. |
 | Tablero del día por muelle (#70) | Solo en la app (`src/app/admin/caja/page.tsx`) | Conservar `table[aria-label="Tablero del día por muelle"]` adaptado al diseño. |
 
-## 6. Reportes (`/admin/reportes`, issue #75)
+## 6. Reportes (trasladado a `/superadmin/reportes` el 2026-12-05, issue #75)
+
+> Movido a `/superadmin/reportes` y `GET /api/superadmin/reportes/export.csv` (solo `SUPERADMIN`) en el bloque 1; `/admin/reportes/:path*` redirige permanentemente a `/superadmin/reportes/:path*`. Ver `docs/rediseno/superadmin-inventario.md`.
 
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
@@ -71,7 +73,9 @@
 |---|---|---|
 | Ocultar efectivo esperado en el turno abierto antes de declarar el conteo (decisión del PO) | Cambio de regla de negocio sobre Parte 1 | El campo «Efectivo contado en caja (MXN)» empieza **vacío** y en el turno abierto se ocultan los totales de efectivo esperado (se conservan solo los conteos de operaciones y los cobros con saldo informativos). Al enviar, el servidor valida con Zod (≥ 0, máx. 2 decimales) y calcula esperado vs. contado en `cash-desk.ts`: si cuadra, cierra directo; si hay diferencia, responde pidiendo explicación (faltante en rojo / sobrante en verde) y solo entonces muestra el esperado; el cierre con diferencia exige nota obligatoria. `GET /api/admin/caja/corte.csv` solo exporta turnos cerrados para no filtrar el esperado de un turno abierto. |
 
-### 7.2 Flota (`/admin/flota`, `/admin/flota/nueva`, `/admin/flota/[id]`, `AdminFlota.dc.html`)
+### 7.2 Flota (trasladado a `/superadmin/flota` el 2026-12-05, `AdminFlota.dc.html`)
+
+> Movido a `/superadmin/flota` (solo `SUPERADMIN`) en el bloque 1; `/admin/flota/:path*` redirige permanentemente. Ver `docs/rediseno/superadmin-inventario.md`.
 
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
@@ -81,7 +85,9 @@
 | Alta y edición de embarcación (`/admin/flota/nueva` y `/admin/flota/[id]`) con selector visual de tipo, color con muestra en vivo y capacidades por tipo de vehículo en transbordador | Existe en ambos (`AdminFlota.dc.html` + #11) | Rediseñar `VesselForm` con selector visual Lancha/Transbordador, vista previa del color e ícono, y tarjetas por tipo de vehículo cuando es Transbordador. Conservar validaciones y bitácora. |
 | Cambio de estado con motivo obligatorio, historial de cambios y bloqueo si la embarcación está en tránsito (#12) | Existe en ambos (`AdminFlota.dc.html` + #12) | Rediseñar `VesselStatusForm` con botones visuales de los 4 estados y motivo obligatorio; verificar en servidor/repositorio que no se permita sacar de `ACTIVE` una embarcación `IN_TRANSIT`; corregir color de insignia `toStatus` en historial y envolver páginas en `<Suspense>`. |
 
-### 7.3 Choferes (`/admin/choferes`, `/admin/choferes/[id]`, `AdminChoferes.dc.html`)
+### 7.3 Choferes (trasladado a `/superadmin/choferes` el 2026-12-05, `AdminChoferes.dc.html`)
+
+> Movido a `/superadmin/choferes` (solo `SUPERADMIN`) en el bloque 1; `/admin/choferes/:path*` redirige permanentemente. Ver `docs/rediseno/superadmin-inventario.md`.
 
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
@@ -111,7 +117,9 @@
 | Edición del horario semanal por muelle (lunes a domingo, apertura/cierre) | Solo en prototipo (`AdminHorario.dc.html`; la tabla `service_hours` ya existe en Prisma) | Crear dominio/caso de uso/repositorio (`src/domain/schedule/`, `src/application/schedule/update-service-hours.ts`, `src/infrastructure/schedule/prisma-schedule-repository.ts`) para leer y actualizar `service_hours` del muelle del admin con validación Zod (`opensAt < closesAt`), transacción y bitácora (`SERVICE_HOURS_UPDATED`), respetando la regla `isWithinServiceHours` usada en la fila de salidas. |
 | Suspensión de servicio y servicio extraordinario (#47) | Existe en ambos (`AdminHorario.dc.html` + `/admin/operacion`) | Integrar en `/admin/avisos` el banner de suspensión activa con botón «Reanudar servicio», la acción de suspender por clima (creando override `SUSPENSION` + aviso automático) y el acceso/panel de servicio extraordinario (#47) vinculado a `/admin/operacion`. |
 
-### 7.7 Mapa en vivo del administrador (`/admin/mapa`, #72)
+### 7.7 Mapa en vivo compartido (`/admin/mapa` y `/superadmin/mapa`, #72)
+
+> Vista compartida vía `StaffLiveMapView` (`src/components/live-map/staff-live-map-view.tsx`): `/admin/mapa` exige `ADMIN` y `/superadmin/mapa` exige `SUPERADMIN`, ambos con ocupación y alertas de `max_trip_minutes`.
 
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|

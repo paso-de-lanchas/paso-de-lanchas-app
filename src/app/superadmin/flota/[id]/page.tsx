@@ -23,7 +23,7 @@ import { VesselForm } from "../vessel-form";
 import { VesselStatusForm } from "./vessel-status-form";
 
 export const metadata: Metadata = {
-  title: "Gestionar embarcación | Administrador",
+  title: "Gestionar embarcación | Superadministrador",
 };
 
 const uuidSchema = z.string().uuid();
@@ -53,7 +53,7 @@ interface EditarEmbarcacionPageProps {
 }
 
 async function VesselDetailContent({ params }: EditarEmbarcacionPageProps) {
-  await requireRole("ADMIN", "SUPERADMIN");
+  await requireRole("SUPERADMIN");
 
   const { id } = await params;
   const parsedId = uuidSchema.safeParse(id);
@@ -111,7 +111,7 @@ async function VesselDetailContent({ params }: EditarEmbarcacionPageProps) {
         </div>
 
         <Link
-          href="/admin/flota"
+          href="/superadmin/flota"
           className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 items-center rounded-xl border bg-white px-4 text-sm font-semibold"
         >
           ← Volver a flota

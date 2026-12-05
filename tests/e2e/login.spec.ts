@@ -102,7 +102,7 @@ test("el administrador cierra sesión desde el menú lateral en cualquier págin
   await page.goto("/login");
   await loginFromAuthorizedComputer(page, "admin.coa@pasolanchas.test");
   await expect(page).toHaveURL(/\/admin$/);
-  await page.goto("/admin/flota");
+  await page.goto("/admin/caja");
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
   await page.getByRole("button", { name: "Sí, cerrar sesión" }).click();
   await expect(page).toHaveURL(/\/login$/);
