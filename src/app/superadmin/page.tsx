@@ -389,7 +389,7 @@ async function SuperadminDashboard() {
             </p>
             <div className="grid grid-cols-1 gap-2">
               <Link
-                href="/admin/reportes"
+                href="/superadmin/reportes"
                 className="border-line hover:border-brand text-ink flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors"
               >
                 <span className="flex items-center gap-2">
@@ -399,7 +399,7 @@ async function SuperadminDashboard() {
                 <ArrowRight className="text-ink-muted size-4" aria-hidden="true" />
               </Link>
               <Link
-                href="/admin/flota"
+                href="/superadmin/flota"
                 className="border-line hover:border-brand text-ink flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors"
               >
                 <span className="flex items-center gap-2">
@@ -409,7 +409,7 @@ async function SuperadminDashboard() {
                 <ArrowRight className="text-ink-muted size-4" aria-hidden="true" />
               </Link>
               <Link
-                href="/admin/choferes"
+                href="/superadmin/choferes"
                 className="border-line hover:border-brand text-ink flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors"
               >
                 <span className="flex items-center gap-2">

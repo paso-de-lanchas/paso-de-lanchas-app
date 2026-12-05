@@ -8,7 +8,7 @@ import { PrismaReportRepository } from "@/infrastructure/reports/prisma-report-r
 import { requireApiRole } from "@/lib/auth/require-role";
 
 export async function GET(request: Request): Promise<Response> {
-  const auth = await requireApiRole("ADMIN", "SUPERADMIN");
+  const auth = await requireApiRole("SUPERADMIN");
   if (!auth.ok) return auth.response;
 
   const url = new URL(request.url);

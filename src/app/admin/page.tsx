@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   Anchor,
   ArrowRight,
-  BarChart3,
   Bell,
   Landmark,
   Map as MapIcon,
@@ -243,16 +242,6 @@ async function AdminDashboardContent() {
           <div>
             <p className="font-heading text-ink text-base font-bold">Corte de caja</p>
             <p className="text-ink-muted text-xs">Conteo y cierre de turno</p>
-          </div>
-        </Link>
-        <Link
-          href="/admin/reportes"
-          className="pressable border-line hover:border-brand flex flex-col justify-between gap-3 rounded-2xl border bg-white p-4 shadow-xs"
-        >
-          <BarChart3 className="text-brand-accent size-6" aria-hidden="true" />
-          <div>
-            <p className="font-heading text-ink text-base font-bold">Reportes</p>
-            <p className="text-ink-muted text-xs">Ingresos, aforo y horas pico</p>
           </div>
         </Link>
       </section>

@@ -1,8 +1,8 @@
 # Inventario de rediseño — Superadministración (`/superadmin`)
 
-> Fecha: 2026-12-04  
+> Fecha: 2026-12-04 (actualizado 2026-12-05 — bloque 1: barra lateral y traslado de Flota, Choferes, Reportes y Mapa en vivo)  
 > Referencias del prototipo (escritorio 1440 px): `SuperCuentas.dc.html`, `SuperComputadoras.dc.html`, `SuperBitacora.dc.html`  
-> Código existente: `src/app/superadmin/**`, `src/application/staff/**`, `src/application/devices/**`, `src/application/audit/**`, `src/domain/auth/authorized-device.ts`, `src/domain/staff/staff-rules.ts`, `src/domain/audit/audit-log.ts`.
+> Código existente: `src/app/superadmin/**`, `src/components/navigation/side-nav.tsx`, `src/components/live-map/staff-live-map-view.tsx`, `src/application/staff/**`, `src/application/devices/**`, `src/application/audit/**`, `src/domain/auth/authorized-device.ts`, `src/domain/staff/staff-rules.ts`, `src/domain/audit/audit-log.ts`.
 
 ## Regla general
 Todo lo que ya funciona en la aplicación (RBAC `SUPERADMIN`, reglas de #41, #42 y #69, bitácora transaccional e inmutable, rutas existentes y compatibilidad de pruebas) se conserva y se adapta a la identidad visual morada (`#3B2A5C`, token `--super`) del prototipo.
@@ -13,10 +13,10 @@ Todo lo que ya funciona en la aplicación (RBAC `SUPERADMIN`, reglas de #41, #42
 
 | Elemento | Estado | Acción |
 |---|---|---|
-| Barra superior morada `#3B2A5C` (`--super`), «Paso de Lanchas · Superadministración» | Solo prototipo | Agregar tokens `--super`, `--super-hover`, `--super-soft` en `globals.css` y construir barra fija en `src/app/superadmin/layout.tsx` |
-| Nombre del superadmin, computadora actual y botón «Cerrar sesión» | En ambos | Mostrar en la barra superior con `LogoutButton variant="topbar"` y enlace «Cambiar contraseña» |
-| Navegación `Inicio · Cuentas · Computadoras · Bitácora` con `aria-current` | En ambos | Conservar `nav[aria-label="Navegación principal"]` con enlaces `Inicio`, `Cuentas` (y compatibilidad en pruebas), `Computadoras`, `Bitácora` |
-| Tablero accionable en `/superadmin` (solicitudes pendientes, cuentas bloqueadas, personal por rol/estado, accesos fallidos recientes, últimos eventos de bitácora, accesos a Administración permitidos por RBAC) | Solo prototipo / mejora | Reemplazar lista simple de enlaces por resumen accionable en tiempo real desde BD, con enlaces a `/admin/reportes`, `/admin/flota` y `/admin/choferes` (rutas que ya permiten `SUPERADMIN` sin cambiar permisos) |
+| Barra superior morada `#3B2A5C` (`--super`), «Paso de Lanchas · Superadministración» | Implementado (actualizado 2026-12-05) | Barra fija delgada en `src/app/superadmin/layout.tsx` con alcance `.theme-super` en el contenedor raíz (reasigna `--brand`, `--brand-hover`, `--brand-accent: #5b4590` y `--primary`). |
+| Nombre del superadmin, computadora actual y botón «Cerrar sesión» | Implementado | Mostrar en la barra superior con `LogoutButton variant="topbar"` y enlace «Contraseña» (sin botones ni enlaces reales en el fallback). |
+| Navegación lateral agrupada con `SideNav` (`tone="super"`) | Actualizado 2026-12-05 | `SuperadminNav` reutiliza `src/components/navigation/side-nav.tsx` (`aside` blanco `lg:w-60` sticky en escritorio, barra desplazable en tablet/móvil): **Inicio** (Inicio), **Gestión** (Flota, Choferes — pendiente Tarifas/Descuentos/Avisos en bloque 2), **Análisis** (Reportes, Mapa en vivo), **Sistema** (Cuentas, Computadoras con insignia de pendientes, Bitácora). |
+| Tablero accionable en `/superadmin` | Implementado (enlaces actualizados 2026-12-05) | Resumen accionable en tiempo real desde BD con enlaces a `/superadmin/reportes`, `/superadmin/flota` y `/superadmin/choferes`. |
 
 ---
 
@@ -55,3 +55,14 @@ Todo lo que ya funciona en la aplicación (RBAC `SUPERADMIN`, reglas de #41, #42
 | Tabla con fecha/hora (`tabular-nums`), usuario, acción con nombre en español e insignia de color por categoría, detalle legible + JSON saneado expandible, equipo (`deviceName` / «Celular del chofer» / «Equipo nuevo») | Parcial | Agregar `summarizeAuditDetails` en dominio, `<details>` para JSON saneado completo y resolución de equipo usando `userRole` |
 | Exportar CSV del filtro actual (`GET /api/superadmin/bitacora/export.csv`) | Nuevo (Tarea 4) | Crear ruta API protegida con `requireApiRole("SUPERADMIN")`, saneo de secretos y escape `csvCell` contra fórmulas |
 | Inmutabilidad en BD (`audit_logs_immutable`) | Solo app | Conservar sin cambios |
+
+---
+
+## 5. Gestión y análisis trasladados desde Administración (bloque 1 · 2026-12-05)
+
+| Módulo / ruta | Estado | Detalle |
+|---|---|---|
+| Flota (`/superadmin/flota`, `/nueva`, `/[id]`) | Trasladado | Misma interfaz del admin bajo `.theme-super` (tono morado), protegido exclusivamente con `SUPERADMIN`. Redirección permanente en `next.config.ts` desde `/admin/flota/:path*`. |
+| Choferes (`/superadmin/choferes`, `/[id]`) | Trasladado | Misma interfaz bajo `.theme-super`, protegido exclusivamente con `SUPERADMIN`. Redirección permanente desde `/admin/choferes/:path*`. |
+| Reportes (`/superadmin/reportes`, `GET /api/superadmin/reportes/export.csv`) | Trasladado | Misma interfaz y gráficas SVG (colores migrados a variables CSS `--brand`/`--brand-accent`/`--sea`/`--sun`) bajo `.theme-super`, protegido exclusivamente con `SUPERADMIN` con selector de muelle / ambos muelles. Redirección permanente desde `/admin/reportes/:path*`. |
+| Mapa en vivo (`/superadmin/mapa`) | Compartido | Reutiliza `StaffLiveMapView` (`src/components/live-map/staff-live-map-view.tsx`) con ocupación y alertas de `max_trip_minutes`, protegido con `requireRole("SUPERADMIN")` y `loading.tsx`. |

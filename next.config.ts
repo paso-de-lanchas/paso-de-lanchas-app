@@ -12,6 +12,25 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  redirects() {
+    return [
+      {
+        source: "/admin/flota/:path*",
+        destination: "/superadmin/flota/:path*",
+        permanent: true,
+      },
+      {
+        source: "/admin/choferes/:path*",
+        destination: "/superadmin/choferes/:path*",
+        permanent: true,
+      },
+      {
+        source: "/admin/reportes/:path*",
+        destination: "/superadmin/reportes/:path*",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

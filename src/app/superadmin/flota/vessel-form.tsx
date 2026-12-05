@@ -271,7 +271,7 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
 
       <div className="border-line flex items-center justify-end gap-3 border-t pt-4">
         <Link
-          href="/admin/flota"
+          href="/superadmin/flota"
           className="border-line-strong text-ink hover:bg-surface inline-flex min-h-11 items-center rounded-xl border bg-white px-4 text-sm font-semibold"
         >
           Cancelar

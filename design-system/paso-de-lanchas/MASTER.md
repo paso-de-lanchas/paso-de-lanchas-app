@@ -185,6 +185,23 @@
 - Entrada: `opacity 0 → 1` y `scale(0.96 → 1)` en `200ms var(--ease-snappy)` vía `@starting-style` (sin transición en `prefers-reduced-motion: reduce`).
 - Botón `"Cerrar"` (`X`, 44 px), cierre con `Esc` y clic en el fondo, `map.resize()` al montar y retorno automático del foco al botón `"Ampliar mapa"`.
 
+### Superadministración: tema morado y barra lateral (2026-12-05)
+
+#### Alcance de tema `.theme-super` (`src/app/globals.css`)
+- Clase de alcance aplicada en el contenedor raíz de `src/app/superadmin/layout.tsx` para re-tematizar pantallas compartidas o trasladadas sin duplicar estilos ni afectar al administrador.
+- Redefine los tokens de marca de `:root` enlazados en `@theme inline`:
+  - `--brand: var(--super)` (`#3b2a5c`, contraste 12.56:1 sobre blanco)
+  - `--brand-hover: var(--super-hover)` (`#2d1f48`)
+  - `--brand-accent: #5b4590` (contraste 7.78:1 sobre blanco y 7.16:1 sobre `--surface`, cumple WCAG AA/AAA tanto para texto/enlaces como para fondo con texto blanco)
+  - `--primary: var(--super)`
+- Las pantallas reutilizadas (como gráficas SVG en Reportes) deben consumir `var(--brand)`, `var(--brand-accent)`, `var(--sea)` y `var(--sun)` en lugar de hexadecimales fijos de la paleta azul.
+
+#### Barra lateral agrupada `SideNav` (`src/components/navigation/side-nav.tsx`)
+- Componente de navegación compartido por `AdminNav` (`tone="brand"`) y `SuperadminNav` (`tone="super"`).
+- **Props:** `groups: SideNavGroup[]` (`label`, `items` con `href`, `label`, `icon`, `exact?`, `ariaLabel?`, `badge?: number | string | null`), `tone?: "brand" | "super"`, `ariaLabel?: string` (por defecto `"Navegación principal"`).
+- **Comportamiento responsivo:** en escritorio (`lg:`) renderiza un `aside` blanco sticky (`lg:top-[61px] lg:h-[calc(100vh-61px)] lg:w-60`) con grupos verticales y encabezados en mayúsculas (`11px`, `tracking-wider`); en tablet/móvil (`< lg`) renderiza una barra horizontal desplazable (`overflow-x-auto`) con enlaces compactos (`min-h-10`).
+- **Estados:** enlace activo en `bg-brand` (`tone="brand"`) o `bg-super` (`tone="super"`) con texto blanco, `aria-current="page"` y transición de color de `150ms`; insignia numérica opcional (p. ej. solicitudes de computadora pendientes) alineada a la derecha en escritorio (`bg-warning-bg text-warning-ink` cuando está activo, `bg-sun text-ink` inactivo).
+
 ---
 
 ## Style Guidelines
