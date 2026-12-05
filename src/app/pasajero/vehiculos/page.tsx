@@ -73,6 +73,7 @@ async function PassengerVehiclesContent() {
     color: vehicle.color,
     plate: vehicle.plate,
     formattedFare: vehicle.formattedFare,
+    hasPhoto: Boolean(vehicle.photoUrl),
   }));
 
   return (

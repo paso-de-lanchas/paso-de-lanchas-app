@@ -1,8 +1,10 @@
 "use client";
 
 import { LogOut } from "lucide-react";
+import { useState, useTransition } from "react";
 
 import { logoutAction } from "@/app/login/actions";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { clearStoredQrCredentials } from "@/lib/qr-storage";
 
 const variantClass = {
@@ -20,14 +22,24 @@ const variantClass = {
 } as const;
 
 export function LogoutButton({ variant = "link" }: { variant?: keyof typeof variantClass }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [isPending, startTransition] = useTransition();
+
+  function handleConfirmLogout() {
+    startTransition(async () => {
+      await clearStoredQrCredentials(); // primero borrar el secreto del celular
+      await logoutAction(); // luego cerrar sesión en el servidor
+    });
+  }
+
   return (
-    <form
-      action={async () => {
-        await clearStoredQrCredentials(); // primero borrar el secreto del celular
-        await logoutAction(); // luego cerrar sesión en el servidor
-      }}
-    >
-      <button type="submit" className={variantClass[variant]}>
+    <>
+      <button
+        type="button"
+        onClick={() => setConfirmOpen(true)}
+        disabled={isPending}
+        className={variantClass[variant]}
+      >
         {variant === "danger" && <LogOut className="size-5 shrink-0" aria-hidden="true" />}
         {variant === "chofer" ? (
           <>
@@ -39,6 +51,17 @@ export function LogoutButton({ variant = "link" }: { variant?: keyof typeof vari
           <span className={variant === "danger" ? "max-sm:sr-only" : undefined}>Cerrar sesión</span>
         )}
       </button>
-    </form>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="¿Cerrar sesión?"
+        description="Tendrás que volver a entrar con tu correo y contraseña."
+        confirmLabel="Sí, cerrar sesión"
+        tone="danger"
+        pending={isPending}
+        onConfirm={handleConfirmLogout}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
   );
 }

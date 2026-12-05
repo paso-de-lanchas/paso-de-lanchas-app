@@ -1,16 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
-
-import {
-  ALLOWED_CREDENTIAL_MIME_TYPES,
-  credentialFileMetaSchema,
-} from "@/application/account/discount-input";
 import type {
   CreateDiscountRequestData,
   DiscountRepository,
   PendingDiscountItem,
 } from "@/application/account/discount-repository";
+import { uploadValidatedImage } from "@/application/files/file-storage";
 import {
   type DiscountRequest,
   type DiscountRequestStatus,
@@ -20,73 +13,20 @@ import {
 import { DomainError } from "@/domain/shared/domain-error";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
-
-const UPLOADS_ROOT = path.resolve(process.cwd(), "uploads");
-
-const MIME_TO_EXT: Record<(typeof ALLOWED_CREDENTIAL_MIME_TYPES)[number], string> = {
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-};
-
-const EXT_TO_MIME: Record<string, string> = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".webp": "image/webp",
-};
-
-function resolveSafeUploadPath(relativePath: string): string {
-  const resolved = path.resolve(UPLOADS_ROOT, relativePath);
-  if (!resolved.startsWith(`${UPLOADS_ROOT}${path.sep}`)) {
-    throw new DomainError("INVALID_FILE_PATH", "Ruta de credencial no permitida.");
-  }
-  return resolved;
-}
+import { getFileStorage } from "@/infrastructure/files/file-storage-factory";
 
 export async function savePrivateCredentialFile(file: File): Promise<string> {
-  const parsedMeta = credentialFileMetaSchema.safeParse({
-    type: file.type,
-    size: file.size,
-  });
-
-  if (!parsedMeta.success) {
-    const msg = parsedMeta.error.issues[0]?.message ?? "El archivo de credencial no es válido.";
-    throw new DomainError("INVALID_CREDENTIAL_FILE", msg);
-  }
-
-  const ext = MIME_TO_EXT[parsedMeta.data.type];
-  const relativePath = path.posix.join("credentials", `${randomUUID()}${ext}`);
-  const fullPath = resolveSafeUploadPath(relativePath);
-
-  await mkdir(path.dirname(fullPath), { recursive: true });
-  const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(fullPath, buffer);
-
-  return relativePath;
+  return uploadValidatedImage(getFileStorage(), "credentials", file);
 }
 
 export async function deletePrivateCredentialFile(relativePath: string): Promise<void> {
-  try {
-    const fullPath = resolveSafeUploadPath(relativePath);
-    await unlink(fullPath);
-  } catch {
-    // Si el archivo ya no existe en disco, continuamos sin error
-  }
+  await getFileStorage().delete(relativePath);
 }
 
 export async function readPrivateCredentialFile(
   relativePath: string,
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
-  try {
-    const fullPath = resolveSafeUploadPath(relativePath);
-    const buffer = await readFile(fullPath);
-    const ext = path.extname(fullPath).toLowerCase();
-    const contentType = EXT_TO_MIME[ext] ?? "application/octet-stream";
-    return { buffer, contentType };
-  } catch {
-    return null;
-  }
+  return getFileStorage().getBuffer(relativePath);
 }
 
 interface PrismaDiscountRow {

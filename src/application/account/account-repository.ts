@@ -9,4 +9,5 @@ export interface AccountRepository {
   findById(userId: string): Promise<PassengerProfile | null>;
   findByEmail(email: string): Promise<PassengerProfile | null>;
   updateProfile(userId: string, data: UpdateProfileData): Promise<PassengerProfile>;
+  updatePhotoUrl?(userId: string, photoUrl: string | null): Promise<PassengerProfile>;
 }

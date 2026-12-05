@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { normalizeMexicanPhone } from "@/domain/auth/phone";
+import { mexicanPhoneSchema, shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 import {
   ACCOUNT_STATUSES,
   EFFECTIVE_STAFF_STATUSES,
@@ -13,27 +13,21 @@ import { emailSchema } from "../auth/password-schema";
 /** Alta de una cuenta del personal (RF-116, RF-117). */
 export const newStaffSchema = z
   .object({
-    fullName: z
-      .string()
-      .trim()
-      .min(3, "Escribe el nombre completo.")
-      .max(120, "El nombre es demasiado largo."),
-    email: emailSchema,
-    phone: z.string().transform((value, ctx) => {
-      const phone = normalizeMexicanPhone(value);
-      if (!phone) {
-        ctx.addIssue({ code: "custom", message: "Escribe el celular a 10 dígitos." });
-        return z.NEVER;
-      }
-      return phone;
+    fullName: shortTextSchema({
+      min: 3,
+      max: 80,
+      requiredMessage: "Escribe el nombre completo.",
+      tooLongMessage: "El nombre es demasiado largo.",
     }),
+    email: emailSchema,
+    phone: mexicanPhoneSchema("Escribe el celular a 10 dígitos."),
     role: z.enum(STAFF_ROLES, { error: "Elige si es administrador o chofer." }),
     dockId: z
       .string()
       .trim()
       .optional()
       .transform((value) => value || null)
-      .pipe(z.uuid("Elige un muelle.").nullable()),
+      .pipe(uuidSchema("Elige un muelle.").nullable()),
   })
   .superRefine((data, ctx) => {
     if (data.role === "ADMIN" && !data.dockId) {

@@ -25,8 +25,10 @@ const serverEnvSchema = z
       emptyToUndefined,
       z.string().trim().default("Paso de Lanchas <no-responder@pasolanchas.test>"),
     ),
-    MP_ACCESS_TOKEN: z.string().optional(),
-    MP_WEBHOOK_SECRET: z.string().optional(),
+    MP_MODE: z.preprocess(emptyToUndefined, z.enum(["sandbox", "production"]).default("sandbox")),
+    MP_ACCESS_TOKEN: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    MP_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    BLOB_READ_WRITE_TOKEN: z.preprocess(emptyToUndefined, z.string().trim().optional()),
     SENTRY_DSN: z.string().optional(),
   })
   .superRefine((data, ctx) => {

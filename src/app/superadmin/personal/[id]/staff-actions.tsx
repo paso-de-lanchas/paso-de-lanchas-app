@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
 
 import { FormAlert, SuccessBox } from "@/components/form-fields";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { AccountStatusCode } from "@/domain/staff/staff-rules";
 
 import {
@@ -50,6 +51,8 @@ export function StaffActions({ staffId, email, status, canUnlock }: StaffActions
     resetStaffPasswordAction.bind(null, staffId),
     {},
   );
+  const resetFormRef = useRef<HTMLFormElement>(null);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const active = status === "ACTIVE";
 
   return (
@@ -96,12 +99,30 @@ export function StaffActions({ staffId, email, status, canUnlock }: StaffActions
           definir una nueva contraseña. Si el correo falla, muestra una contraseña temporal de
           respaldo.
         </p>
-        <form action={resetAction}>
+        <form ref={resetFormRef} action={resetAction}>
           <input type="hidden" name="email" value={email} />
-          <button type="submit" disabled={resetPending} className={buttonClass}>
+          <button
+            type="button"
+            disabled={resetPending}
+            onClick={() => setConfirmResetOpen(true)}
+            className={buttonClass}
+          >
             Restablecer contraseña
           </button>
         </form>
+        <ConfirmDialog
+          open={confirmResetOpen}
+          title="¿Restablecer la contraseña?"
+          description={`Se cerrarán las sesiones abiertas de ${email} y se enviará un enlace de un solo uso (30 min) para definir una nueva contraseña.`}
+          confirmLabel="Sí, restablecer"
+          tone="danger"
+          pending={resetPending}
+          onConfirm={() => {
+            setConfirmResetOpen(false);
+            resetFormRef.current?.requestSubmit();
+          }}
+          onCancel={() => setConfirmResetOpen(false)}
+        />
         <Result state={resetState} />
         {resetState.temporaryPassword && (
           <TemporaryPasswordBox

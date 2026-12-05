@@ -52,7 +52,8 @@ export function RegisterForm() {
           name="fullName"
           autoComplete="name"
           required
-          maxLength={120}
+          minLength={3}
+          maxLength={80}
           defaultValue={state.values?.fullName}
           placeholder="Tu nombre y apellidos"
           aria-invalid={!!errors.fullName}

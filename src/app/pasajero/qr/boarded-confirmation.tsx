@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+import { DISCOUNT_IN_USE_NOTICE } from "@/domain/boarding/discount-eligibility";
 import type { FareCategory } from "@/domain/fares/fare";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -148,6 +149,14 @@ export function BoardedConfirmation({
             {currency.format(boarding.amountCents / 100)}
           </span>
         </div>
+
+        {boarding.discountAlreadyInUse && (
+          <div className="py-3">
+            <p className="bg-warning-bg text-warning-ink rounded-xl px-3 py-2 text-xs font-bold">
+              {DISCOUNT_IN_USE_NOTICE}
+            </p>
+          </div>
+        )}
 
         {boarding.balanceAfterCents !== null && (
           <div className="flex items-center justify-between gap-3 py-3 text-[15px]">

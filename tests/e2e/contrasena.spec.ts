@@ -76,6 +76,7 @@ test("con contraseña temporal solo puede cambiarla antes de seguir (RF-013)", a
   await page.getByLabel("Contraseña nueva", { exact: true }).fill("propia-2026");
   await page.getByLabel("Repite la contraseña nueva").fill("propia-2026");
   await page.getByRole("button", { name: "Cambiar contraseña" }).click();
+  await page.getByRole("button", { name: "Sí, cambiar contraseña" }).click();
   await expect(page).toHaveURL(/\/chofer$/);
 });
 
@@ -90,11 +91,13 @@ test("cambiar la contraseña pide la actual", async ({ page }) => {
   await page.getByLabel("Contraseña nueva", { exact: true }).fill("nueva-2026");
   await page.getByLabel("Repite la contraseña nueva").fill("nueva-2026");
   await page.getByRole("button", { name: "Cambiar contraseña" }).click();
+  await page.getByRole("button", { name: "Sí, cambiar contraseña" }).click();
   await expect(page.getByText("La contraseña actual no es correcta.")).toBeVisible();
 
   await page.getByLabel("Contraseña actual").fill("actual-2026");
   await page.getByLabel("Contraseña nueva", { exact: true }).fill("nueva-2026");
   await page.getByLabel("Repite la contraseña nueva").fill("nueva-2026");
   await page.getByRole("button", { name: "Cambiar contraseña" }).click();
+  await page.getByRole("button", { name: "Sí, cambiar contraseña" }).click();
   await expect(page).toHaveURL(/\/pasajero$/);
 });

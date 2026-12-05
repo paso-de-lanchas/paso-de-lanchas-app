@@ -4,6 +4,7 @@ import { systemClock } from "@/application/shared/ports";
 import { createStartTrip } from "@/application/trips/start-trip";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
 import { DomainError } from "@/domain/shared/domain-error";
+import { uuidSchema } from "@/domain/shared/validators";
 import { elapsedSeconds } from "@/domain/trips/trip-rules";
 import { prisma } from "@/infrastructure/db/prisma";
 import { composeFinishTrip } from "@/infrastructure/trips/compose-finish-trip";
@@ -31,9 +32,13 @@ export type FinishTripActionResult =
 export async function startTripAction(departureId: string): Promise<TripActionResult> {
   // El chofer sale SIEMPRE de la sesión, nunca del formulario.
   const user = await assertRole("DRIVER");
+  const parsedId = uuidSchema("El identificador de la salida no es válido.").safeParse(departureId);
+  if (!parsedId.success) {
+    return { ok: false, message: parsedId.error.issues[0]?.message ?? "Salida no válida." };
+  }
   try {
     const startTrip = createStartTrip(new PrismaTripRepository(prisma), systemClock);
-    await startTrip({ departureId, actor: { userId: user.id, role: "DRIVER" } });
+    await startTrip({ departureId: parsedId.data, actor: { userId: user.id, role: "DRIVER" } });
     return { ok: true };
   } catch (error) {
     // Los errores de negocio se muestran al chofer; los demás son un 500 real.
@@ -44,9 +49,13 @@ export async function startTripAction(departureId: string): Promise<TripActionRe
 
 export async function finishTripAction(departureId: string): Promise<FinishTripActionResult> {
   const user = await assertRole("DRIVER");
+  const parsedId = uuidSchema("El identificador de la salida no es válido.").safeParse(departureId);
+  if (!parsedId.success) {
+    return { ok: false, message: parsedId.error.issues[0]?.message ?? "Salida no válida." };
+  }
   try {
     const finished = await composeFinishTrip()({
-      departureId,
+      departureId: parsedId.data,
       actor: { userId: user.id, role: "DRIVER" },
     });
 

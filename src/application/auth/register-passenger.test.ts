@@ -129,11 +129,18 @@ describe("registro de pasajero", () => {
     expect(mailer.sent[0].subject).toBe("Confirma tu correo · Paso de Lanchas");
   });
 
-  it("escapa el nombre en el HTML del correo", async () => {
+  it("rechaza un nombre con etiquetas HTML (lista blanca) y no manda correo", async () => {
     const { register, mailer } = setup();
-    await register({ ...valid, fullName: "<script>alert(1)</script>" });
-    expect(mailer.sent[0].html).toContain(escapeHtml("<script>alert(1)</script>"));
-    expect(mailer.sent[0].html).not.toContain("<script>");
+    await expect(register({ ...valid, fullName: "<script>alert(1)</script>" })).rejects.toThrow();
+    expect(mailer.sent).toHaveLength(0);
+  });
+
+  it("aun con un nombre válido, escapa sus caracteres en el HTML del correo", async () => {
+    // Segunda capa: el apóstrofo es válido en un nombre, pero en el HTML debe ir escapado.
+    const { register, mailer } = setup();
+    await register({ ...valid, fullName: "Ana O'Connor" });
+    expect(mailer.sent[0].html).toContain(escapeHtml("Ana O'Connor"));
+    expect(mailer.sent[0].html).not.toContain("O'Connor");
   });
 
   it("si falla el envío de correo devuelve un error claro tanto para cuenta nueva como existente", async () => {

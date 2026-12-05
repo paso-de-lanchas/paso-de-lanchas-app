@@ -43,8 +43,10 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   const link = mail.match(/https?:\/\/\S+\/verificar-correo\?token=\S+/)?.[0];
   expect(link).toBeTruthy();
   await passenger.goto(link!);
-  await passenger.getByRole("button", { name: "Confirmar mi correo" }).click();
-  await expect(passenger.getByText("¡Listo! Tu cuenta está activa.")).toBeVisible();
+  await expect(passenger).toHaveURL(/\/login\?verificacion=ok$/);
+  await expect(
+    passenger.getByText("Confirmaste tu correo. Ya puedes iniciar sesión."),
+  ).toBeVisible();
 
   // 2. El admin le recarga $50 en efectivo.
   await adminPage(admin);

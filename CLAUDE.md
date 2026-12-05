@@ -169,6 +169,26 @@ repositorio:
   y tabla de registradas con filtros por muelle/estado, renombrado y revocación con confirmación). Bitácora de auditoría con
   chips por categoría (`auditActionCategory`), detalle legible + JSON saneado expandible, columna «Equipo» y exportación CSV
   protegida (`GET /api/superadmin/bitacora/export.csv` con `csvCell`). Inventario en `docs/rediseno/superadmin-inventario.md`.
+- **Seguridad, reglas de negocio y archivos (2026-12-04):**
+  - Validación Zod unificada de lista blanca en `src/domain/shared/validators.ts` (nombres, correos, celulares mexicanos,
+    placas, montos, textos sin control ni HTML, fechas, UUID, rangos y contraseñas) aplicada en Server Actions, rutas API,
+    casos de uso, `searchParams` y atributos HTML; inventario en `docs/rediseno/validaciones.md`.
+  - Regla de **un solo boleto con descuento por viaje en curso** (`src/domain/boarding/discount-eligibility.ts`), aplicada
+    dentro de la transacción de `boardWithQr` bloqueando la fila del pasajero (`SELECT … FOR UPDATE`) para impedir dos
+    descuentos simultáneos y avisando tanto en taquilla como en `"¡Listo, abordaste!"`.
+  - Almacenamiento privado real con **`@vercel/blob` 2.9.0** (`access: "private"`, puerto `FileStorage` + `VercelBlobStorage`
+    y `LocalFileStorage` en `uploads/` solo fuera de producción), validación por **magic bytes** (JPEG/PNG/WebP, máx. 5 MB),
+    credenciales servidas por `/api/admin/descuentos/[id]/credencial` (dueño, admin y superadmin), fotos de vehículo por
+    `/api/vehiculos/[id]/foto` (sin campo de URL, con borrado del archivo anterior) y foto de perfil habilitada en
+    `/pasajero/cuenta` (`/api/pasajero/perfil/foto` y avatar en `/pasajero`).
+  - Mercado Pago listo para producción con `MP_MODE` (`"sandbox"` | `"production"`, por defecto `"sandbox"`): valida que el
+    prefijo del token coincida (`TEST-` vs `APP_USR-`) y usa `sandbox_init_point` o `init_point` sin exponer credenciales.
+  - Verificación de correo directa: `/verificar-correo?token=…` confirma en servidor y redirige sin el token a
+    `/login?verificacion=…` mostrando el aviso justo arriba de `"Iniciar sesión"`.
+  - Diálogo accesible `ConfirmDialog` (`src/components/ui/confirm-dialog.tsx`) sobre `<dialog>` nativo en todos los
+    `"Cerrar sesión"`, `"Cambiar contraseña"` y `"Restablecer contraseña"` del superadministrador.
+  - Sesión del personal (`ADMIN`, `SUPERADMIN`, `DRIVER`): cookie de sesión del navegador (sin `expires`/`maxAge`); el
+    pasajero conserva su cookie persistente de 30 días y la computadora autorizada conserva su cookie de 400 días.
 
 ## Stack (versiones instaladas)
 
@@ -178,6 +198,7 @@ repositorio:
 - **PostgreSQL 17 + Prisma 7.10** (cliente generado en `src/generated/prisma`, adaptador `@prisma/adapter-pg`,
   configuración en `prisma.config.ts`). Prisma 7.10.1 está **fijado**: npm marca como "latest" la 8.0 RC, no actualizar.
 - **Zod 4**, **@node-rs/argon2**, **otplib** (QR TOTP), **mercadopago 3.6.2** fijado (Checkout Pro),
+  **@vercel/blob 2.9.0** (almacenamiento privado de credenciales, vehículos y fotos de perfil),
   **nodemailer 10.3** (correo SMTP), **html5-qrcode 2.3.8** (lector de cámara de la taquilla) y
   **maplibre-gl 6.18.0** (mapa en vivo; su worker se copia a `public/vendor/` antes de `dev` y `build`).
   Pendientes de instalar por su módulo: Serwist (Diego), shadcn/ui (Diego/José).
@@ -315,6 +336,7 @@ npm run format             Prettier
 | 2026-12-03 | Omar (con Claude y Antigravity) | Correo real con Brevo (SMTP con STARTTLS, timeouts de 10 s, validación diferida en producción, manejo de fallos sin 500 ni deshacer cambios de contraseña y `npm run correo:prueba`) y arranque seguro de producción (`npm run prod:arranque`, lógica pura en `src/lib/prod-setup.ts` y catálogos compartidos en `prisma/catalog-data.ts`) |
 | 2026-12-04 | Omar (con Claude y Antigravity) | Rediseño del chofer (`/chofer`): «Mis embarcaciones» con `VesselIcon`, ocupación de pasajeros y vehículos, confirmación con lugares libres, consulta cada 10 s (`GET /api/chofer/embarcaciones`) e historial «Mis viajes de hoy» en hora de México (`listDriverTodayTrips`); «Viaje en tránsito» con cronómetro real `mm:ss`, `TripTracker` rediseñado (cola sin conexión, sin señal, permiso denegado, Wake Lock), mini mapa SVG ligero del trazo real (`crossing-progress.ts`), alerta de `max_trip_minutes` y advertencia de cruce corto (`crossing_minutes`); vista «Viaje terminado» con salida de regreso real; inventario en `docs/rediseno/chofer-inventario.md` |
 | 2026-12-04 | Omar (con Claude y Antigravity) | Rediseño de superadministración (`/superadmin`): barra superior morada (`--super: #3B2A5C`), tablero accionable en `/superadmin`, cuentas del personal con invitación por enlace de un solo uso (48 h alta / 30 min restablecer, sin contraseñas por correo y respaldo con contraseña temporal si falla SMTP), búsqueda, último acceso y acciones contextuales con confirmación; computadoras autorizadas con solicitudes pendientes en ámbar, navegador/sistema resumido (`authorized_devices.client_info`, migración `20261204120000_info_navegador_computadora`), filtros por muelle/estado y revocación confirmada; bitácora con chips por categoría (`auditActionCategory`), resumen legible + JSON saneado expandible y `GET /api/superadmin/bitacora/export.csv`; inventario en `docs/rediseno/superadmin-inventario.md` |
+| 2026-12-04 | Omar (con Claude y Antigravity) | Seguridad, reglas de negocio y archivos: validadores Zod de lista blanca (`src/domain/shared/validators.ts`, `docs/rediseno/validaciones.md`); regla de un solo descuento por viaje en curso dentro de `boardWithQr` con bloqueo del pasajero y aviso en taquilla y `"¡Listo, abordaste!"`; almacenamiento privado real con `@vercel/blob` 2.9.0 (`FileStorage`, `VercelBlobStorage`, `LocalFileStorage` solo en local, magic bytes JPEG/PNG/WebP ≤ 5 MB) para credenciales, vehículos (sin campo de URL) y foto de perfil; Mercado Pago con `MP_MODE` (`sandbox`/`production`); verificación de correo directa a `/login` sin token en la URL; `ConfirmDialog` accesible en cerrar sesión y cambios/restablecimientos de contraseña; cookie de sesión del navegador para personal (`ADMIN`/`SUPERADMIN`/`DRIVER`) |
 
 ## Registro de errores y soluciones
 

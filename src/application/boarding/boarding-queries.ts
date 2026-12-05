@@ -25,6 +25,7 @@ export interface PassengerBoardingView {
   destinationDockName: string;
   driverFirstName: string | null;
   fareCategory: FareCategory;
+  discountAlreadyInUse?: boolean;
   amountCents: number;
   balanceAfterCents: number | null;
   departureStatus: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";

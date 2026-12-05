@@ -89,7 +89,7 @@ async function EditVehicleContent({ params }: EditVehiclePageProps) {
           model: vehicle.model,
           color: vehicle.color,
           plate: vehicle.plate,
-          photoUrl: vehicle.photoUrl ?? "",
+          hasPhoto: Boolean(vehicle.photoUrl),
         }}
       />
 

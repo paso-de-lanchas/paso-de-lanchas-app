@@ -28,6 +28,7 @@ export async function startOnlineTopUpAction(
     const result = await createStartOnlineTopUp({
       payments: new PrismaPaymentRepository(),
       gateway: createMercadoPagoGateway({
+        mode: env.MP_MODE,
         accessToken: env.MP_ACCESS_TOKEN,
         webhookSecret: env.MP_WEBHOOK_SECRET,
         appUrl: env.APP_URL,
@@ -39,7 +40,8 @@ export async function startOnlineTopUpAction(
     if (error instanceof DomainError) {
       if (
         error.code === "PAYMENT_CONFIGURATION_MISSING" ||
-        error.code === "TEST_CREDENTIALS_REQUIRED"
+        error.code === "TEST_CREDENTIALS_REQUIRED" ||
+        error.code === "PRODUCTION_CREDENTIALS_REQUIRED"
       ) {
         return { status: "error", message: UNAVAILABLE_MESSAGE };
       }
