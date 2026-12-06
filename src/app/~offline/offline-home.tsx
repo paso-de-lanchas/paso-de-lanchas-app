@@ -179,7 +179,6 @@ export function OfflineHome() {
               <p className="text-ink-muted text-sm">No hay viajes guardados.</p>
             )}
           </section>
-
         </>
       )}
     </div>
