@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { DomainError } from "@/domain/shared/domain-error";
 
-import type { ScheduleRepository, WeeklyServiceHourInput } from "./ports";
+import type { ScheduleActorRole, ScheduleRepository, WeeklyServiceHourInput } from "./ports";
 
 const HH_MM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -25,6 +25,9 @@ const updateServiceHoursSchema = z.object({
   dockId: z.string().uuid("Identificador de muelle inválido."),
   actorUserId: z.string().uuid("Usuario inválido."),
   actorDockId: z.string().uuid().nullable(),
+  actorRole: z.enum(["ADMIN", "SUPERADMIN"], {
+    message: "Tu rol no tiene permiso para modificar el horario de servicio.",
+  }),
   hours: z
     .array(daySchema)
     .length(7, "Debes indicar el horario para los 7 días de la semana.")
@@ -37,6 +40,7 @@ export interface UpdateServiceHoursInput {
   dockId: string;
   actorUserId: string;
   actorDockId: string | null;
+  actorRole: ScheduleActorRole;
   hours: WeeklyServiceHourInput[];
 }
 
@@ -50,11 +54,24 @@ export function createUpdateServiceHours(repo: ScheduleRepository) {
       );
     }
 
-    if (!parsed.data.actorDockId || parsed.data.actorDockId !== parsed.data.dockId) {
-      throw new DomainError(
-        "DOCK_ACCESS_DENIED",
-        "Solo puedes modificar el horario de servicio de tu muelle asignado.",
-      );
+    if (parsed.data.actorRole === "ADMIN") {
+      if (!parsed.data.actorDockId || parsed.data.actorDockId !== parsed.data.dockId) {
+        throw new DomainError(
+          "DOCK_ACCESS_DENIED",
+          "Solo puedes modificar el horario de servicio de tu muelle asignado.",
+        );
+      }
+    } else {
+      if (!repo.dockExists) {
+        throw new DomainError(
+          "INVALID_DOCK",
+          "El repositorio de horarios no permite verificar el muelle.",
+        );
+      }
+      const exists = await repo.dockExists(parsed.data.dockId);
+      if (!exists) {
+        throw new DomainError("INVALID_DOCK", "El muelle seleccionado no existe.");
+      }
     }
 
     if (!repo.upsertServiceHours) {

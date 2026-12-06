@@ -4,7 +4,6 @@ import type { AnnouncementRepository } from "@/application/announcements/ports";
 import type { NotificationRepository } from "@/application/notifications/ports";
 
 const mockAssertRole = vi.fn();
-const mockGetCurrentStaffPost = vi.fn();
 const mockRevalidatePath = vi.fn();
 
 const mockAnnouncementRepo: AnnouncementRepository = {
@@ -35,10 +34,6 @@ vi.mock("@/lib/auth/require-role", () => ({
   assertRole: (...args: unknown[]) => mockAssertRole(...args),
 }));
 
-vi.mock("@/lib/auth/auth", () => ({
-  getCurrentStaffPost: (...args: unknown[]) => mockGetCurrentStaffPost(...args),
-}));
-
 vi.mock("@/infrastructure/announcements/prisma-announcement-repository", () => ({
   PrismaAnnouncementRepository: class {
     listDocks = mockAnnouncementRepo.listDocks;
@@ -64,14 +59,13 @@ vi.mock("@/infrastructure/notifications/prisma-notification-repository", () => (
 
 import { publishAnnouncementAction } from "./actions";
 
-const ADMIN_ID = "11111111-1111-4111-8111-111111111111";
+const SUPERADMIN_ID = "11111111-1111-4111-8111-111111111111";
 const DOCK_ID = "22222222-2222-4222-8222-222222222222";
 
 describe("publishAnnouncementAction (RF-107)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockAssertRole.mockResolvedValue({ id: ADMIN_ID, role: "ADMIN" });
-    mockGetCurrentStaffPost.mockResolvedValue({ dockId: DOCK_ID });
+    mockAssertRole.mockResolvedValue({ id: SUPERADMIN_ID, role: "SUPERADMIN" });
     vi.mocked(mockAnnouncementRepo.listDocks).mockResolvedValue([
       { id: DOCK_ID, code: "COA", name: "Coatzacoalcos" },
     ]);
@@ -87,8 +81,8 @@ describe("publishAnnouncementAction (RF-107)", () => {
       message: "Hoy el último cruce sale a las 22:30 h.",
       startsAt: now,
       endsAt: null,
-      createdById: ADMIN_ID,
-      createdByName: "Admin Coatzacoalcos",
+      createdById: SUPERADMIN_ID,
+      createdByName: "Superadministrador",
       icon: "INFO",
     });
     vi.mocked(mockNotificationRepo.createForEnabledPassengers).mockResolvedValueOnce(4);
@@ -102,10 +96,14 @@ describe("publishAnnouncementAction (RF-107)", () => {
 
     const result = await publishAnnouncementAction({ status: "idle" }, formData);
 
+    expect(mockAssertRole).toHaveBeenCalledWith("SUPERADMIN");
     expect(result).toEqual({
       status: "success",
       message: "Aviso publicado correctamente.",
     });
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/superadmin/avisos");
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/admin/operacion");
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/pasajero");
     expect(mockNotificationRepo.createForEnabledPassengers).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "SERVICE_ANNOUNCEMENT",
@@ -125,8 +123,8 @@ describe("publishAnnouncementAction (RF-107)", () => {
       message: "Mañana habrá revisión preventiva.",
       startsAt: futureStartsAt,
       endsAt: null,
-      createdById: ADMIN_ID,
-      createdByName: "Admin Coatzacoalcos",
+      createdById: SUPERADMIN_ID,
+      createdByName: "Superadministrador",
       icon: "INFO",
     });
 

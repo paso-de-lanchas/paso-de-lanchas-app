@@ -28,7 +28,7 @@ export async function setFareAction(
   _prevState: FareActionState,
   formData: FormData,
 ): Promise<FareActionState> {
-  const user = await assertRole("ADMIN");
+  const user = await assertRole("SUPERADMIN");
   const fares = prismaFareRepository(prisma);
 
   const effectiveMode = String(formData.get("effectiveMode") ?? "now");
@@ -53,7 +53,7 @@ export async function setFareAction(
       user.id,
     );
 
-    revalidatePath("/admin/tarifas");
+    revalidatePath("/superadmin/tarifas");
     revalidatePath("/pasajero");
     return {
       status: "success",

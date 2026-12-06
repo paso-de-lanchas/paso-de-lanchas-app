@@ -252,8 +252,20 @@ function ReviewDetailPanel({ item }: { item: AdminDiscountItemView }) {
   );
 }
 
-export function PendingDiscountsReviewList({ items }: { items: AdminDiscountItemView[] }) {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("PENDING");
+interface DiscountReviewListProps {
+  items: AdminDiscountItemView[];
+  searchQuery?: string | null;
+}
+
+export function DiscountReviewList({ items, searchQuery = null }: DiscountReviewListProps) {
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => {
+    if (items.some((i) => i.status === "PENDING")) return "PENDING";
+    if (searchQuery) {
+      if (items.some((i) => i.status === "APPROVED")) return "APPROVED";
+      if (items.some((i) => i.status === "REJECTED" || i.status === "EXPIRED")) return "CLOSED";
+    }
+    return "PENDING";
+  });
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
   const [selectedId, setSelectedId] = useState<string | null>(
     () => items.find((i) => i.status === "PENDING")?.id ?? items[0]?.id ?? null,
@@ -343,7 +355,11 @@ export function PendingDiscountsReviewList({ items }: { items: AdminDiscountItem
 
       {filtered.length === 0 ? (
         <div className="border-line text-ink-muted rounded-2xl border bg-white p-8 text-center text-sm shadow-xs">
-          No hay solicitudes de descuento en esta vista.
+          {searchQuery
+            ? items.length === 0
+              ? `No encontramos solicitudes de «${searchQuery}».`
+              : `No encontramos solicitudes de «${searchQuery}» en este filtro.`
+            : "No hay solicitudes de descuento en esta vista."}
         </div>
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-12">

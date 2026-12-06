@@ -3,8 +3,6 @@
 import {
   Anchor,
   BadgePercent,
-  Bell,
-  DollarSign,
   House,
   Landmark,
   Map as MapIcon,
@@ -18,9 +16,14 @@ const iconClass = "size-4 shrink-0";
 
 const ADMIN_NAV_GROUPS: SideNavGroup[] = [
   {
-    label: "Operación diaria",
+    label: "Inicio",
     items: [
       { href: "/admin", label: "Inicio", icon: <House className={iconClass} />, exact: true },
+    ],
+  },
+  {
+    label: "Operación diaria",
+    items: [
       { href: "/admin/taquilla", label: "Taquilla", icon: <Ticket className={iconClass} /> },
       { href: "/admin/operacion", label: "Operación", icon: <Anchor className={iconClass} /> },
       { href: "/admin/recargas", label: "Recargas", icon: <Wallet className={iconClass} /> },
@@ -30,13 +33,11 @@ const ADMIN_NAV_GROUPS: SideNavGroup[] = [
   {
     label: "Gestión",
     items: [
-      { href: "/admin/tarifas", label: "Tarifas", icon: <DollarSign className={iconClass} /> },
       {
         href: "/admin/descuentos",
         label: "Descuentos",
         icon: <BadgePercent className={iconClass} />,
       },
-      { href: "/admin/avisos", label: "Avisos", icon: <Bell className={iconClass} /> },
     ],
   },
   {

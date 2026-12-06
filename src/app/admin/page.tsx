@@ -370,13 +370,9 @@ async function AdminDashboardContent() {
             )}
           </div>
 
-          <Link
-            href="/admin/avisos"
-            className="text-brand-accent hover:text-brand inline-flex items-center gap-1 text-sm font-bold hover:underline"
-          >
-            Administrar avisos
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </Link>
+          <p className="text-ink-muted text-xs">
+            Los avisos y horarios se administran desde Superadministración.
+          </p>
         </section>
       </div>
     </main>

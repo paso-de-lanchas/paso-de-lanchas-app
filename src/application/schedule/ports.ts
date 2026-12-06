@@ -19,6 +19,8 @@ export interface CreateDockServiceOverrideInput {
   createdById: string;
 }
 
+export type ScheduleActorRole = "ADMIN" | "SUPERADMIN";
+
 export interface WeeklyServiceHourInput {
   weekday: number;
   opensAt: string;
@@ -26,6 +28,7 @@ export interface WeeklyServiceHourInput {
 }
 
 export interface ScheduleRepository {
+  dockExists?(dockId: string): Promise<boolean>;
   listServiceHoursByDock(dockId: string): Promise<ServiceHourWindow[]>;
   upsertServiceHours?(params: {
     dockId: string;

@@ -1,7 +1,11 @@
+import { z } from "zod";
+
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import { DomainError } from "@/domain/shared/domain-error";
 
-import type { DockServiceOverrideRecord, ScheduleRepository } from "./ports";
+import type { DockServiceOverrideRecord, ScheduleActorRole, ScheduleRepository } from "./ports";
+
+const actorRoleSchema = z.enum(["ADMIN", "SUPERADMIN"]);
 
 export interface SetServiceSuspensionInput {
   dockId: string;
@@ -9,6 +13,7 @@ export interface SetServiceSuspensionInput {
   reason: string;
   actorUserId: string;
   actorDockId: string | null;
+  actorRole: ScheduleActorRole;
 }
 
 export interface SetServiceSuspensionResult {
@@ -25,17 +30,38 @@ export function createSetServiceSuspension(
   return async function setServiceSuspension(
     input: SetServiceSuspensionInput,
   ): Promise<SetServiceSuspensionResult> {
+    const roleParsed = actorRoleSchema.safeParse(input.actorRole);
+    if (!roleParsed.success) {
+      throw new DomainError(
+        "FORBIDDEN_ROLE",
+        "Tu rol no tiene permiso para suspender o reanudar el servicio.",
+      );
+    }
+
     const dockId = input.dockId.trim();
     const reason = input.reason.trim();
 
     if (!dockId) {
       throw new DomainError("INVALID_DOCK_ID", "El identificador del muelle es obligatorio.");
     }
-    if (!input.actorDockId || input.actorDockId.trim() !== dockId) {
-      throw new DomainError(
-        "DOCK_ACCESS_DENIED",
-        "Solo puedes suspender o reanudar el servicio de tu muelle asignado.",
-      );
+    if (roleParsed.data === "ADMIN") {
+      if (!input.actorDockId || input.actorDockId.trim() !== dockId) {
+        throw new DomainError(
+          "DOCK_ACCESS_DENIED",
+          "Solo puedes suspender o reanudar el servicio de tu muelle asignado.",
+        );
+      }
+    } else {
+      if (!repo.dockExists) {
+        throw new DomainError(
+          "INVALID_DOCK",
+          "El repositorio de horarios no permite verificar el muelle.",
+        );
+      }
+      const exists = await repo.dockExists(dockId);
+      if (!exists) {
+        throw new DomainError("INVALID_DOCK", "El muelle seleccionado no existe.");
+      }
     }
     if (!reason) {
       throw new DomainError(

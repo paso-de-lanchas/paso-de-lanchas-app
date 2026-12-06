@@ -1,8 +1,12 @@
+import { z } from "zod";
+
 import { type Clock, systemClock } from "@/application/shared/ports";
 import { DomainError } from "@/domain/shared/domain-error";
 
 import { parseAnnouncementSchedule, publishAnnouncementSchema } from "./announcement-input";
 import type { AnnouncementActor, AnnouncementRecord, AnnouncementRepository } from "./ports";
+
+const actorRoleSchema = z.enum(["ADMIN", "SUPERADMIN"]);
 
 export interface PublishAnnouncementDeps {
   repo: AnnouncementRepository;
@@ -16,6 +20,11 @@ export function createPublishAnnouncement(deps: PublishAnnouncementDeps) {
     actor: AnnouncementActor,
     rawInput: unknown,
   ): Promise<AnnouncementRecord> {
+    const roleParsed = actorRoleSchema.safeParse(actor.actorRole);
+    if (!roleParsed.success) {
+      throw new DomainError("FORBIDDEN_ROLE", "Tu rol no tiene permiso para publicar avisos.");
+    }
+
     const parsed = publishAnnouncementSchema.safeParse(rawInput);
     if (!parsed.success) {
       const firstMessage =
@@ -30,7 +39,10 @@ export function createPublishAnnouncement(deps: PublishAnnouncementDeps) {
     }
 
     if (parsed.data.dockId !== null) {
-      if (actor.dockId === null || parsed.data.dockId !== actor.dockId) {
+      if (
+        roleParsed.data === "ADMIN" &&
+        (actor.dockId === null || parsed.data.dockId !== actor.dockId)
+      ) {
         throw new DomainError(
           "FORBIDDEN_DOCK",
           "Solo puedes publicar avisos para tu muelle asignado o para todos los muelles.",

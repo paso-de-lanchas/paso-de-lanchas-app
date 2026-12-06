@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import type { DockOption } from "@/application/announcements/ports";
@@ -69,8 +68,8 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
 
   const previewScope =
     previewDockId === "ALL"
-      ? "Todos los muelles"
-      : `Muelle ${docks.find((dock) => dock.id === previewDockId)?.name ?? "asignado"}`;
+      ? "General (todos los muelles)"
+      : `Muelle ${docks.find((dock) => dock.id === previewDockId)?.name ?? "seleccionado"}`;
 
   return (
     <div className="space-y-6">
@@ -176,7 +175,7 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label htmlFor="announcement-dock" className="text-ink block text-xs font-bold">
-                Alcance
+                Destino
               </label>
               <select
                 id="announcement-dock"
@@ -185,7 +184,7 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
                 onChange={(event) => setPreviewDockId(event.target.value)}
                 className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3 py-2.5 text-sm focus:outline-none"
               >
-                <option value="ALL">Todos los muelles</option>
+                <option value="ALL">General (todos los muelles)</option>
                 {docks.map((dock) => (
                   <option key={dock.id} value={dock.id}>
                     {dock.name} ({dock.code})
@@ -260,11 +259,9 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
           ¿Necesitas suspender el servicio de un muelle (RF-103)?
         </p>
         <p className="text-ink-muted mt-1">
-          Las suspensiones que bloquean el abordaje en taquilla se configuran en{" "}
-          <Link href="/admin/operacion" className="text-brand font-bold underline">
-            Operación del muelle
-          </Link>{" "}
-          y también se muestran automáticamente como alerta en la pantalla del pasajero.
+          Elige el muelle en el panel de <strong>Horario de servicio</strong> para activar o
+          levantar una suspensión. Las suspensiones bloquean el abordaje en taquilla y se muestran
+          automáticamente como alerta en la pantalla del pasajero.
         </p>
       </aside>
 

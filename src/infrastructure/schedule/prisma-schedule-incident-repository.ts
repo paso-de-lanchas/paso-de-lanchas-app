@@ -326,6 +326,14 @@ export class PrismaScheduleIncidentRepository implements ScheduleRepository, Inc
     };
   }
 
+  async dockExists(dockId: string): Promise<boolean> {
+    const row = await this.prisma.dock.findUnique({
+      where: { id: dockId },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
   async listServiceHoursByDock(dockId: string): Promise<ServiceHourWindow[]> {
     const rows = await this.prisma.serviceHour.findMany({
       where: { dockId },

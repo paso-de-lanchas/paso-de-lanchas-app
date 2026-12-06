@@ -1,67 +1,63 @@
-/** Avisos a pasajeros y permisos por muelle (#73, RF-103 a RF-105). */
+/** Avisos a pasajeros y horario semanal por muelle en Superadministración (#73, RF-103 a RF-105). */
 import { expect, test } from "@playwright/test";
 
 import { loginFromAuthorizedComputer } from "./auth-helpers";
 
-test("el admin navega desde el menú lateral, publica para su muelle y otro muelle no puede cerrarlo", async ({
-  browser,
+test("el superadmin elige muelle para horario, publica un aviso para un muelle y lo finaliza", async ({
   page,
 }) => {
   test.slow();
-  const uniqueTitle = `Aviso norte Coa ${Date.now()}`;
+  const uniqueTitle = `Aviso norte Val ${Date.now()}`;
 
-  // 1. Iniciar sesión como administrador de Coatzacoalcos y abrir "Avisos" desde SidebarNav
+  // 1. Iniciar sesión como superadministrador y abrir "Avisos y horario" desde la navegación lateral
   await page.goto("/login");
-  await loginFromAuthorizedComputer(page, "admin.coa@pasolanchas.test");
-  await expect(page).toHaveURL(/\/admin/);
+  await loginFromAuthorizedComputer(page, "superadmin@pasolanchas.test");
+  await expect(page).toHaveURL(/\/superadmin/);
 
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
-  await nav.getByRole("link", { name: "Avisos" }).click();
-  await expect(page).toHaveURL(/\/admin\/avisos/);
-  await expect(page.getByRole("heading", { name: "Avisos a pasajeros" })).toBeVisible();
+  await nav.getByRole("link", { name: "Avisos y horario" }).click();
+  await expect(page).toHaveURL(/\/superadmin\/avisos/);
+  await expect(page.getByRole("heading", { name: "Avisos y horario" })).toBeVisible();
 
-  // 2. Verificar que solo puede elegir "Todos los muelles" o su muelle (Coatzacoalcos)
-  const scopeSelect = page.getByLabel("Alcance");
-  // Con varias pruebas en paralelo el formulario tarda: se espera a que tenga sus opciones.
-  await expect(scopeSelect.locator("option", { hasText: "Todos los muelles" })).toHaveCount(1);
+  // 2. Cambiar el muelle del panel de horario a Villa Allende y guardar el horario
+  const dockNav = page.getByRole("navigation", { name: "Muelle para horario y operación" });
+  await expect(dockNav.getByRole("link", { name: "Coatzacoalcos" })).toBeVisible();
+  await expect(dockNav.getByRole("link", { name: "Villa Allende" })).toBeVisible();
+  await dockNav.getByRole("link", { name: "Villa Allende" }).click();
+  await expect(page).toHaveURL(/\/superadmin\/avisos\?muelle=/);
+
+  const scheduleSection = page.getByRole("region", { name: "Horario semanal de servicio" });
+  await scheduleSection.getByRole("button", { name: "Guardar horario" }).click();
+  await expect(scheduleSection.getByRole("status")).toContainText(
+    "Horario semanal de Muelle Villa Allende guardado correctamente.",
+  );
+
+  // 3. Verificar que el selector de destino incluye General y ambos muelles
+  const scopeSelect = page.getByLabel("Destino");
+  await expect(scopeSelect.locator("option", { hasText: /General/i })).toHaveCount(1);
   const optionsText = await scopeSelect.locator("option").allTextContents();
-  expect(optionsText).toContain("Todos los muelles");
+  expect(optionsText.some((text) => text.includes("General"))).toBe(true);
   expect(optionsText.some((text) => text.includes("Coatzacoalcos"))).toBe(true);
-  expect(optionsText.some((text) => text.includes("Villa Allende"))).toBe(false);
+  expect(optionsText.some((text) => text.includes("Villa Allende"))).toBe(true);
 
-  // 3. Publicar un aviso para Coatzacoalcos
-  const coaOptionValue = await scopeSelect
-    .locator("option", { hasText: "Coatzacoalcos" })
+  // 4. Publicar un aviso para Villa Allende
+  const valOptionValue = await scopeSelect
+    .locator("option", { hasText: "Villa Allende" })
     .getAttribute("value");
-  await scopeSelect.selectOption(coaOptionValue!);
+  await scopeSelect.selectOption(valOptionValue!);
   await page.getByLabel(/Título del aviso/i).fill(uniqueTitle);
   await page
     .getByLabel(/Mensaje para los pasajeros/i)
-    .fill("Abordaje con precaución por viento del norte.");
+    .fill("Abordaje con precaución por viento del norte en Villa Allende.");
   await page.getByRole("button", { name: "Publicar aviso" }).click();
 
-  await expect(page.getByRole("status")).toContainText("Aviso publicado correctamente.");
+  await expect(page.getByText("Aviso publicado correctamente.")).toBeVisible();
   const createdItem = page.locator("li", { hasText: uniqueTitle });
   await expect(createdItem).toBeVisible();
+  await expect(createdItem).toContainText("Muelle Villa Allende");
   await expect(createdItem.getByRole("button", { name: "Finalizar ahora" })).toBeVisible();
 
-  // 4. Entrar en otro contexto como administrador de Villa Allende y comprobar que NO puede cerrarlo
-  const valContext = await browser.newContext();
-  const valPage = await valContext.newPage();
-  await valPage.goto("/login");
-  await loginFromAuthorizedComputer(valPage, "admin.val@pasolanchas.test");
-  await expect(valPage).toHaveURL(/\/admin/);
-
-  const valNav = valPage.getByRole("navigation", { name: "Navegación principal" });
-  await valNav.getByRole("link", { name: "Avisos" }).click();
-  await expect(valPage).toHaveURL(/\/admin\/avisos/);
-
-  const foreignItem = valPage.locator("li", { hasText: uniqueTitle });
-  await expect(foreignItem).toBeVisible();
-  await expect(foreignItem.getByRole("button", { name: "Finalizar ahora" })).toHaveCount(0);
-  await valContext.close();
-
-  // 5. Finalizar el aviso como admin de Coatzacoalcos para dejar limpia la lista
+  // 5. Finalizar el aviso para dejar limpia la lista
   await createdItem.getByRole("button", { name: "Finalizar ahora" }).click();
   await expect(createdItem).toContainText("Finalizado");
 });

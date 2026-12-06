@@ -17,6 +17,9 @@ const validWeek = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
 
 function makeRepo(overrides: Partial<ScheduleRepository> = {}): ScheduleRepository {
   return {
+    dockExists: vi
+      .fn()
+      .mockImplementation(async (id: string) => id === DOCK_ID || id === OTHER_DOCK_ID),
     listServiceHoursByDock: vi.fn(),
     upsertServiceHours: vi.fn().mockResolvedValue(undefined),
     listActiveOverridesByDock: vi.fn(),
@@ -34,6 +37,7 @@ describe("createUpdateServiceHours", () => {
       dockId: DOCK_ID,
       actorUserId: ADMIN_ID,
       actorDockId: DOCK_ID,
+      actorRole: "ADMIN",
       hours: validWeek,
     });
 
@@ -51,10 +55,38 @@ describe("createUpdateServiceHours", () => {
         dockId: OTHER_DOCK_ID,
         actorUserId: ADMIN_ID,
         actorDockId: DOCK_ID,
+        actorRole: "ADMIN",
         hours: validWeek,
       }),
     ).rejects.toMatchObject({ code: "DOCK_ACCESS_DENIED" });
     expect(repo.upsertServiceHours).not.toHaveBeenCalled();
+  });
+
+  it("permite al superadministrador actualizar el horario de cualquier muelle existente y rechaza uno inexistente", async () => {
+    const repo = makeRepo();
+    await createUpdateServiceHours(repo)({
+      dockId: OTHER_DOCK_ID,
+      actorUserId: ADMIN_ID,
+      actorDockId: null,
+      actorRole: "SUPERADMIN",
+      hours: validWeek,
+    });
+
+    expect(repo.upsertServiceHours).toHaveBeenCalledWith({
+      dockId: OTHER_DOCK_ID,
+      hours: validWeek,
+      actorUserId: ADMIN_ID,
+    });
+
+    await expect(
+      createUpdateServiceHours(repo)({
+        dockId: "99999999-9999-4999-8999-999999999999",
+        actorUserId: ADMIN_ID,
+        actorDockId: null,
+        actorRole: "SUPERADMIN",
+        hours: validWeek,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_DOCK" });
   });
 
   it("rechaza cuando la hora de cierre es menor o igual a la de apertura", async () => {
@@ -67,6 +99,7 @@ describe("createUpdateServiceHours", () => {
         dockId: DOCK_ID,
         actorUserId: ADMIN_ID,
         actorDockId: DOCK_ID,
+        actorRole: "ADMIN",
         hours: invalidWeek,
       }),
     ).rejects.toThrow(DomainError);

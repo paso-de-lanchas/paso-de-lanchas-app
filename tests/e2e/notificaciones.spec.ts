@@ -72,14 +72,14 @@ test("el pasajero recibe notificación al acreditarse una recarga, la marca como
   await expect(toggle).toHaveAttribute("aria-checked", "true");
 });
 
-test("el admin publica un aviso y solo los pasajeros con notificaciones activas lo ven en su bandeja (RF-107)", async ({
+test("el superadmin publica un aviso y solo los pasajeros con notificaciones activas lo ven en su bandeja (RF-107)", async ({
   browser,
   page,
 }) => {
   test.slow();
   const uniqueTitle = `Aviso difusión ${Date.now()}`;
 
-  // 1. Apagar notificaciones a un segundo pasajero (e2e.cambiar@pasolanchas.test)
+  // 1. Apagar notificaciones a un segundo pasajero (e2e.silencio@pasolanchas.test)
   const mutedContext = await browser.newContext();
   const mutedPage = await mutedContext.newPage();
   await mutedPage.goto("/login");
@@ -96,21 +96,21 @@ test("el admin publica un aviso y solo los pasajeros con notificaciones activas 
   }
   await mutedContext.close();
 
-  // 2. El administrador publica un aviso inmediato en /admin/avisos
-  const adminContext = await browser.newContext();
-  const adminPage = await adminContext.newPage();
-  await adminPage.goto("/login");
-  await loginFromAuthorizedComputer(adminPage, "admin.coa@pasolanchas.test");
-  await expect(adminPage).toHaveURL(/\/admin/);
+  // 2. El superadministrador publica un aviso inmediato en /superadmin/avisos
+  const superContext = await browser.newContext();
+  const superPage = await superContext.newPage();
+  await superPage.goto("/login");
+  await loginFromAuthorizedComputer(superPage, "superadmin@pasolanchas.test");
+  await expect(superPage).toHaveURL(/\/superadmin/);
 
-  await adminPage.goto("/admin/avisos");
-  await adminPage.getByLabel(/Título del aviso/i).fill(uniqueTitle);
-  await adminPage
+  await superPage.goto("/superadmin/avisos");
+  await superPage.getByLabel(/Título del aviso/i).fill(uniqueTitle);
+  await superPage
     .getByLabel(/Mensaje para los pasajeros/i)
     .fill("Operación con precaución en ambos muelles.");
-  await adminPage.getByRole("button", { name: "Publicar aviso" }).click();
-  await expect(adminPage.getByRole("status")).toContainText("Aviso publicado correctamente.");
-  await adminContext.close();
+  await superPage.getByRole("button", { name: "Publicar aviso" }).click();
+  await expect(superPage.getByText("Aviso publicado correctamente.")).toBeVisible();
+  await superContext.close();
 
   // 3. El pasajero con notificaciones activas SÍ ve el aviso en su bandeja
   await page.goto("/login");

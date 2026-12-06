@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  BadgePercent,
   BarChart3,
+  Bell,
+  DollarSign,
   House,
   Laptop,
   Map as MapIcon,
@@ -29,7 +32,6 @@ function buildSuperadminNavGroups(pendingDevicesCount: number): SideNavGroup[] {
       ],
     },
     {
-      // En el bloque 2 se agregarán Tarifas, Descuentos y Avisos a este grupo.
       label: "Gestión",
       items: [
         { href: "/superadmin/flota", label: "Flota", icon: <Ship className={iconClass} /> },
@@ -37,6 +39,21 @@ function buildSuperadminNavGroups(pendingDevicesCount: number): SideNavGroup[] {
           href: "/superadmin/choferes",
           label: "Choferes",
           icon: <UserCheck className={iconClass} />,
+        },
+        {
+          href: "/superadmin/tarifas",
+          label: "Tarifas",
+          icon: <DollarSign className={iconClass} />,
+        },
+        {
+          href: "/superadmin/descuentos",
+          label: "Descuentos",
+          icon: <BadgePercent className={iconClass} />,
+        },
+        {
+          href: "/superadmin/avisos",
+          label: "Avisos y horario",
+          icon: <Bell className={iconClass} />,
         },
       ],
     },

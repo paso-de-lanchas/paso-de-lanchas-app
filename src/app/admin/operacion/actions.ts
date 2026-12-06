@@ -206,6 +206,7 @@ export async function setExtraServiceAction(
       reason: parsed.reason,
       actorUserId: user.id,
       actorDockId,
+      actorRole: "ADMIN",
     });
     revalidatePath("/admin/operacion");
     return {

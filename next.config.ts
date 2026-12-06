@@ -29,6 +29,16 @@ const nextConfig: NextConfig = {
         destination: "/superadmin/reportes/:path*",
         permanent: true,
       },
+      {
+        source: "/admin/tarifas/:path*",
+        destination: "/superadmin/tarifas/:path*",
+        permanent: true,
+      },
+      {
+        source: "/admin/avisos/:path*",
+        destination: "/superadmin/avisos/:path*",
+        permanent: true,
+      },
     ];
   },
 };
