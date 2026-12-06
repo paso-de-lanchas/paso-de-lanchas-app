@@ -16,7 +16,7 @@ export async function reviewDiscountAction(
   _prevState: ReviewDiscountActionState,
   formData: FormData,
 ): Promise<ReviewDiscountActionState> {
-  const admin = await assertRole("ADMIN");
+  const reviewer = await assertRole("ADMIN", "SUPERADMIN");
 
   const decision = formData.get("decision");
   const requestId = formData.get("requestId");
@@ -24,13 +24,13 @@ export async function reviewDiscountAction(
   try {
     const repo = new PrismaDiscountRepository();
     if (decision === "APPROVE") {
-      await reviewDiscount(repo, admin.id, {
+      await reviewDiscount(repo, reviewer.id, {
         requestId,
         decision: "APPROVE",
         validUntil: formData.get("validUntil"),
       });
     } else {
-      await reviewDiscount(repo, admin.id, {
+      await reviewDiscount(repo, reviewer.id, {
         requestId,
         decision: "REJECT",
         rejectionReason: formData.get("rejectionReason"),
@@ -38,6 +38,7 @@ export async function reviewDiscountAction(
     }
 
     revalidatePath("/admin/descuentos");
+    revalidatePath("/superadmin/descuentos");
     revalidatePath("/pasajero/descuento");
     return {
       status: "success",

@@ -15,7 +15,6 @@ import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaNotificationRepository } from "@/infrastructure/notifications/prisma-notification-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
-import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
 
 export interface AnnouncementActionState {
@@ -23,21 +22,28 @@ export interface AnnouncementActionState {
   message?: string;
 }
 
+async function resolveDockLabel(dockId: string): Promise<string> {
+  const dock = await prisma.dock.findUnique({
+    where: { id: dockId },
+    select: { name: true },
+  });
+  return dock ? `Muelle ${dock.name}` : "el muelle seleccionado";
+}
+
 export async function publishAnnouncementAction(
   _prevState: AnnouncementActionState,
   formData: FormData,
 ): Promise<AnnouncementActionState> {
-  const admin = await assertRole("ADMIN");
+  const superadmin = await assertRole("SUPERADMIN");
 
   try {
     const now = systemClock.now();
     const fixedClock = { now: () => now };
-    const { dockId } = await getCurrentStaffPost(admin.id);
     const repo = new PrismaAnnouncementRepository();
     const publishAnnouncement = createPublishAnnouncement({ repo, clock: fixedClock });
 
     const published = await publishAnnouncement(
-      { adminId: admin.id, dockId },
+      { adminId: superadmin.id, dockId: null, actorRole: "SUPERADMIN" },
       {
         title: formData.get("title"),
         message: formData.get("message"),
@@ -68,7 +74,8 @@ export async function publishAnnouncementAction(
       }
     }
 
-    revalidatePath("/admin/avisos");
+    revalidatePath("/superadmin/avisos");
+    revalidatePath("/admin/operacion");
     revalidatePath("/pasajero");
     return {
       status: "success",
@@ -90,21 +97,21 @@ export async function closeAnnouncementAction(
   _prevState: AnnouncementActionState,
   formData: FormData,
 ): Promise<AnnouncementActionState> {
-  const admin = await assertRole("ADMIN");
+  const superadmin = await assertRole("SUPERADMIN");
 
   try {
-    const { dockId } = await getCurrentStaffPost(admin.id);
     const repo = new PrismaAnnouncementRepository();
     const closeAnnouncement = createCloseAnnouncement({ repo });
 
     await closeAnnouncement(
-      { adminId: admin.id, dockId },
+      { adminId: superadmin.id, dockId: null, actorRole: "SUPERADMIN" },
       {
         announcementId: formData.get("announcementId"),
       },
     );
 
-    revalidatePath("/admin/avisos");
+    revalidatePath("/superadmin/avisos");
+    revalidatePath("/admin/operacion");
     revalidatePath("/pasajero");
     return { status: "success", message: "El aviso se marcó como finalizado." };
   } catch (error) {
@@ -119,9 +126,8 @@ export async function updateServiceHoursAction(
   _prevState: AnnouncementActionState,
   formData: FormData,
 ): Promise<AnnouncementActionState> {
-  const admin = await assertRole("ADMIN");
+  const superadmin = await assertRole("SUPERADMIN");
   try {
-    const { dockId: actorDockId } = await getCurrentStaffPost(admin.id);
     const dockId = String(formData.get("dockId") ?? "").trim();
     const hours = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
       weekday,
@@ -132,15 +138,20 @@ export async function updateServiceHoursAction(
     const repo = new PrismaScheduleIncidentRepository(prisma);
     await createUpdateServiceHours(repo)({
       dockId,
-      actorUserId: admin.id,
-      actorDockId,
+      actorUserId: superadmin.id,
+      actorDockId: null,
+      actorRole: "SUPERADMIN",
       hours,
     });
 
-    revalidatePath("/admin/avisos");
+    const dockLabel = await resolveDockLabel(dockId);
+    revalidatePath("/superadmin/avisos");
     revalidatePath("/admin/operacion");
     revalidatePath("/pasajero");
-    return { status: "success", message: "Horario semanal guardado correctamente." };
+    return {
+      status: "success",
+      message: `Horario semanal de ${dockLabel} guardado correctamente.`,
+    };
   } catch (error) {
     if (error instanceof DomainError) {
       return { status: "error", message: error.message };
@@ -153,9 +164,8 @@ export async function toggleServiceSuspensionAction(
   _prevState: AnnouncementActionState,
   formData: FormData,
 ): Promise<AnnouncementActionState> {
-  const admin = await assertRole("ADMIN");
+  const superadmin = await assertRole("SUPERADMIN");
   try {
-    const { dockId: actorDockId } = await getCurrentStaffPost(admin.id);
     const dockId = String(formData.get("dockId") ?? "").trim();
     const suspended = String(formData.get("suspended") ?? "") === "true";
     const reason = String(formData.get("reason") ?? "").trim();
@@ -169,18 +179,20 @@ export async function toggleServiceSuspensionAction(
       dockId,
       suspended,
       reason,
-      actorUserId: admin.id,
-      actorDockId,
+      actorUserId: superadmin.id,
+      actorDockId: null,
+      actorRole: "SUPERADMIN",
     });
 
-    revalidatePath("/admin/avisos");
+    const dockLabel = await resolveDockLabel(dockId);
+    revalidatePath("/superadmin/avisos");
     revalidatePath("/admin/operacion");
     revalidatePath("/pasajero");
     return {
       status: "success",
       message: suspended
-        ? "Servicio suspendido en tu muelle. Se bloquean abordajes y se avisa a los pasajeros."
-        : "Servicio reanudado en tu muelle.",
+        ? `Servicio suspendido en ${dockLabel}. Se bloquean abordajes y se avisa a los pasajeros.`
+        : `Servicio reanudado en ${dockLabel}.`,
     };
   } catch (error) {
     if (error instanceof DomainError) {
@@ -194,9 +206,8 @@ export async function toggleExtraServiceAction(
   _prevState: AnnouncementActionState,
   formData: FormData,
 ): Promise<AnnouncementActionState> {
-  const admin = await assertRole("ADMIN");
+  const superadmin = await assertRole("SUPERADMIN");
   try {
-    const { dockId: actorDockId } = await getCurrentStaffPost(admin.id);
     const dockId = String(formData.get("dockId") ?? "").trim();
     const enabled = String(formData.get("enabled") ?? "") === "true";
     const reason = String(formData.get("reason") ?? "").trim();
@@ -210,18 +221,20 @@ export async function toggleExtraServiceAction(
       dockId,
       enabled,
       reason,
-      actorUserId: admin.id,
-      actorDockId,
+      actorUserId: superadmin.id,
+      actorDockId: null,
+      actorRole: "SUPERADMIN",
     });
 
-    revalidatePath("/admin/avisos");
+    const dockLabel = await resolveDockLabel(dockId);
+    revalidatePath("/superadmin/avisos");
     revalidatePath("/admin/operacion");
     revalidatePath("/pasajero");
     return {
       status: "success",
       message: enabled
-        ? "Servicio extraordinario habilitado en tu muelle."
-        : "Servicio extraordinario desactivado.",
+        ? `Servicio extraordinario habilitado en ${dockLabel}.`
+        : `Servicio extraordinario desactivado en ${dockLabel}.`,
     };
   } catch (error) {
     if (error instanceof DomainError) {

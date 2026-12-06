@@ -19,7 +19,7 @@ describe("roles y secciones", () => {
 
   it("reconoce las rutas protegidas y sus subrutas, sin confundir prefijos", () => {
     expect(sectionOf("/admin")).toBe("/admin");
-    expect(sectionOf("/admin/tarifas")).toBe("/admin");
+    expect(sectionOf("/admin/caja")).toBe("/admin");
     expect(sectionOf("/administracion")).toBeNull();
     expect(isProtectedPath("/login")).toBe(false);
     expect(isProtectedPath("/")).toBe(false);
@@ -44,7 +44,7 @@ describe("authorize", () => {
 
 describe("redirectAfterLogin", () => {
   it("usa la ruta pedida si es de su sección", () => {
-    expect(redirectAfterLogin("ADMIN", "/admin/tarifas")).toBe("/admin/tarifas");
+    expect(redirectAfterLogin("ADMIN", "/admin/caja")).toBe("/admin/caja");
   });
 
   it("ignora rutas de otra sección, externas o mal formadas", () => {

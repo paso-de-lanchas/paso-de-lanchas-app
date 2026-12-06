@@ -12,12 +12,16 @@ export interface CreateDiscountRequestData {
   credentialPhotoPath: string;
 }
 
+export interface ListAdminDiscountsOptions {
+  search?: string;
+}
+
 export interface DiscountRepository {
   findLatestByUserId(userId: string): Promise<DiscountRequest | null>;
   hasPendingByUserId(userId: string): Promise<boolean>;
   findById(requestId: string): Promise<DiscountRequest | null>;
   listPending(): Promise<PendingDiscountItem[]>;
-  listAllForAdmin?(): Promise<PendingDiscountItem[]>;
+  listAllForAdmin?(options?: ListAdminDiscountsOptions): Promise<PendingDiscountItem[]>;
   create(data: CreateDiscountRequestData): Promise<DiscountRequest>;
   approve(
     requestId: string,

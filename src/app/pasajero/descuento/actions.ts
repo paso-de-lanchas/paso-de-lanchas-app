@@ -42,6 +42,7 @@ export async function submitDiscountRequestAction(
 
     revalidatePath("/pasajero/descuento");
     revalidatePath("/admin/descuentos");
+    revalidatePath("/superadmin/descuentos");
     return {
       status: "success",
       message: "Tu solicitud de descuento fue enviada y está en revisión.",

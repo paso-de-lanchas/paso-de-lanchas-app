@@ -4,6 +4,8 @@ import { AlertTriangle, Clock, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useActionState } from "react";
 
+import type { DockOption } from "@/application/announcements/ports";
+
 import {
   type AnnouncementActionState,
   toggleExtraServiceAction,
@@ -26,6 +28,7 @@ export interface ActiveOverrideView {
 }
 
 interface SchedulePanelProps {
+  docks: DockOption[];
   dockId: string | null;
   dockName: string | null;
   days: ServiceHourDayView[];
@@ -36,6 +39,7 @@ interface SchedulePanelProps {
 const INITIAL_STATE: AnnouncementActionState = { status: "idle" };
 
 export function SchedulePanel({
+  docks,
   dockId,
   dockName,
   days,
@@ -62,16 +66,45 @@ export function SchedulePanel({
         className="border-line rounded-2xl border bg-white p-5 shadow-xs"
       >
         <h2 className="font-heading text-ink text-lg font-bold">Horario de servicio</h2>
-        <p className="text-ink-muted mt-1 text-sm">
-          Tu cuenta no tiene un muelle asignado. Pide al superadministrador asignarte uno para
-          administrar el horario y las suspensiones.
-        </p>
+        <p className="text-ink-muted mt-1 text-sm">No hay muelles configurados en el sistema.</p>
       </section>
     );
   }
 
   return (
     <div className="space-y-5">
+      {/* Selector de muelle para horario, suspensión y servicio extraordinario */}
+      {docks.length > 0 && (
+        <nav
+          aria-label="Muelle para horario y operación"
+          className="border-line rounded-2xl border bg-white p-3.5 shadow-xs"
+        >
+          <p className="text-ink-muted mb-2 text-[11px] font-bold tracking-wider uppercase">
+            Muelle seleccionado
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {docks.map((dock) => {
+              const selected = dock.id === dockId;
+              return (
+                <Link
+                  key={dock.id}
+                  href={`/superadmin/avisos?muelle=${dock.id}`}
+                  aria-current={selected ? "page" : undefined}
+                  className={
+                    "pressable inline-flex min-h-11 items-center justify-center rounded-xl border px-3 text-center text-sm font-bold transition-colors duration-150 " +
+                    (selected
+                      ? "border-brand bg-brand text-white shadow-xs"
+                      : "border-line-strong text-ink hover:bg-surface bg-white")
+                  }
+                >
+                  {dock.name}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
       {/* Alerta de suspensión activa */}
       {activeSuspension && (
         <div
@@ -94,7 +127,11 @@ export function SchedulePanel({
           <form action={suspensionAction} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="dockId" value={dockId} />
             <input type="hidden" name="suspended" value="false" />
-            <input type="hidden" name="reason" value="Condiciones normalizadas en el muelle" />
+            <input
+              type="hidden"
+              name="reason"
+              value={`Condiciones normalizadas en Muelle ${dockName}`}
+            />
             <button
               type="submit"
               disabled={isUpdatingSuspension}
@@ -112,7 +149,9 @@ export function SchedulePanel({
           <div className="flex items-start gap-2">
             <Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div>
-              <p className="text-sm font-bold">Servicio extraordinario activo</p>
+              <p className="text-sm font-bold">
+                Servicio extraordinario activo · Muelle {dockName}
+              </p>
               <p className="text-xs">
                 {activeExtraService.reason} · desde {activeExtraService.startsAtLabel}
               </p>
@@ -121,7 +160,11 @@ export function SchedulePanel({
           <form action={extraAction}>
             <input type="hidden" name="dockId" value={dockId} />
             <input type="hidden" name="enabled" value="false" />
-            <input type="hidden" name="reason" value="Cierre de servicio extraordinario" />
+            <input
+              type="hidden"
+              name="reason"
+              value={`Cierre de servicio extraordinario en Muelle ${dockName}`}
+            />
             <button
               type="submit"
               disabled={isUpdatingExtra}
@@ -175,7 +218,7 @@ export function SchedulePanel({
             <span>Abre</span>
             <span>Cierra</span>
           </div>
-          <div className="space-y-2">
+          <div key={dockId} className="space-y-2">
             {days.map((day) => (
               <div key={day.weekday} className="grid grid-cols-[105px_1fr_1fr] items-center gap-2">
                 <span className="text-ink text-sm font-bold">{day.label}</span>
@@ -217,10 +260,11 @@ export function SchedulePanel({
         >
           <div>
             <h2 className="font-heading text-ink text-base font-bold">
-              Suspender servicio del muelle
+              Suspender servicio · Muelle {dockName}
             </h2>
             <p className="text-ink-muted mt-0.5 text-xs">
-              Bloquea el abordaje en tu muelle y muestra una alerta automática a los pasajeros.
+              Bloquea el abordaje en Muelle {dockName} y muestra una alerta automática a los
+              pasajeros.
             </p>
           </div>
 
@@ -275,17 +319,11 @@ export function SchedulePanel({
           aria-label="Servicio extraordinario"
           className="border-line space-y-3 rounded-2xl border bg-white p-5 shadow-xs"
         >
-          <div className="flex items-baseline justify-between gap-2">
-            <h2 className="font-heading text-ink text-base font-bold">Servicio extraordinario</h2>
-            <Link
-              href="/admin/operacion"
-              className="text-brand-accent text-xs font-bold hover:underline"
-            >
-              Ir a Operación →
-            </Link>
-          </div>
+          <h2 className="font-heading text-ink text-base font-bold">
+            Servicio extraordinario · Muelle {dockName}
+          </h2>
           <p className="text-ink-muted text-xs">
-            Permite abrir salidas y abordar fuera del horario regular de tu muelle.
+            Permite abrir salidas y abordar fuera del horario regular de Muelle {dockName}.
           </p>
 
           {extraState.status === "error" && extraState.message && (

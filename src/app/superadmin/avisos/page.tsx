@@ -6,16 +6,16 @@ import {
   formatAnnouncementDateTime,
   isAnnouncementActive,
 } from "@/domain/announcements/announcement";
+import { uuidSchema } from "@/domain/shared/validators";
 import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
-import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { requireRole } from "@/lib/auth/require-role";
 
 import { type AdminAnnouncementItemView, AnnouncementManager } from "./announcement-manager";
 import { type ActiveOverrideView, SchedulePanel, type ServiceHourDayView } from "./schedule-panel";
 
-export const metadata: Metadata = { title: "Horario y avisos | Administrador" };
+export const metadata: Metadata = { title: "Avisos y horario | Superadministrador" };
 
 const WEEKDAY_ORDER: Array<{
   weekday: number;
@@ -41,27 +41,37 @@ function formatTimeHHMM(value: string | Date): string {
   return value.slice(0, 5);
 }
 
-async function AnnouncementsAndScheduleContent() {
-  const admin = await requireRole("ADMIN");
+interface SuperadminAnnouncementsPageProps {
+  searchParams: Promise<{ muelle?: string }>;
+}
+
+async function AnnouncementsAndScheduleContent({ searchParams }: SuperadminAnnouncementsPageProps) {
+  await requireRole("SUPERADMIN");
+  const params = await searchParams;
   const announcementRepo = new PrismaAnnouncementRepository();
   const scheduleRepo = new PrismaScheduleIncidentRepository(prisma);
   const now = new Date();
 
-  const [{ dockId: adminDockId }, docks, records] = await Promise.all([
-    getCurrentStaffPost(admin.id),
+  const [docks, records] = await Promise.all([
     announcementRepo.listDocks(),
     announcementRepo.listAdminAnnouncements(),
   ]);
 
-  const [serviceHours, activeOverrides] = adminDockId
+  const parsedDockParam = uuidSchema().safeParse(params.muelle);
+  const selectedDock =
+    (parsedDockParam.success ? docks.find((d) => d.id === parsedDockParam.data) : undefined) ??
+    docks[0] ??
+    null;
+
+  const selectedDockId = selectedDock?.id ?? null;
+  const selectedDockName = selectedDock?.name ?? null;
+
+  const [serviceHours, activeOverrides] = selectedDockId
     ? await Promise.all([
-        scheduleRepo.listServiceHoursByDock(adminDockId),
-        scheduleRepo.listActiveOverridesByDock(adminDockId, now),
+        scheduleRepo.listServiceHoursByDock(selectedDockId),
+        scheduleRepo.listActiveOverridesByDock(selectedDockId, now),
       ])
     : [[], []];
-
-  const allowedDocks = adminDockId ? docks.filter((dock) => dock.id === adminDockId) : [];
-  const adminDockName = allowedDocks[0]?.name ?? null;
 
   const hoursMap = new Map(serviceHours.map((h) => [h.weekday, h]));
   const days: ServiceHourDayView[] = WEEKDAY_ORDER.map((item) => {
@@ -101,13 +111,9 @@ async function AnnouncementsAndScheduleContent() {
         ? "SCHEDULED"
         : "ENDED";
 
-    const canClose =
-      status === "ACTIVE" &&
-      (item.createdById === admin.id || (adminDockId !== null && item.dockId === adminDockId));
-
     return {
       id: item.id,
-      scopeLabel: item.dockName ? `Muelle ${item.dockName}` : "Todos los muelles",
+      scopeLabel: item.dockName ? `Muelle ${item.dockName}` : "General (todos los muelles)",
       icon: item.icon,
       title: item.title,
       message: item.message,
@@ -115,7 +121,7 @@ async function AnnouncementsAndScheduleContent() {
       endsAtLabel: item.endsAt ? formatAnnouncementDateTime(item.endsAt) : null,
       createdByName: item.createdByName,
       status,
-      canClose,
+      canClose: status === "ACTIVE",
     };
   });
 
@@ -123,21 +129,24 @@ async function AnnouncementsAndScheduleContent() {
     <div className="grid items-start gap-6 lg:grid-cols-12">
       <div className="lg:col-span-5">
         <SchedulePanel
-          dockId={adminDockId}
-          dockName={adminDockName}
+          docks={docks}
+          dockId={selectedDockId}
+          dockName={selectedDockName}
           days={days}
           activeSuspension={activeSuspension}
           activeExtraService={activeExtraService}
         />
       </div>
       <div className="lg:col-span-7">
-        <AnnouncementManager docks={allowedDocks} announcements={announcements} />
+        <AnnouncementManager docks={docks} announcements={announcements} />
       </div>
     </div>
   );
 }
 
-export default function AdminAnnouncementsPage() {
+export default function SuperadminAnnouncementsPage({
+  searchParams,
+}: SuperadminAnnouncementsPageProps) {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
       <header>
@@ -145,10 +154,10 @@ export default function AdminAnnouncementsPage() {
           Horario de servicio y comunicados
         </p>
         <h1 className="font-heading text-ink mt-0.5 text-2xl font-bold tracking-tight sm:text-3xl">
-          Avisos a pasajeros
+          Avisos y horario
         </h1>
         <p className="text-ink-muted mt-0.5 text-sm">
-          Administra el horario semanal de tu muelle, suspensiones, servicio extraordinario y los
+          Administra el horario semanal por muelle, suspensiones, servicio extraordinario y los
           avisos visibles para los pasajeros.
         </p>
       </header>
@@ -166,7 +175,7 @@ export default function AdminAnnouncementsPage() {
           </SkeletonRegion>
         }
       >
-        <AnnouncementsAndScheduleContent />
+        <AnnouncementsAndScheduleContent searchParams={searchParams} />
       </Suspense>
     </main>
   );

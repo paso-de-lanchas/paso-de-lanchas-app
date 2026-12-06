@@ -1,6 +1,10 @@
+import { z } from "zod";
+
 import { DomainError } from "@/domain/shared/domain-error";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
-import type { DockServiceOverrideRecord, ScheduleRepository } from "./ports";
+import type { DockServiceOverrideRecord, ScheduleActorRole, ScheduleRepository } from "./ports";
+
+const actorRoleSchema = z.enum(["ADMIN", "SUPERADMIN"]);
 
 export interface SetExtraServiceInput {
   dockId: string;
@@ -9,6 +13,7 @@ export interface SetExtraServiceInput {
   endsAt?: Date | null;
   actorUserId: string;
   actorDockId?: string | null;
+  actorRole: ScheduleActorRole;
 }
 
 export interface SetExtraServiceResult {
@@ -25,6 +30,14 @@ export function createSetExtraService(
   return async function setExtraService(
     input: SetExtraServiceInput,
   ): Promise<SetExtraServiceResult> {
+    const roleParsed = actorRoleSchema.safeParse(input.actorRole);
+    if (!roleParsed.success) {
+      throw new DomainError(
+        "FORBIDDEN_ROLE",
+        "Tu rol no tiene permiso para gestionar el servicio extraordinario.",
+      );
+    }
+
     const dockId = input.dockId.trim();
     const reason = input.reason.trim();
 
@@ -32,11 +45,24 @@ export function createSetExtraService(
       throw new DomainError("INVALID_DOCK_ID", "El identificador del muelle es obligatorio.");
     }
 
-    if (!input.actorDockId || !input.actorDockId.trim() || input.actorDockId.trim() !== dockId) {
-      throw new DomainError(
-        "DOCK_ACCESS_DENIED",
-        "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
-      );
+    if (roleParsed.data === "ADMIN") {
+      if (!input.actorDockId || !input.actorDockId.trim() || input.actorDockId.trim() !== dockId) {
+        throw new DomainError(
+          "DOCK_ACCESS_DENIED",
+          "Debes tener un muelle asignado y operar únicamente desde tu muelle.",
+        );
+      }
+    } else {
+      if (!repo.dockExists) {
+        throw new DomainError(
+          "INVALID_DOCK",
+          "El repositorio de horarios no permite verificar el muelle.",
+        );
+      }
+      const exists = await repo.dockExists(dockId);
+      if (!exists) {
+        throw new DomainError("INVALID_DOCK", "El muelle seleccionado no existe.");
+      }
     }
 
     if (!reason) {

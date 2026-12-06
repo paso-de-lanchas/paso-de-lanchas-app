@@ -20,8 +20,8 @@ alguien de otra área, programación en pareja al menos una vez por sprint, y ba
 
 ## Qué construimos (resumen)
 
-Una **sola web app PWA** con 4 roles: **Pasajero**, **Chofer**, **Administrador** (opera el muelle: taquilla, operación, recargas y corte de caja)
-y **Superadministrador** (crea cuentas de admin/chofer, aprueba computadoras del muelle, consulta la bitácora y gestiona flota, choferes y reportes).
+Una **sola web app PWA** con 4 roles: **Pasajero**, **Chofer**, **Administrador** (opera el muelle: taquilla, operación, recargas, corte de caja y revisión de descuentos)
+y **Superadministrador** (cuentas del personal, computadoras autorizadas, bitácora, flota, choferes, tarifas, avisos y horario, descuentos y reportes; mapa en vivo en ambos roles).
 El celular del pasajero es su tarjeta: QR dinámico (TOTP) que funciona sin internet → el admin lo escanea → cobro + lugar
 en la embarcación que carga en **ese muelle**. Hay **dos muelles con taquilla** (Coatzacoalcos y Villa Allende); las
 embarcaciones **salen al llenarse**, cargan en ambos lados y alternan de muelle; puede haber fila de embarcaciones por muelle;
@@ -219,7 +219,18 @@ repositorio:
   (`/superadmin/reportes`, `GET /api/superadmin/reportes/export.csv`) a solo `SUPERADMIN` con redirecciones
   permanentes en `next.config.ts` desde `/admin/{flota,choferes,reportes}/:path*`; **Mapa en vivo** compartido vía
   `StaffLiveMapView` (`src/components/live-map/staff-live-map-view.tsx`) en `/admin/mapa` (`ADMIN`) y
-  `/superadmin/mapa` (`SUPERADMIN`). Tarifas, Descuentos y Avisos permanecen en `/admin` hasta el bloque 2.
+  `/superadmin/mapa` (`SUPERADMIN`).
+- **Superadministración con gestión y análisis — bloque 2 (2026-12-05):** traslado de **Tarifas** (`/superadmin/tarifas`)
+  y **Avisos y horario** (`/superadmin/avisos` con selector de muelle `?muelle=` para horario semanal, suspensión y
+  servicio extraordinario, y selector de destino «General» o cualquier muelle para avisos) a rol exclusivo `SUPERADMIN`
+  con redirecciones permanentes en `next.config.ts` desde `/admin/{tarifas,avisos}/:path*`. Casos de uso de avisos y
+  horarios ampliados con `actorRole: "ADMIN" | "SUPERADMIN"` (verificando existencia del muelle vía `dockExists` en
+  `ScheduleRepository` / `listDocks` en `AnnouncementRepository`). **Descuentos** compartido vía `DiscountReviewView`
+  (`src/components/discounts/`) en `/admin/descuentos` (`ADMIN`) y `/superadmin/descuentos` (`SUPERADMIN`) con búsqueda
+  en servidor por nombre o correo (`?q=`, 2–80 caracteres con `shortTextSchema`, insensible a mayúsculas en Prisma).
+  Navegación final del admin: `Inicio · Operación diaria (Taquilla, Operación, Recargas, Corte de caja) · Gestión
+  (Descuentos) · Análisis (Mapa en vivo)`. Tablero `/superadmin` con accesos a Tarifas, Descuentos (con conteo de
+  pendientes) y Avisos y horario.
 
 ## Stack (versiones instaladas)
 
@@ -370,6 +381,7 @@ npm run format             Prettier
 | 2026-12-04 | Omar (con Claude y Antigravity) | Seguridad, reglas de negocio y archivos: validadores Zod de lista blanca (`src/domain/shared/validators.ts`, `docs/rediseno/validaciones.md`); regla de un solo descuento por viaje en curso dentro de `boardWithQr` con bloqueo del pasajero y aviso en taquilla y `"¡Listo, abordaste!"`; almacenamiento privado real con `@vercel/blob` 2.9.0 (`FileStorage`, `VercelBlobStorage`, `LocalFileStorage` solo en local, magic bytes JPEG/PNG/WebP ≤ 5 MB) para credenciales, vehículos (sin campo de URL) y foto de perfil; Mercado Pago con `MP_MODE` (`sandbox`/`production`); verificación de correo directa a `/login` sin token en la URL; `ConfirmDialog` accesible en cerrar sesión y cambios/restablecimientos de contraseña; cookie de sesión del navegador para personal (`ADMIN`/`SUPERADMIN`/`DRIVER`) |
 | 2026-12-04 | Omar (con Claude y Antigravity) | Ronda B de rediseño del pasajero: barra del QR con ola de agua animada (`.qr-wave`, ámbar en ≤ 5 s, quieta en reduced-motion); `BoatButton`/`BoatLink` con silueta de casco de lancha en `SubmitButton` y `"Mostrar mi QR"`; `useFormValidity` con botón gris deshabilitado y texto de ayuda hasta completar campos obligatorios en login, registro, recuperar, restablecer, cambiar contraseña, vehículos y Mi cuenta; enlace único `"Ir a Mi cuenta"` en `/pasajero`, retiro del pie y sección `"Seguridad"` en `/pasajero/cuenta`; campana `NotificationBell` arriba a la derecha en encabezados del pasajero y barra inferior de 5 ítems con QR destacado al centro (`featured` en `BottomNav`); botón `"Ampliar mapa"` con `<dialog>` modal nativo y `map.resize()`; catálogo puro de marcas/modelos en México (`vehicle-catalog.ts`), 10 carrocerías SVG en `VehicleIcon`, `CatalogCombobox` accesible con opción libre y pruebas Vitest/Playwright actualizadas |
 | 2026-12-05 | Omar (con Claude y Antigravity) | Superadministración con gestión y análisis (bloque 1): alcance `.theme-super` en `globals.css` y migración de colores fijos en gráficas SVG de reportes a variables CSS; extracción de `SideNav` (`src/components/navigation/side-nav.tsx`) compartido entre `AdminNav` y `SuperadminNav`; marco de `/superadmin` con barra superior delgada morada y barra lateral agrupada (`Inicio · Gestión · Análisis · Sistema`); traslado de Flota, Choferes y Reportes (`/superadmin/{flota,choferes,reportes}` y `/api/superadmin/reportes/export.csv`) a rol exclusivo `SUPERADMIN` con `redirects()` permanentes en `next.config.ts`; vista compartida `StaffLiveMapView` para `/admin/mapa` (`ADMIN`) y `/superadmin/mapa` (`SUPERADMIN`); pruebas E2E (`flota.spec.ts`, `reportes.spec.ts`) e inventarios actualizados |
+| 2026-12-05 | Omar (con Claude y Antigravity) | Superadministración con gestión y análisis (bloque 2): `actorRole: "ADMIN" | "SUPERADMIN"` y validación de muelle existente en avisos y horarios (`publishAnnouncement`, `closeAnnouncement`, `updateServiceHours`, `setServiceSuspension`, `setExtraService`); traslado de Tarifas (`/superadmin/tarifas`) y Avisos y horario (`/superadmin/avisos` con selector de muelle `?muelle=` y destino «General» o cualquier muelle) con `redirects()` permanentes en `next.config.ts`; Descuentos compartido (`src/components/discounts/`) en `/admin/descuentos` y `/superadmin/descuentos` con búsqueda en servidor por nombre/correo (`?q=`, 2–80 caracteres); actualización de `AdminNav`, `SuperadminNav`, tablero `/superadmin`, pruebas Vitest y E2E (`avisos.spec.ts`, `notificaciones.spec.ts`, `descuentos.spec.ts`) |
 
 ## Registro de errores y soluciones
 

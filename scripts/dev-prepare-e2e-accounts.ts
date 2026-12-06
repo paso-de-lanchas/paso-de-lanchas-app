@@ -129,6 +129,39 @@ async function main() {
     });
   }
 
+  const discountPassenger = await prisma.user.upsert({
+    where: { email: "e2e.descuento@pasolanchas.test" },
+    create: {
+      email: "e2e.descuento@pasolanchas.test",
+      fullName: "Valeria Estudiante E2E",
+      passwordHash: await hash("PasoLanchas2026!"),
+      role: "PASSENGER",
+      status: "ACTIVE",
+      emailVerifiedAt: new Date(),
+      mustChangePassword: false,
+      wallet: { create: {} },
+    },
+    update: {
+      fullName: "Valeria Estudiante E2E",
+      role: "PASSENGER",
+      status: "ACTIVE",
+      emailVerifiedAt: new Date(),
+      mustChangePassword: false,
+    },
+  });
+
+  await prisma.discountRequest.deleteMany({
+    where: { userId: discountPassenger.id },
+  });
+  await prisma.discountRequest.create({
+    data: {
+      userId: discountPassenger.id,
+      discountType: "STUDENT",
+      credentialPhotoUrl: "credentials/e2e-placeholder.png",
+      status: "PENDING",
+    },
+  });
+
   console.log(`Cuentas de prueba listas: ${Object.keys(E2E_ACCOUNTS).length}`);
 }
 

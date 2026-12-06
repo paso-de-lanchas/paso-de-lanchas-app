@@ -1,6 +1,7 @@
 import type {
   CreateDiscountRequestData,
   DiscountRepository,
+  ListAdminDiscountsOptions,
   PendingDiscountItem,
 } from "@/application/account/discount-repository";
 import { uploadValidatedImage } from "@/application/files/file-storage";
@@ -101,8 +102,19 @@ export class PrismaDiscountRepository implements DiscountRepository {
     }));
   }
 
-  async listAllForAdmin(): Promise<PendingDiscountItem[]> {
+  async listAllForAdmin(options?: ListAdminDiscountsOptions): Promise<PendingDiscountItem[]> {
+    const search = options?.search?.trim();
     const rows = await prisma.discountRequest.findMany({
+      where: search
+        ? {
+            user: {
+              OR: [
+                { fullName: { contains: search, mode: "insensitive" } },
+                { email: { contains: search, mode: "insensitive" } },
+              ],
+            },
+          }
+        : undefined,
       orderBy: [{ createdAt: "desc" }],
       take: 150,
       include: {

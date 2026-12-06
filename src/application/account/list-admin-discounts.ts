@@ -1,10 +1,25 @@
 import { getMexicoTodayUtcMidnight } from "@/domain/account/discount";
+import { shortTextSchema } from "@/domain/shared/validators";
 
-import type { DiscountRepository, PendingDiscountItem } from "./discount-repository";
+import type {
+  DiscountRepository,
+  ListAdminDiscountsOptions,
+  PendingDiscountItem,
+} from "./discount-repository";
 import { expireDiscounts } from "./expire-discounts";
 
 export const EXPIRING_SOON_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const DISCOUNT_SEARCH_MIN_LENGTH = 2;
+export const DISCOUNT_SEARCH_MAX_LENGTH = 80;
+
+export const discountSearchSchema = shortTextSchema({
+  min: DISCOUNT_SEARCH_MIN_LENGTH,
+  max: DISCOUNT_SEARCH_MAX_LENGTH,
+  requiredMessage: `Escribe al menos ${DISCOUNT_SEARCH_MIN_LENGTH} caracteres para buscar.`,
+  tooLongMessage: `La búsqueda no puede exceder ${DISCOUNT_SEARCH_MAX_LENGTH} caracteres.`,
+});
 
 export interface AdminDiscountListItem extends PendingDiscountItem {
   daysUntilExpiry: number | null;
@@ -31,8 +46,30 @@ export function classifyAdminDiscount(
 export async function listAdminDiscounts(
   repo: DiscountRepository,
   now: Date = new Date(),
+  options?: ListAdminDiscountsOptions,
 ): Promise<AdminDiscountListItem[]> {
   await expireDiscounts(repo, now);
-  const items = repo.listAllForAdmin ? await repo.listAllForAdmin() : await repo.listPending();
+
+  const rawSearch = options?.search?.trim();
+  const parsedSearch = rawSearch ? discountSearchSchema.safeParse(rawSearch) : null;
+  const normalizedSearch = parsedSearch?.success ? parsedSearch.data : undefined;
+
+  let items: PendingDiscountItem[];
+  if (repo.listAllForAdmin) {
+    items = await repo.listAllForAdmin(normalizedSearch ? { search: normalizedSearch } : undefined);
+  } else {
+    const pending = await repo.listPending();
+    if (normalizedSearch) {
+      const needle = normalizedSearch.toLowerCase();
+      items = pending.filter(
+        (item) =>
+          item.passengerName.toLowerCase().includes(needle) ||
+          item.passengerEmail.toLowerCase().includes(needle),
+      );
+    } else {
+      items = pending;
+    }
+  }
+
   return items.map((item) => classifyAdminDiscount(item, now));
 }

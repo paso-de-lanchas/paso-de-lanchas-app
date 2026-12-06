@@ -8,7 +8,7 @@
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
 | Barra superior azul marino con marca, insignia del muelle, computadora autorizada, nombre del admin y botón «Cerrar sesión» | Existe en ambos (en la app era solo menú lateral simple) | Rediseñar `src/app/admin/layout.tsx` con cabecera azul marino (`--brand`) + menú lateral agrupado en escritorio y barra desplazable en tablet/móvil, conservando `nav[aria-label="Navegación principal"]`, nombres de enlaces de las pruebas (`Avisos`, `Caja` / `Corte de caja`, etc.) y botón «Cerrar sesión» accesible en toda página. |
-| Agrupación de secciones: Operación diaria · Gestión · Análisis | Actualizado 2026-12-05 (bloque 1) | `AdminNav` usa el componente compartido `SideNav` (`tone="brand"`). Grupos actuales: **Operación diaria** (Inicio, Taquilla, Operación, Recargas, Corte de caja), **Gestión** (Tarifas, Descuentos, Avisos — pendientes de mover a `/superadmin` en bloque 2), **Análisis** (Mapa en vivo). **Flota, Choferes y Reportes** se trasladaron a `/superadmin/{flota,choferes,reportes}` con redirecciones permanentes en `next.config.ts`. |
+| Agrupación de secciones: Inicio · Operación diaria · Gestión · Análisis | Actualizado 2026-12-05 (bloque 2) | `AdminNav` usa el componente compartido `SideNav` (`tone="brand"`). Grupos finales: **Inicio** (Inicio), **Operación diaria** (Taquilla, Operación, Recargas, Corte de caja), **Gestión** (Descuentos), **Análisis** (Mapa en vivo). **Flota, Choferes, Reportes, Tarifas y Avisos** se trasladaron a `/superadmin/*` con redirecciones permanentes en `next.config.ts`. |
 | Panel de inicio `/admin` | Solo en la app (era placeholder `ModulePlaceholder`) | Reemplazar el placeholder por un tablero operativo real del turno de su muelle: embarcación abordando con barra de ocupación, fila del muelle, viajes en tránsito con alertas de `max_trip_minutes`, resumen del día del muelle (`createGetDayDashboard`), turno de caja abierto, avisos activos y accesos grandes a tareas frecuentes. Conservar heading `"Administrador (taquilla)"` para `login.spec.ts`. |
 
 ## 2. Taquilla (`/admin/taquilla`)
@@ -94,7 +94,9 @@
 | Lista de choferes con avatar de iniciales, teléfono, embarcación asignada, estado de cuenta, indicador «En viaje ahora» y viajes de hoy | Parcial en app (existían nombre, correo, teléfono, embarcaciones asignadas y estado de cuenta; faltaban «En viaje ahora» y viajes de hoy) | Ampliar `DriverSummary` y `PrismaDriverRepository.listDrivers` con conteo de viajes de hoy (en hora de México) y si tiene un viaje `IN_TRANSIT` ahora. Conservar buscador y enlace «Gestionar». |
 | Detalle del chofer (`/admin/choferes/[id]`): editar datos, asignar/retirar embarcación (solo ACTIVAS, una asignación activa por chofer/embarcación) e historial de últimos viajes | Parcial en app (existía editar datos y asignar/retirar #13/#66; faltaba historial de últimos viajes del chofer) | Ampliar `DriverDetail` y `PrismaDriverRepository.getDriverDetail` con los últimos viajes del chofer (`departures` donde `driverId` coincide, con origen, destino, pasajeros y fecha) y viajes de hoy. Rediseñar `DriverDetailClient` conservando todas las validaciones y bitácora. |
 
-### 7.4 Tarifas (`/admin/tarifas`, `AdminTarifas.dc.html`)
+### 7.4 Tarifas (trasladado a `/superadmin/tarifas` el 2026-12-05, `AdminTarifas.dc.html`)
+
+> Movido a `/superadmin/tarifas` (solo `SUPERADMIN`) en el bloque 2; `/admin/tarifas/:path*` redirige permanentemente. Ver `docs/rediseno/superadmin-inventario.md`.
 
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
@@ -102,14 +104,18 @@
 | Cambio de tarifa con fecha de inicio (`validFrom`) y confirmación antes/después | Parcial en app (el caso de uso `set-fare` ya soporta `validFrom`, pero el formulario solo cambiaba al instante y sin confirmación antes/después) | Rediseñar con formulario/modal de cambio que acepte fecha de inicio (inmediata o programada), muestre resumen claro de **Antes → Después** para confirmar antes de guardar, y conserve la regla de una tarifa vigente por combinación y la bitácora. |
 | Historial de tarifas (servicio, categoría, monto, vigente desde/hasta, quién registró) | Parcial en app (faltaba columna «Registró») | Ampliar `FareRecord` y `prismaFareRepository.listHistory` con `createdByName` para mostrar quién registró cada tarifa. |
 
-### 7.5 Descuentos (`/admin/descuentos`, `AdminDescuentos.dc.html`)
+### 7.5 Descuentos compartido (`/admin/descuentos` y `/superadmin/descuentos`, `AdminDescuentos.dc.html`)
+
+> Vista compartida vía `DiscountReviewView` (`src/components/discounts/discount-review-view.tsx`): `/admin/descuentos` exige `ADMIN` y `/superadmin/descuentos` exige `SUPERADMIN` (sin redirección). Incluye búsqueda en servidor por nombre o correo (`?q=`, 2–80 caracteres) para uso rápido en taquilla.
 
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
 | Solicitudes pendientes Estudiante/INAPAM con vista de credencial, aprobación con vigencia rápida (6 meses, 1 año o fecha específica) y rechazo con motivo obligatorio (#18) | Existe en ambos (`AdminDescuentos.dc.html` + #18) | Rediseñar en diseño maestro-detalle (lista lateral + panel de revisión con foto de credencial ampliable, accesos rápidos de vigencia y bloqueo de revisión simultánea). |
 | Filtros (Pendientes / Aprobados vigentes / Por vencer / Rechazados) y lista de descuentos aprobados vigentes y por vencer (≤ 30 días) | Solo en la parte 2 (ampliación pedida sobre #18) | Agregar consulta en `PrismaDiscountRepository` y caso de uso `listAdminDiscounts` para listar pendientes, aprobados vigentes (resaltando los próximos a vencer en ≤ 30 días) y recientes rechazados, con filtros por estado y tipo. |
 
-### 7.6 Horario de servicio y avisos (`/admin/avisos`, `AdminHorario.dc.html`)
+### 7.6 Horario de servicio y avisos (trasladado a `/superadmin/avisos` el 2026-12-05, `AdminHorario.dc.html`)
+
+> Movido a `/superadmin/avisos` (solo `SUPERADMIN`, con selector de muelle `?muelle=`) en el bloque 2; `/admin/avisos/:path*` redirige permanentemente. En `/admin` los avisos activos se muestran como información de solo lectura. Ver `docs/rediseno/superadmin-inventario.md`.
 
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|

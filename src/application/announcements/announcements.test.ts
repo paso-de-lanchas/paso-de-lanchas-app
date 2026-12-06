@@ -100,10 +100,17 @@ describe("announcements application use cases", () => {
   const adminCoa: AnnouncementActor = {
     adminId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     dockId: DOCK_COA,
+    actorRole: "ADMIN",
   };
   const adminVal: AnnouncementActor = {
     adminId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     dockId: DOCK_VAL,
+    actorRole: "ADMIN",
+  };
+  const superadmin: AnnouncementActor = {
+    adminId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    dockId: null,
+    actorRole: "SUPERADMIN",
   };
 
   it("publica avisos globales y de su propio muelle y registra la acción en bitácora", async () => {
@@ -154,7 +161,7 @@ describe("announcements application use cases", () => {
 
     await expect(
       publishAnnouncement(
-        { adminId: adminCoa.adminId, dockId: null },
+        { adminId: adminCoa.adminId, dockId: null, actorRole: "ADMIN" },
         {
           title: "Admin sin muelle",
           message: "No tiene muelle asignado y no puede elegir uno específico.",
@@ -199,7 +206,11 @@ describe("announcements application use cases", () => {
 
     await expect(
       publishAnnouncement(
-        { adminId: adminCoa.adminId, dockId: "99999999-9999-4999-8999-999999999999" },
+        {
+          adminId: adminCoa.adminId,
+          dockId: "99999999-9999-4999-8999-999999999999",
+          actorRole: "ADMIN",
+        },
         {
           title: "Muelle inexistente",
           message: "Aviso para muelle desconocido.",
@@ -239,6 +250,7 @@ describe("announcements application use cases", () => {
     const anotherAdminSameDock: AnnouncementActor = {
       adminId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
       dockId: DOCK_COA,
+      actorRole: "ADMIN",
     };
     const closedByDockPeer = await closeAnnouncement(anotherAdminSameDock, {
       announcementId: coaNotice.id,
@@ -318,5 +330,61 @@ describe("announcements application use cases", () => {
     expect(notices.suspensions).toHaveLength(1);
     expect(notices.suspensions[0]?.dockName).toBe("Villa Allende");
     expect(notices.suspensions[0]?.reason).toBe("Cierre de puerto por Capitanía");
+  });
+
+  it("permite al superadministrador publicar y cerrar avisos en cualquier muelle o generales y rechaza muelles inexistentes", async () => {
+    const repo = new InMemoryAnnouncementRepository();
+    const publishAnnouncement = createPublishAnnouncement({ repo, clock: fixedClock });
+    const closeAnnouncement = createCloseAnnouncement({ repo, clock: fixedClock });
+
+    const valNotice = await publishAnnouncement(superadmin, {
+      title: "Aviso en Villa Allende",
+      message: "Mantenimiento preventivo en muelle Villa Allende.",
+      dockId: DOCK_VAL,
+    });
+    expect(valNotice.dockId).toBe(DOCK_VAL);
+    expect(valNotice.dockName).toBe("Villa Allende");
+
+    const globalNotice = await publishAnnouncement(superadmin, {
+      title: "Aviso general",
+      message: "Comunicado para ambos muelles.",
+      dockId: "ALL",
+    });
+    expect(globalNotice.dockId).toBeNull();
+
+    const coaByAdmin = await publishAnnouncement(adminCoa, {
+      title: "Aviso de admin Coa",
+      message: "Publicado por un admin de Coatzacoalcos.",
+      dockId: DOCK_COA,
+    });
+
+    // Superadmin puede finalizar avisos publicados por otros en cualquier muelle
+    const closedBySuper = await closeAnnouncement(superadmin, { announcementId: coaByAdmin.id });
+    expect(closedBySuper.endsAt?.toISOString()).toBe("2026-11-28T16:00:00.000Z");
+
+    // Superadmin con muelle inexistente es rechazado
+    await expect(
+      publishAnnouncement(superadmin, {
+        title: "Muelle desconocido",
+        message: "No debería permitir un muelle inexistente.",
+        dockId: "99999999-9999-4999-8999-999999999999",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_DOCK" });
+
+    // Rol inválido es rechazado
+    await expect(
+      publishAnnouncement(
+        {
+          adminId: superadmin.adminId,
+          dockId: null,
+          actorRole: "PASSENGER" as AnnouncementActor["actorRole"],
+        },
+        {
+          title: "Rol inválido",
+          message: "No debería permitirse.",
+          dockId: "ALL",
+        },
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_ROLE" });
   });
 });

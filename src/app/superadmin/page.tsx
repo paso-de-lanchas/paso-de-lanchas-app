@@ -1,7 +1,10 @@
 import {
   AlertTriangle,
   ArrowRight,
+  BadgePercent,
   BarChart3,
+  Bell,
+  DollarSign,
   Laptop,
   Lock,
   ScrollText,
@@ -47,46 +50,50 @@ async function SuperadminDashboard() {
   const now = new Date();
   const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
-  const [pendingDevices, staffUsers, failedLogins24h, recentLogs] = await Promise.all([
-    prisma.authorizedDevice.findMany({
-      where: { status: "PENDING" },
-      orderBy: { requestedAt: "desc" },
-      take: 5,
-      select: {
-        id: true,
-        name: true,
-        requestedAt: true,
-        requestedBy: { select: { fullName: true, role: true } },
-      },
-    }),
-    prisma.user.findMany({
-      where: { role: { in: [...STAFF_ROLES] }, deletedAt: null },
-      select: {
-        id: true,
-        role: true,
-        status: true,
-        mustChangePassword: true,
-        lockedUntil: true,
-      },
-    }),
-    prisma.auditLog.count({
-      where: {
-        action: { in: ["LOGIN_FAILED", "LOGIN_REJECTED_LOCKED", "LOGIN_REJECTED_DEVICE"] },
-        createdAt: { gte: last24h },
-      },
-    }),
-    prisma.auditLog.findMany({
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 8,
-      select: {
-        id: true,
-        createdAt: true,
-        action: true,
-        details: true,
-        user: { select: { fullName: true, email: true } },
-      },
-    }),
-  ]);
+  const [pendingDevices, staffUsers, failedLogins24h, recentLogs, pendingDiscountsCount] =
+    await Promise.all([
+      prisma.authorizedDevice.findMany({
+        where: { status: "PENDING" },
+        orderBy: { requestedAt: "desc" },
+        take: 5,
+        select: {
+          id: true,
+          name: true,
+          requestedAt: true,
+          requestedBy: { select: { fullName: true, role: true } },
+        },
+      }),
+      prisma.user.findMany({
+        where: { role: { in: [...STAFF_ROLES] }, deletedAt: null },
+        select: {
+          id: true,
+          role: true,
+          status: true,
+          mustChangePassword: true,
+          lockedUntil: true,
+        },
+      }),
+      prisma.auditLog.count({
+        where: {
+          action: { in: ["LOGIN_FAILED", "LOGIN_REJECTED_LOCKED", "LOGIN_REJECTED_DEVICE"] },
+          createdAt: { gte: last24h },
+        },
+      }),
+      prisma.auditLog.findMany({
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 8,
+        select: {
+          id: true,
+          createdAt: true,
+          action: true,
+          details: true,
+          user: { select: { fullName: true, email: true } },
+        },
+      }),
+      prisma.discountRequest.count({
+        where: { status: "PENDING" },
+      }),
+    ]);
 
   let activeStaff = 0;
   let lockedStaff = 0;
@@ -415,6 +422,43 @@ async function SuperadminDashboard() {
                 <span className="flex items-center gap-2">
                   <UserCheck className="text-brand size-4" aria-hidden="true" />
                   Choferes y asignaciones
+                </span>
+                <ArrowRight className="text-ink-muted size-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/superadmin/tarifas"
+                className="border-line hover:border-brand text-ink flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <DollarSign className="text-brand size-4" aria-hidden="true" />
+                  Tarifas vigentes e historial
+                </span>
+                <ArrowRight className="text-ink-muted size-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/superadmin/descuentos"
+                className="border-line hover:border-brand text-ink flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <BadgePercent className="text-brand size-4" aria-hidden="true" />
+                  Descuentos Estudiante e INAPAM
+                </span>
+                <span className="flex items-center gap-2">
+                  {pendingDiscountsCount > 0 && (
+                    <span className="bg-sun text-ink rounded-full px-2 py-0.5 text-xs font-bold tabular-nums">
+                      {pendingDiscountsCount}
+                    </span>
+                  )}
+                  <ArrowRight className="text-ink-muted size-4" aria-hidden="true" />
+                </span>
+              </Link>
+              <Link
+                href="/superadmin/avisos"
+                className="border-line hover:border-brand text-ink flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <Bell className="text-brand size-4" aria-hidden="true" />
+                  Avisos y horario de servicio
                 </span>
                 <ArrowRight className="text-ink-muted size-4" aria-hidden="true" />
               </Link>

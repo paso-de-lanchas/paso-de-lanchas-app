@@ -6,9 +6,12 @@ export interface DockOption {
   name: string;
 }
 
+export type AnnouncementActorRole = "ADMIN" | "SUPERADMIN";
+
 export interface AnnouncementActor {
   adminId: string;
   dockId: string | null;
+  actorRole: AnnouncementActorRole;
 }
 
 export interface AnnouncementRecord {

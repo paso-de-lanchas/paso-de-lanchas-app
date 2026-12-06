@@ -16,7 +16,7 @@ import { requireRole } from "@/lib/auth/require-role";
 
 import { FareChangePanel, type FareOptionView } from "./fare-change-panel";
 
-export const metadata: Metadata = { title: "Tarifas | Administrador" };
+export const metadata: Metadata = { title: "Tarifas | Superadministrador" };
 
 const passengerCategories = [
   { value: "GENERAL" as const, label: "General" },
@@ -45,7 +45,7 @@ const shortDate = new Intl.DateTimeFormat("es-MX", {
 });
 
 async function FaresContent() {
-  await requireRole("ADMIN");
+  await requireRole("SUPERADMIN");
   const repository = prismaFareRepository(prisma);
   const now = new Date();
   const [currentFares, history, vehicleTypes] = await Promise.all([
@@ -270,7 +270,7 @@ async function FaresContent() {
   );
 }
 
-export default function FaresPage() {
+export default function SuperadminFaresPage() {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       <Suspense

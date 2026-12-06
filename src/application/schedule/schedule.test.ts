@@ -47,6 +47,7 @@ describe("setExtraService", () => {
       reason: "Cruce extraordinario nocturno",
       actorUserId: "admin-1",
       actorDockId: "dock-coa",
+      actorRole: "ADMIN",
     });
 
     expect(enabledRes.enabled).toBe(true);
@@ -59,6 +60,7 @@ describe("setExtraService", () => {
       reason: "Fin de operación extraordinaria",
       actorUserId: "admin-1",
       actorDockId: "dock-coa",
+      actorRole: "ADMIN",
     });
 
     expect(disabledRes.enabled).toBe(false);
@@ -87,6 +89,8 @@ describe("setExtraService", () => {
         enabled: true,
         reason: "   ",
         actorUserId: "admin-1",
+        actorDockId: "dock-coa",
+        actorRole: "ADMIN",
       }),
     ).rejects.toThrow(DomainError);
 
@@ -97,8 +101,9 @@ describe("setExtraService", () => {
         reason: "Motivo",
         actorUserId: "admin-1",
         actorDockId: "dock-val",
+        actorRole: "ADMIN",
       }),
-    ).rejects.toThrow(DomainError);
+    ).rejects.toMatchObject({ code: "DOCK_ACCESS_DENIED" });
 
     await expect(
       setExtraService({
@@ -107,7 +112,45 @@ describe("setExtraService", () => {
         reason: "Motivo",
         endsAt: new Date("2026-11-24T04:00:00.000Z"),
         actorUserId: "admin-1",
+        actorDockId: "dock-coa",
+        actorRole: "ADMIN",
       }),
     ).rejects.toThrow(DomainError);
+  });
+
+  it("permite al superadministrador gestionar servicio extraordinario en cualquier muelle existente y rechaza muelles inexistentes", async () => {
+    const auditLog = vi.fn(async () => undefined);
+    const repo: ScheduleRepository = {
+      dockExists: vi.fn(async (id) => id === "dock-val"),
+      listServiceHoursByDock: vi.fn(async () => []),
+      listActiveOverridesByDock: vi.fn(async () => []),
+      createOverride: vi.fn(async (input) => ({ id: "ovr-super", ...input })),
+      closeActiveOverrides: vi.fn(async () => 0),
+      getMaxBoardingMinutes: vi.fn(async () => 20),
+    };
+
+    const setExtraService = createSetExtraService(repo, fixedClock, { log: auditLog });
+
+    const res = await setExtraService({
+      dockId: "dock-val",
+      enabled: true,
+      reason: "Extensión autorizada por superadministrador",
+      actorUserId: "super-1",
+      actorDockId: null,
+      actorRole: "SUPERADMIN",
+    });
+    expect(res.enabled).toBe(true);
+    expect(res.override?.dockId).toBe("dock-val");
+
+    await expect(
+      setExtraService({
+        dockId: "dock-missing",
+        enabled: true,
+        reason: "Muelle inexistente",
+        actorUserId: "super-1",
+        actorDockId: null,
+        actorRole: "SUPERADMIN",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_DOCK" });
   });
 });
