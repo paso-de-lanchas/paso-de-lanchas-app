@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 
 import { logoutAction } from "@/app/login/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { clearStoredQrCredentials } from "@/lib/qr-storage";
+import { clearOfflineData } from "@/lib/offline-storage";
 
 const variantClass = {
   /** Enlace discreto (menús y pies de página). */
@@ -27,7 +27,7 @@ export function LogoutButton({ variant = "link" }: { variant?: keyof typeof vari
 
   function handleConfirmLogout() {
     startTransition(async () => {
-      await clearStoredQrCredentials(); // primero borrar el secreto del celular
+      await clearOfflineData(); // primero borrar del celular el QR y los datos sin conexión
       await logoutAction(); // luego cerrar sesión en el servidor
     });
   }
