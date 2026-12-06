@@ -481,3 +481,6 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Seguridad:** el service worker no guarda páginas, datos de React ni `/api`; en un celular compartido el siguiente usuario no ve el saldo del anterior. Los datos sin conexión se borran al cerrar sesión y al llegar a `/login`.
 - **Sin conexión:** la app instalada abre en `/pasajero`; si no hay red muestra primero el QR (que se calcula en el celular), luego saldo, últimos movimientos y viajes, y vuelve sola a la página real al recuperar la conexión.
 - **Corrección clave:** sin una regla `NetworkOnly` para las navegaciones del pasajero, Serwist nunca mostraba la página de respaldo.
+
+### 2026-12-06 — Mercado Pago de prueba con las credenciales nuevas
+- Mercado Pago ahora entrega las credenciales de prueba con prefijo `APP_USR-` (igual que producción). `MP_MODE="sandbox"` las acepta junto con las antiguas `TEST-`; la seguridad depende de copiar el token de «Credenciales de prueba». Con `APP_USR-` de prueba se usa el `init_point` y no se prellena el correo del pasajero para no mezclar cuentas reales y de prueba.
