@@ -23,7 +23,7 @@ import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaVesselRepository } from "@/infrastructure/fleet/prisma-vessel-repository";
 import { requireRole } from "@/lib/auth/require-role";
 
-export const metadata: Metadata = { title: "Flota | Administrador" };
+export const metadata: Metadata = { title: "Flota | Superadministrador" };
 
 const KIND_LABELS: Record<VesselKind, string> = {
   BOAT: "Lancha",
@@ -63,7 +63,7 @@ interface FlotaPageProps {
 }
 
 async function FlotaContent({ searchParams }: FlotaPageProps) {
-  await requireRole("ADMIN", "SUPERADMIN");
+  await requireRole("SUPERADMIN");
 
   const params = await searchParams;
   const kindFilter = VESSEL_KINDS.includes(params.kind as VesselKind)
@@ -107,7 +107,7 @@ async function FlotaContent({ searchParams }: FlotaPageProps) {
         </div>
 
         <Link
-          href="/admin/flota/nueva"
+          href="/superadmin/flota/nueva"
           className="pressable bg-brand-accent hover:bg-brand inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-xs"
         >
           <Plus className="size-4" aria-hidden="true" />
@@ -126,9 +126,9 @@ async function FlotaContent({ searchParams }: FlotaPageProps) {
             href={
               statusFilter === item.status
                 ? kindFilter
-                  ? `/admin/flota?kind=${kindFilter}`
-                  : "/admin/flota"
-                : `/admin/flota?status=${item.status}${kindFilter ? `&kind=${kindFilter}` : ""}`
+                  ? `/superadmin/flota?kind=${kindFilter}`
+                  : "/superadmin/flota"
+                : `/superadmin/flota?status=${item.status}${kindFilter ? `&kind=${kindFilter}` : ""}`
             }
             className={`border-line hover:border-brand rounded-2xl border bg-white p-4 shadow-xs transition-colors ${
               statusFilter === item.status ? "ring-brand ring-2" : ""
@@ -191,7 +191,7 @@ async function FlotaContent({ searchParams }: FlotaPageProps) {
 
         {kindFilter || statusFilter ? (
           <Link
-            href="/admin/flota"
+            href="/superadmin/flota"
             className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 items-center rounded-xl border bg-white px-4 text-sm font-semibold"
           >
             Limpiar filtros
@@ -297,7 +297,7 @@ async function FlotaContent({ searchParams }: FlotaPageProps) {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <Link
-                        href={`/admin/flota/${vessel.id}`}
+                        href={`/superadmin/flota/${vessel.id}`}
                         className="border-line-strong text-brand hover:bg-surface inline-flex min-h-9 items-center rounded-xl border bg-white px-3 text-xs font-bold whitespace-nowrap"
                       >
                         Gestionar

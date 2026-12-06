@@ -13,7 +13,7 @@ import {
 import { PrismaDriverRepository } from "@/infrastructure/drivers/prisma-driver.repository";
 import { requireRole } from "@/lib/auth/require-role";
 
-export const metadata: Metadata = { title: "Choferes | Administrador" };
+export const metadata: Metadata = { title: "Choferes | Superadministrador" };
 
 interface ChoferesPageProps {
   searchParams: Promise<{ q?: string }>;
@@ -40,7 +40,7 @@ function getInitials(fullName: string): string {
 }
 
 async function DriversListContent({ searchParams }: ChoferesPageProps) {
-  await requireRole("ADMIN", "SUPERADMIN");
+  await requireRole("SUPERADMIN");
 
   const params = await searchParams;
   const query = params.q?.trim() ?? "";
@@ -69,7 +69,7 @@ async function DriversListContent({ searchParams }: ChoferesPageProps) {
         </div>
 
         <Link
-          href="/admin/flota"
+          href="/superadmin/flota"
           className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 items-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold"
         >
           <Ship className="size-4" aria-hidden="true" />
@@ -133,7 +133,7 @@ async function DriversListContent({ searchParams }: ChoferesPageProps) {
 
         {query ? (
           <Link
-            href="/admin/choferes"
+            href="/superadmin/choferes"
             className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 items-center rounded-xl border bg-white px-4 text-sm font-semibold"
           >
             Limpiar
@@ -225,7 +225,7 @@ async function DriversListContent({ searchParams }: ChoferesPageProps) {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <Link
-                        href={`/admin/choferes/${driver.id}`}
+                        href={`/superadmin/choferes/${driver.id}`}
                         className="border-line-strong text-brand hover:bg-surface inline-flex min-h-9 items-center rounded-xl border bg-white px-3 text-xs font-bold"
                       >
                         Gestionar

@@ -10,7 +10,7 @@ import { requireRole } from "@/lib/auth/require-role";
 
 import { DriverDetailClient, type DriverDetailView } from "./driver-detail-client";
 
-export const metadata: Metadata = { title: "Detalle de chofer | Administrador" };
+export const metadata: Metadata = { title: "Detalle de chofer | Superadministrador" };
 
 const dateTimeFormat = new Intl.DateTimeFormat("es-MX", {
   timeZone: "America/Mexico_City",
@@ -23,7 +23,7 @@ interface ChoferDetailPageProps {
 }
 
 async function DriverDetailContent({ params }: ChoferDetailPageProps) {
-  await requireRole("ADMIN", "SUPERADMIN");
+  await requireRole("SUPERADMIN");
 
   const { id } = await params;
   const getDetail = createGetDriverDetail(new PrismaDriverRepository());
@@ -93,7 +93,7 @@ async function DriverDetailContent({ params }: ChoferDetailPageProps) {
         </div>
 
         <Link
-          href="/admin/choferes"
+          href="/superadmin/choferes"
           className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 items-center rounded-xl border bg-white px-4 text-sm font-semibold"
         >
           ← Volver a choferes

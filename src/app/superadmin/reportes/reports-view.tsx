@@ -57,7 +57,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
     if (report.scope.canSelectDock && dock) {
       params.set("dockId", dock);
     }
-    router.push(`/admin/reportes?${params.toString()}`);
+    router.push(`/superadmin/reportes?${params.toString()}`);
   }
 
   const exportParams = new URLSearchParams({ preset: report.range.preset });
@@ -68,7 +68,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
   if (report.scope.canSelectDock && report.scope.dockId) {
     exportParams.set("dockId", report.scope.dockId);
   }
-  const exportUrl = `/api/admin/reportes/export.csv?${exportParams.toString()}`;
+  const exportUrl = `/api/superadmin/reportes/export.csv?${exportParams.toString()}`;
 
   const presets: Array<{ id: ReportPreset; label: string }> = [
     { id: "today", label: "Hoy" },
@@ -102,14 +102,14 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
     {
       label: "Saldo (QR)",
       cents: report.kpis.balanceRevenueCents,
-      color: "#0b3c5d",
+      color: "var(--brand)",
       pct:
         paymentTotal > 0 ? Math.round((report.kpis.balanceRevenueCents / paymentTotal) * 100) : 0,
     },
     {
       label: "Efectivo taquilla",
       cents: report.kpis.cashTicketRevenueCents,
-      color: "#0b5e70",
+      color: "var(--brand-accent)",
       pct:
         paymentTotal > 0
           ? Math.round((report.kpis.cashTicketRevenueCents / paymentTotal) * 100)
@@ -118,7 +118,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
     {
       label: "Recargas en línea",
       cents: report.kpis.onlineTopUpCents,
-      color: "#0a88b8",
+      color: "var(--sea)",
       pct: paymentTotal > 0 ? Math.round((report.kpis.onlineTopUpCents / paymentTotal) * 100) : 0,
     },
   ];
@@ -372,7 +372,14 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                     const yTop = 165 - totalH;
                     return (
                       <g key={day.dateKey}>
-                        <rect x={x} y={yTop} width={barW} height={balanceH} rx={4} fill="#0b3c5d">
+                        <rect
+                          x={x}
+                          y={yTop}
+                          width={barW}
+                          height={balanceH}
+                          rx={4}
+                          fill="var(--brand)"
+                        >
                           <title>{`${day.label}: Saldo ${formatPesos(day.balanceCents)}`}</title>
                         </rect>
                         {cashH > 0 && (
@@ -382,7 +389,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                             width={barW}
                             height={cashH}
                             rx={3}
-                            fill="#0a88b8"
+                            fill="var(--sea)"
                           >
                             <title>{`${day.label}: Efectivo ${formatPesos(day.cashCents)}`}</title>
                           </rect>
@@ -413,17 +420,11 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
               </div>
               <div className="text-ink-muted flex flex-wrap gap-4 text-xs">
                 <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="inline-block size-3 rounded-sm bg-[#0b3c5d]"
-                    aria-hidden="true"
-                  />
+                  <span className="bg-brand inline-block size-3 rounded-sm" aria-hidden="true" />
                   Saldo (QR)
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="inline-block size-3 rounded-sm bg-[#0a88b8]"
-                    aria-hidden="true"
-                  />
+                  <span className="bg-sea inline-block size-3 rounded-sm" aria-hidden="true" />
                   Efectivo taquilla
                 </span>
               </div>
@@ -492,7 +493,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                           width={barW}
                           height={barH}
                           rx={4}
-                          fill={isPeak ? "#f5ad0a" : "#0b5e70"}
+                          fill={isPeak ? "var(--sun)" : "var(--brand-accent)"}
                         >
                           <title>{`${h.label}: ${h.passengers} pasajeros (${h.trips} salidas)`}</title>
                         </rect>
@@ -530,10 +531,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                   </strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="inline-block size-3 rounded-sm bg-[#f5ad0a]"
-                    aria-hidden="true"
-                  />
+                  <span className="bg-sun inline-block size-3 rounded-sm" aria-hidden="true" />
                   Mayor demanda
                 </span>
               </div>
@@ -585,9 +583,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                   offset += width;
                   return (
                     <rect key={seg.label} x={x} y={0} width={width} height={32} fill={seg.color}>
-                      <title>
-                        {seg.label}: {formatPesos(seg.cents)} ({seg.pct}%)
-                      </title>
+                      <title>{`${seg.label}: ${formatPesos(seg.cents)} (${seg.pct}%)`}</title>
                     </rect>
                   );
                 });

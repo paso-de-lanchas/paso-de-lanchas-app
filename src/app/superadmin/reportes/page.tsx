@@ -16,7 +16,7 @@ import { requireRole } from "@/lib/auth/require-role";
 
 import { ReportsView } from "./reports-view";
 
-export const metadata: Metadata = { title: "Reportes · Administración" };
+export const metadata: Metadata = { title: "Reportes | Superadministrador" };
 
 interface ReportesPageProps {
   searchParams: Promise<{
@@ -28,7 +28,7 @@ interface ReportesPageProps {
 }
 
 async function ReportesContent({ searchParams }: ReportesPageProps) {
-  const user = await requireRole("ADMIN", "SUPERADMIN");
+  const user = await requireRole("SUPERADMIN");
   const params = await searchParams;
   const dbUser = await prisma.user.findUnique({
     where: { id: user.id },

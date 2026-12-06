@@ -11,11 +11,11 @@ import { createVesselAction } from "../actions";
 import { VesselForm } from "../vessel-form";
 
 export const metadata: Metadata = {
-  title: "Nueva embarcación | Administrador",
+  title: "Nueva embarcación | Superadministrador",
 };
 
 async function NewVesselContent() {
-  await requireRole("ADMIN", "SUPERADMIN");
+  await requireRole("SUPERADMIN");
 
   const repo = new PrismaVesselRepository(prisma);
   const vehicleTypes = await repo.listVehicleTypes();
@@ -31,7 +31,7 @@ async function NewVesselContent() {
         </div>
 
         <Link
-          href="/admin/flota"
+          href="/superadmin/flota"
           className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 items-center rounded-xl border bg-white px-4 text-sm font-semibold"
         >
           ← Volver a flota

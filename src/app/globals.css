@@ -36,6 +36,15 @@
   --primary: var(--brand);
 }
 
+/* Tema morado para Superadministración: reasigna las variables de marca sin duplicar vistas.
+   --brand-accent (#5b4590) mantiene contraste 7.78:1 sobre blanco y 7.16:1 sobre --surface (AAA). */
+.theme-super {
+  --brand: var(--super);
+  --brand-hover: var(--super-hover);
+  --brand-accent: #5b4590;
+  --primary: var(--super);
+}
+
 @theme inline {
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);

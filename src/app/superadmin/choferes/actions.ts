@@ -27,7 +27,7 @@ export async function updateDriverAction(
   _prevState: DriverActionState,
   formData: FormData,
 ): Promise<DriverActionState> {
-  const actor = await assertRole("ADMIN", "SUPERADMIN");
+  const actor = await assertRole("SUPERADMIN");
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -58,8 +58,8 @@ export async function updateDriverAction(
     return { error: "No se pudieron guardar los datos del chofer.", success: null };
   }
 
-  revalidatePath("/admin/choferes");
-  revalidatePath(`/admin/choferes/${driverId}`);
+  revalidatePath("/superadmin/choferes");
+  revalidatePath(`/superadmin/choferes/${driverId}`);
   return { error: null, success: "Datos del chofer actualizados correctamente." };
 }
 
@@ -68,7 +68,7 @@ export async function assignDriverAction(
   _prevState: DriverActionState,
   formData: FormData,
 ): Promise<DriverActionState> {
-  const actor = await assertRole("ADMIN", "SUPERADMIN");
+  const actor = await assertRole("SUPERADMIN");
   const vesselId = String(formData.get("vesselId") ?? "").trim();
 
   if (!vesselId) {
@@ -99,9 +99,9 @@ export async function assignDriverAction(
     return { error: "No se pudo asignar el chofer a la embarcación.", success: null };
   }
 
-  revalidatePath("/admin/choferes");
-  revalidatePath(`/admin/choferes/${driverId}`);
-  revalidatePath(`/admin/flota/${vesselId}`);
+  revalidatePath("/superadmin/choferes");
+  revalidatePath(`/superadmin/choferes/${driverId}`);
+  revalidatePath(`/superadmin/flota/${vesselId}`);
   revalidatePath("/admin/operacion");
   return { error: null, success: "Chofer asignado a la embarcación." };
 }
@@ -110,7 +110,7 @@ export async function unassignDriverAction(
   driverId: string,
   assignmentId: string,
 ): Promise<DriverActionState> {
-  const actor = await assertRole("ADMIN", "SUPERADMIN");
+  const actor = await assertRole("SUPERADMIN");
 
   const parsed = unassignInputSchema.safeParse({ driverId, assignmentId });
   if (!parsed.success) {
@@ -173,15 +173,15 @@ export async function unassignDriverAction(
       return unassigned;
     });
 
-    revalidatePath("/admin/choferes");
-    revalidatePath(`/admin/choferes/${parsed.data.driverId}`);
-    revalidatePath(`/admin/flota/${record.vesselId}`);
+    revalidatePath("/superadmin/choferes");
+    revalidatePath(`/superadmin/choferes/${parsed.data.driverId}`);
+    revalidatePath(`/superadmin/flota/${record.vesselId}`);
     revalidatePath("/admin/operacion");
     return { error: null, success: "Asignación retirada correctamente." };
   } catch (err) {
     if (err instanceof DomainError) {
-      revalidatePath("/admin/choferes");
-      revalidatePath(`/admin/choferes/${parsed.data.driverId}`);
+      revalidatePath("/superadmin/choferes");
+      revalidatePath(`/superadmin/choferes/${parsed.data.driverId}`);
       const message =
         err.code === "ASSIGNMENT_ALREADY_UNASSIGNED"
           ? "Esta asignación ya se había retirado."
