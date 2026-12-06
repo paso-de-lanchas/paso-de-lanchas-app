@@ -29,6 +29,8 @@ const serverEnvSchema = z
     MP_ACCESS_TOKEN: z.preprocess(emptyToUndefined, z.string().trim().optional()),
     MP_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().trim().optional()),
     BLOB_READ_WRITE_TOKEN: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    // Conexión nueva de Vercel Blob: Vercel crea BLOB_STORE_ID y autentica con OIDC (sin token).
+    BLOB_STORE_ID: z.preprocess(emptyToUndefined, z.string().trim().optional()),
     SENTRY_DSN: z.string().optional(),
   })
   .superRefine((data, ctx) => {

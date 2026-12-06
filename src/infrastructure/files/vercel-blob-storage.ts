@@ -21,7 +21,15 @@ async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffe
  * Usa nombres aleatorios (UUID) por carpeta (credentials/, vehicles/, profiles/), sin datos personales.
  */
 export class VercelBlobStorage implements FileStorage {
-  constructor(private readonly token: string) {}
+  /**
+   * @param token BLOB_READ_WRITE_TOKEN. Sin él, @vercel/blob usa OIDC con BLOB_STORE_ID (la forma
+   * en que Vercel conecta ahora los Blob Stores).
+   */
+  constructor(private readonly token?: string) {}
+
+  private get auth(): { token?: string } {
+    return this.token ? { token: this.token } : {};
+  }
 
   async put(input: PutFileInput): Promise<{ pathname: string }> {
     const pathname = `${input.folder}/${randomUUID()}${input.extension}`;
@@ -29,7 +37,7 @@ export class VercelBlobStorage implements FileStorage {
       access: "private",
       contentType: input.contentType,
       addRandomSuffix: false,
-      token: this.token,
+      ...this.auth,
     });
     return { pathname: result.pathname };
   }
@@ -39,7 +47,7 @@ export class VercelBlobStorage implements FileStorage {
     try {
       const result = await get(pathname, {
         access: "private",
-        token: this.token,
+        ...this.auth,
       });
       if (!result || result.statusCode !== 200 || !result.stream) return null;
       const buffer = await streamToBuffer(result.stream);
@@ -55,7 +63,7 @@ export class VercelBlobStorage implements FileStorage {
   async delete(pathname: string): Promise<void> {
     if (!isSafeStoragePathname(pathname)) return;
     try {
-      await del(pathname, { token: this.token });
+      await del(pathname, this.auth);
     } catch {
       // Si ya no existe en el Blob Store, continuamos sin error.
     }
