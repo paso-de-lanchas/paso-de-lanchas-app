@@ -12,6 +12,7 @@ import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { intRangeSchema } from "@/domain/shared/validators";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 import { requireRole } from "@/lib/auth/require-role";
+import { OfflineSnapshot } from "@/components/offline-snapshot";
 
 import { PassengerPageHeader } from "../passenger-page-header";
 import { TransactionHistory, type WalletTransactionRowView } from "./transaction-history";
@@ -206,6 +207,31 @@ async function PassengerWalletContent({ searchParams }: PassengerWalletPageProps
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-6">
+      <OfflineSnapshot
+        userId={passenger.id}
+        kind="balance"
+        data={{
+          balanceCents: balance.balanceCents,
+          belowGeneralFare: balance.belowGeneralFare,
+          currentGeneralFareCents: balance.currentGeneralFareCents,
+        }}
+      />
+      {history.page === 1 && activeFilter === "ALL" && (
+        <OfflineSnapshot
+          userId={passenger.id}
+          kind="wallet-history"
+          data={{
+            items: history.items.map((item) => ({
+              id: item.id,
+              typeLabel: buildTitle(item),
+              createdAtIso: item.createdAt.toISOString(),
+              reason: item.reason ?? null,
+              dockName: item.dockName ?? null,
+              amountCents: item.amountCents,
+            })),
+          }}
+        />
+      )}
       {/* Encabezado */}
       <PassengerPageHeader title="Mi saldo" />
 

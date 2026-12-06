@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useActionState, useRef } from "react";
+import { useActionState, useEffect, useRef } from "react";
 
 import {
   FormAlert,
@@ -14,10 +14,17 @@ import {
 } from "@/components/form-fields";
 import { PasswordInput } from "@/components/forms/password-input";
 import { useFormValidity } from "@/components/forms/use-form-validity";
+import { clearOfflineData } from "@/lib/offline-storage";
 
 import { loginAction, type LoginState } from "./actions";
 
 export function LoginForm() {
+  // Segundo seguro (PWA): si la sesión venció sin cerrar sesión, al llegar al login se borra del
+  // celular lo guardado para usar sin conexión (QR y última información del pasajero).
+  useEffect(() => {
+    void clearOfflineData();
+  }, []);
+
   const searchParams = useSearchParams();
   const next = searchParams.get("next") ?? "";
   const verificationParam = searchParams.get("verificacion");

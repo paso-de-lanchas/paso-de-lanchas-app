@@ -1,3 +1,4 @@
+import { SerwistProvider } from "@serwist/turbopack/react";
 import type { Metadata, Viewport } from "next";
 import { Atkinson_Hyperlegible, Space_Grotesk } from "next/font/google";
 import "./globals.css";
@@ -29,13 +30,21 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+const pwaEnabled = process.env.NODE_ENV === "production";
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es-MX"
       className={`${bodyFont.variable} ${headingFont.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        {pwaEnabled ? (
+          <SerwistProvider swUrl="/serwist/sw.js">{children}</SerwistProvider>
+        ) : (
+          children
+        )}
+      </body>
     </html>
   );
 }

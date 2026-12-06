@@ -10,6 +10,7 @@ import { requireRole } from "@/lib/auth/require-role";
 
 import { NotificationBell } from "../notification-bell";
 import { formatTripDate } from "./format-trip-date";
+import { OfflineSnapshot } from "@/components/offline-snapshot";
 
 export const metadata: Metadata = { title: "Mis viajes" };
 
@@ -37,6 +38,25 @@ async function MyTripsContent({ searchParams }: MyTripsPageProps) {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6">
+      {result.page === 1 && (
+        <OfflineSnapshot
+          userId={sessionUser.id}
+          kind="trips"
+          data={{
+            totalItems: result.totalItems,
+            items: result.items.map((trip) => ({
+              id: trip.id,
+              route: `${trip.originDockName} → ${trip.destinationDockName}`,
+              statusLabel: formatTripStatus(trip.status),
+              vesselLabel: `${trip.vesselName} (${trip.vesselKind === "FERRY" ? "Transbordador" : "Lancha"})`,
+              seatNumber: trip.seatNumber,
+              vehiclePlate: trip.vehiclePlate ?? null,
+              createdAtIso: trip.createdAtIso,
+              formattedAmount: trip.formattedAmount,
+            })),
+          }}
+        />
+      )}
       <header className="flex items-start justify-between gap-3">
         <div>
           <Link href="/pasajero" className="text-brand text-xs font-bold hover:underline">

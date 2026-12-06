@@ -231,6 +231,15 @@ repositorio:
   Navegación final del admin: `Inicio · Operación diaria (Taquilla, Operación, Recargas, Corte de caja) · Gestión
   (Descuentos) · Análisis (Mapa en vivo)`. Tablero `/superadmin` con accesos a Tarifas, Descuentos (con conteo de
   pendientes) y Avisos y horario.
+- **PWA instalable y modo sin conexión (issue #76, Diego; integrada el 2026-12-06):** manifiesto que abre en
+  `/pasajero` e íconos generados del logo oficial (`public/icons/`). El service worker (Serwist 9.6.0 con
+  `@serwist/turbopack`, solo en producción) **no guarda páginas, datos de React ni `/api`**: precarga solo archivos
+  estáticos, íconos y `/~offline` (lista permitida en `src/lib/pwa/cache-rules.ts`). Las páginas del pasajero pasan por
+  una regla `NetworkOnly` que no guarda nada y solo existe para que, si la red falla, se muestre `/~offline`: primero el
+  QR (con nombre, categoría y tarifa de `qr:meta:<usuario>`), luego saldo, los 5 movimientos más recientes y viajes,
+  leídos de IndexedDB (`src/lib/offline-storage.ts`, claves `snap:*`); al volver la conexión se recarga sola. Los datos se
+  borran al cerrar sesión y también al llegar a `/login` (sesión vencida). Para probarlo: `npm run build && npm run start`
+  en Chrome (el navegador integrado de la app de Claude no registra service workers).
 
 ## Stack (versiones instaladas)
 
@@ -243,7 +252,10 @@ repositorio:
   **@vercel/blob 2.9.0** (almacenamiento privado de credenciales, vehículos y fotos de perfil),
   **nodemailer 10.3** (correo SMTP), **html5-qrcode 2.3.8** (lector de cámara de la taquilla) y
   **maplibre-gl 6.18.0** (mapa en vivo; su worker se copia a `public/vendor/` antes de `dev` y `build`).
-  Pendientes de instalar por su módulo: Serwist (Diego), shadcn/ui (Diego/José).
+  Pendiente de instalar por su módulo: shadcn/ui (Diego/José).
+- **PWA:** **Serwist 9.6.0** con `@serwist/turbopack` (el proyecto compila con Turbopack, no con webpack), versiones
+  exactas en `package.json`. El service worker se sirve desde `src/app/serwist/[path]/route.ts` y se registra solo en
+  producción. Íconos generados del logo oficial en `public/icons/`.
   **Login propio sin librería** (ADR 0002 aceptada): Argon2 + sesiones en la tabla `sessions`.
 - Tiempo real por consultas periódicas (5–10 s). Hosting: **Vercel** + **Neon**. CI: **GitHub Actions**
   (`.github/workflows/ci.yml`).
@@ -253,6 +265,7 @@ repositorio:
   **obligatoria en producción** (`src/lib/env.ts`). Se genera con
   `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. No cambiarla con credenciales ya
   emitidas: dejarían de poder descifrarse. Debe existir también en Vercel.
+  
 
 ## Estructura (arquitectura limpia dentro de Next.js)
 
@@ -310,6 +323,7 @@ npm run check              lint + tipos + pruebas (córrelo antes de cada PR)
 npm run test:coverage      pruebas con cobertura (mínimo 80 % en domain/application)
 npm run test:e2e           Playwright (primera vez: npx playwright install chromium)
 npm run format             Prettier
+npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm run dev` el service worker no se registra)
 ```
 
 ## Bitácora de cambios
@@ -382,6 +396,9 @@ npm run format             Prettier
 | 2026-12-04 | Omar (con Claude y Antigravity) | Ronda B de rediseño del pasajero: barra del QR con ola de agua animada (`.qr-wave`, ámbar en ≤ 5 s, quieta en reduced-motion); `BoatButton`/`BoatLink` con silueta de casco de lancha en `SubmitButton` y `"Mostrar mi QR"`; `useFormValidity` con botón gris deshabilitado y texto de ayuda hasta completar campos obligatorios en login, registro, recuperar, restablecer, cambiar contraseña, vehículos y Mi cuenta; enlace único `"Ir a Mi cuenta"` en `/pasajero`, retiro del pie y sección `"Seguridad"` en `/pasajero/cuenta`; campana `NotificationBell` arriba a la derecha en encabezados del pasajero y barra inferior de 5 ítems con QR destacado al centro (`featured` en `BottomNav`); botón `"Ampliar mapa"` con `<dialog>` modal nativo y `map.resize()`; catálogo puro de marcas/modelos en México (`vehicle-catalog.ts`), 10 carrocerías SVG en `VehicleIcon`, `CatalogCombobox` accesible con opción libre y pruebas Vitest/Playwright actualizadas |
 | 2026-12-05 | Omar (con Claude y Antigravity) | Superadministración con gestión y análisis (bloque 1): alcance `.theme-super` en `globals.css` y migración de colores fijos en gráficas SVG de reportes a variables CSS; extracción de `SideNav` (`src/components/navigation/side-nav.tsx`) compartido entre `AdminNav` y `SuperadminNav`; marco de `/superadmin` con barra superior delgada morada y barra lateral agrupada (`Inicio · Gestión · Análisis · Sistema`); traslado de Flota, Choferes y Reportes (`/superadmin/{flota,choferes,reportes}` y `/api/superadmin/reportes/export.csv`) a rol exclusivo `SUPERADMIN` con `redirects()` permanentes en `next.config.ts`; vista compartida `StaffLiveMapView` para `/admin/mapa` (`ADMIN`) y `/superadmin/mapa` (`SUPERADMIN`); pruebas E2E (`flota.spec.ts`, `reportes.spec.ts`) e inventarios actualizados |
 | 2026-12-05 | Omar (con Claude y Antigravity) | Superadministración con gestión y análisis (bloque 2): `actorRole: "ADMIN" | "SUPERADMIN"` y validación de muelle existente en avisos y horarios (`publishAnnouncement`, `closeAnnouncement`, `updateServiceHours`, `setServiceSuspension`, `setExtraService`); traslado de Tarifas (`/superadmin/tarifas`) y Avisos y horario (`/superadmin/avisos` con selector de muelle `?muelle=` y destino «General» o cualquier muelle) con `redirects()` permanentes en `next.config.ts`; Descuentos compartido (`src/components/discounts/`) en `/admin/descuentos` y `/superadmin/descuentos` con búsqueda en servidor por nombre/correo (`?q=`, 2–80 caracteres); actualización de `AdminNav`, `SuperadminNav`, tablero `/superadmin`, pruebas Vitest y E2E (`avisos.spec.ts`, `notificaciones.spec.ts`, `descuentos.spec.ts`) |
+| 2026-11-29 | Diego (con Claude) | Terminar viaje (#49): composeFinishTrip arma `finishTrip` con `createReturnDeparture` (#46); acciones del chofer y del admin; botón con confirmación (`TripActionButton`); prueba de integración de punta a punta |
+| 2026-12-03 | Diego (con Claude) | PWA (#76): manifiesto e íconos (RF-125); Serwist con `@serwist/turbopack` (versiones exactas) que solo guarda archivos estáticos (`src/lib/pwa/cache-rules.ts`, con pruebas); la última información sin conexión vive en IndexedDB por usuario (`src/lib/offline-storage.ts`: saldo, movimientos y viajes de la primera página) y se borra al cerrar sesión; página `/sin-conexion` con saldo, movimientos, viajes y QR, y aviso "Sin conexión" en el layout del pasajero (RF-126); recarga sola al volver la conexión (RF-127); el service worker solo se registra en producción |
+| 2026-12-06 | Omar (con Claude) | Integración de la PWA de Diego (#97) con `develop`: conflictos resueltos conservando `qr-storage.ts` (credencial, preferencias y vehículos) y `offline-storage.ts` para los datos nuevos; `/~offline` arma el QR rediseñado con `qr:meta:<usuario>` y lo muestra primero; regla `NetworkOnly` para navegaciones del pasajero (sin ella el respaldo nunca se mostraba); `start_url` `/pasajero`; versión de la precarga con `VERCEL_GIT_COMMIT_SHA` o `git rev-parse` sin salto de línea; se quitan `esbuild-wasm` y `navigationPreload`; íconos del logo oficial; borrado de datos sin conexión al llegar a `/login`; `connection-banner.tsx`; instantánea de movimientos solo en la página 1 sin filtro |
 
 ## Registro de errores y soluciones
 
@@ -426,7 +443,11 @@ npm run format             Prettier
 | 2026-12-04 | La bitácora y el inicio del superadmin mostraban acciones en crudo (p. ej. `TRIP_FINISHED_RETURN_QUEUED`) | `AUDIT_ACTION_LABELS` usaba nombres que el código no escribe (`DRIVER_ASSIGNED`, `DISCOUNT_REQUEST_APPROVED`) y le faltaban 10 acciones reales | Se agregaron con su categoría y una prueba que revisa cada una; al crear una acción de bitácora nueva, agrégala al mapa en `src/domain/audit/audit-log.ts` |
 | 2026-12-04 | Con el botón deshabilitado hasta que el formulario sea válido, el login quedaba gris tras el autocompletado del navegador | Chrome/Safari rellenan sin disparar `input` | `input:-webkit-autofill` lanza una animación `autofill-detect` (en `globals.css`) y `useFormValidity` escucha `animationstart` y `focusin` |
 | 2026-12-04 | Tras reiniciar la computadora, Playwright falla en pruebas distintas (`toHaveURL` sin navegar) | `next dev` compila cada página la primera vez y tarda más que la espera de la prueba | Arrancar `npm run dev` antes y abrir las páginas principales una vez; luego correr la suite (Playwright reutiliza el servidor) |
-
+| 2026-12-06 | Sin conexión, la página del pasajero mostraba el error del navegador en vez de `/~offline` | Serwist solo aplica `fallbacks` a peticiones que atiende alguna regla de `runtimeCaching`, y no había regla para navegaciones | Regla `NetworkOnly` (no guarda nada) para las navegaciones de `/pasajero` en `src/app/sw.ts` |
+| 2026-12-06 | El service worker no se registra en el navegador integrado de la app de Claude ("unknown error when fetching the script") | Ese navegador no admite service workers | Probar la PWA en Chrome o con un Chromium de Playwright (`launchPersistentContext`), con `npm run build && npm run start` |
+| 2026-12-03 | `Property 'url' does not exist on type 'HandlerDidErrorCallbackParam'` en `sw.ts` | El `matcher` de `fallbacks` recibe `{ request, error, event, state }`; solo el de `runtimeCaching` trae `url` | En `fallbacks`, usar `new URL(request.url).pathname` |
+| 2026-12-03 | Los cambios no se reflejan en `npm run dev` después de probar la PWA | El service worker registrado con `npm run start` en el mismo origen (`localhost:3000`) sigue sirviendo archivos de su caché | DevTools → Application → Service Workers → Unregister y Clear site data |
+| 2026-12-03 | `zsh: no matches found` con `src/app/serwist/[path]` | zsh interpreta `[...]` como patrón de archivos | Poner la ruta entre comillas |
 
 ## Datos pendientes de confirmar en campo
 
