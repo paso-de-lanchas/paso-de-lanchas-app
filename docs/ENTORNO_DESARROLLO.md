@@ -408,10 +408,13 @@ guardan con `access: "private"` mediante `@vercel/blob` y solo se sirven por rut
   `BLOB_READ_WRITE_TOKEN`. Cuando la variable no existe y `NODE_ENV !== "production"`, la app usa
   `LocalFileStorage` en la carpeta `uploads/` (ignorada por `.gitignore`).
 - **En producción (Vercel):** el sistema de archivos de Vercel es efímero y de solo lectura, por lo
-  que en producción sin `BLOB_READ_WRITE_TOKEN` la subida falla con un mensaje claro. Para activarlo:
+  que en producción sin `BLOB_STORE_ID` ni `BLOB_READ_WRITE_TOKEN` la subida falla con un mensaje claro.
+  Para activarlo:
   1. Entra a tu proyecto en **Vercel → Storage → Create Database → Blob → Create**.
   2. Elige un nombre (p. ej. `paso-de-lanchas-private`) y **conéctalo al proyecto** (`Production` y
-     `Preview`). Vercel agrega automáticamente `BLOB_READ_WRITE_TOKEN` a las variables de entorno.
+     `Preview`), con acceso **Private**. Vercel agrega automáticamente **`BLOB_STORE_ID`** (la conexión
+     actual, que se autentica con el token OIDC del despliegue, sin secreto guardado) o, en
+     conexiones antiguas, `BLOB_READ_WRITE_TOKEN`. La app acepta cualquiera de las dos.
   3. Vuelve a desplegar si ya había un despliegue activo.
 - **Privacidad (LFPDPPP):** los archivos se guardan bajo `credentials/`, `vehicles/` y `profiles/`
   con nombres UUID aleatorios sin datos personales. Al aprobar, rechazar o vencer una credencial,

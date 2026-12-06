@@ -50,10 +50,20 @@ describe("LocalFileStorage y resolveFileStorage", () => {
     expect(await storage.getBuffer("../package.json")).toBeNull();
   });
 
-  it("falla con mensaje claro en producción sin BLOB_READ_WRITE_TOKEN", () => {
+  it("falla con mensaje claro en producción sin BLOB_STORE_ID ni BLOB_READ_WRITE_TOKEN", () => {
     expect(() => resolveFileStorage({ blobToken: undefined, nodeEnv: "production" })).toThrow(
-      /BLOB_READ_WRITE_TOKEN/,
+      /BLOB_STORE_ID o BLOB_READ_WRITE_TOKEN/,
     );
+  });
+
+  it("elige VercelBlobStorage con OIDC cuando Vercel solo creó BLOB_STORE_ID", () => {
+    expect(
+      resolveFileStorage({
+        blobToken: undefined,
+        blobStoreId: "store_test123",
+        nodeEnv: "production",
+      }),
+    ).toBeInstanceOf(VercelBlobStorage);
   });
 
   it("elige VercelBlobStorage cuando hay token y LocalFileStorage en desarrollo sin token", () => {
