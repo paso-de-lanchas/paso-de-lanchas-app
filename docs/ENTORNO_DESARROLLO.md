@@ -418,10 +418,33 @@ guardan con `access: "private"` mediante `@vercel/blob` y solo se sirven por rut
   el archivo se conserva mientras el equipo/PO define el plazo formal de retención y borrado
   conforme a LFPDPPP.
 
+### 4.5 bis Cobros de prueba en Vercel (Mercado Pago sin dinero real)
+
+Por defecto la app corre en modo prueba (`MP_MODE="sandbox"`). **Desde 2026 Mercado Pago entrega las
+credenciales de prueba con el prefijo `APP_USR-`** (el mismo que producción; son de la cuenta vendedora
+de prueba que se crea con la aplicación), así que el prefijo ya no distingue prueba de producción:
+en `sandbox` se aceptan `APP_USR-` y los antiguos `TEST-`. **Copia siempre el token de «Credenciales de
+prueba»**: un token de producción con `MP_MODE="sandbox"` cobraría dinero real.
+
+1. En la aplicación (**API de Preferences**, Checkout Pro) copia el Access Token de **Credenciales de
+   prueba**.
+2. *Webhooks → Configurar notificaciones → Modo de prueba*: URL `<APP_URL>/api/payments/webhook`, solo
+   el evento **Pagos (legacy)** (tipo `payment`), y copia la clave secreta.
+3. *Cuentas de prueba*: crea una cuenta **Comprador** de México.
+4. En Vercel (Production y/o Preview): `MP_MODE="sandbox"`, `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` y
+   `APP_URL` con la URL HTTPS; vuelve a desplegar.
+5. Recarga como pasajero, inicia sesión en Mercado Pago con la cuenta compradora de prueba y paga con
+   una tarjeta de prueba (Mastercard `5474 9254 3267 0366` o Visa `4075 5957 1648 3764`, CVV `123`,
+   `11/30`). El nombre del titular decide el resultado: `APRO` aprobado, `CONT` pendiente, `OTHE`
+   rechazado.
+
+Con credenciales `APP_USR-` de prueba el pasajero va al `init_point` normal (los pagos son de prueba
+porque el vendedor es de prueba); con las antiguas `TEST-` va al `sandbox_init_point`. En modo prueba
+no se prellena el correo del pasajero, porque Mercado Pago rechaza mezclar cuentas reales y de prueba.
+
 ### 4.6 Cobrar con dinero real (Mercado Pago en producción)
 
-Por defecto la app corre en modo prueba (`MP_MODE="sandbox"`), donde exige un token `TEST-` y usa
-`sandbox_init_point`. Para cobrar dinero real en producción sigue estos pasos:
+Para cobrar dinero real en producción sigue estos pasos:
 
 1. **Activa tu cuenta de Mercado Pago para cobrar:** completa la verificación de identidad, cuenta
    bancaria de retiro y datos fiscales en tu cuenta de Mercado Pago México.

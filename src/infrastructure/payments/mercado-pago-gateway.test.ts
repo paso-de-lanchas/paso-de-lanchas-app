@@ -86,12 +86,38 @@ describe("createMercadoPagoGateway", () => {
       expect.objectContaining({
         body: expect.objectContaining({
           external_reference: "payment-id",
-          payer: { email: "passenger@example.test" },
           items: [expect.objectContaining({ currency_id: "MXN", unit_price: 50 })],
         }),
         requestOptions: { idempotencyKey: "idempotency-key" },
       }),
     );
+    // En pruebas no se prellena el correo real del pasajero.
+    expect(createPreference.mock.calls[0]?.[0].body).not.toHaveProperty("payer");
+  });
+
+  it("accepts the new APP_USR- test credentials in sandbox mode and uses init_point", async () => {
+    vi.spyOn(Preference.prototype, "create").mockResolvedValueOnce({
+      api_response: { status: 201, headers: ["content-type", ["application/json"]] },
+      init_point: "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=test",
+      sandbox_init_point: "https://sandbox.mercadopago.test/checkout",
+    });
+    const gateway = createMercadoPagoGateway({
+      mode: "sandbox",
+      accessToken: "APP_USR-test-seller-token",
+      webhookSecret: secret,
+      appUrl: "https://example.test",
+    });
+
+    await expect(
+      gateway.createCheckout({
+        paymentId: "payment-id",
+        idempotencyKey: "idempotency-key",
+        amount: Money.fromPesos("50.00"),
+        payerEmail: "passenger@example.test",
+      }),
+    ).resolves.toEqual({
+      redirectUrl: "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=test",
+    });
   });
 
   it("reports missing credentials instead of allowing an unconfigured checkout", async () => {
@@ -114,10 +140,10 @@ describe("createMercadoPagoGateway", () => {
     ).rejects.toMatchObject({ code: "PAYMENT_CONFIGURATION_MISSING" });
   });
 
-  it("refuses a non-test Access Token in sandbox mode", async () => {
+  it("refuses an Access Token with an unknown prefix in sandbox mode", async () => {
     const gateway = createMercadoPagoGateway({
       mode: "sandbox",
-      accessToken: "APP_USR-live-token",
+      accessToken: "invalid-token",
       webhookSecret: secret,
       appUrl: "https://example.test",
     });
@@ -133,7 +159,7 @@ describe("createMercadoPagoGateway", () => {
   });
 
   it("uses init_point in production mode with an APP_USR- Access Token", async () => {
-    vi.spyOn(Preference.prototype, "create").mockResolvedValueOnce({
+    const createPreference = vi.spyOn(Preference.prototype, "create").mockResolvedValueOnce({
       api_response: { status: 201, headers: ["content-type", ["application/json"]] },
       init_point: "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=123",
       sandbox_init_point: "https://sandbox.mercadopago.test/checkout",
@@ -154,6 +180,9 @@ describe("createMercadoPagoGateway", () => {
       }),
     ).resolves.toEqual({
       redirectUrl: "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=123",
+    });
+    expect(createPreference.mock.calls[0]?.[0].body).toMatchObject({
+      payer: { email: "passenger@example.test" },
     });
   });
 

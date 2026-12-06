@@ -39,10 +39,13 @@ function getClient(accessToken: string | undefined, mode: MercadoPagoMode): Merc
       "Configura MP_ACCESS_TOKEN para habilitar las recargas en línea.",
     );
   }
-  if (mode === "sandbox" && !accessToken.startsWith("TEST-")) {
+  // Mercado Pago ya no distingue por prefijo: las credenciales de prueba nuevas (de la cuenta
+  // vendedora de prueba) también empiezan con APP_USR-. Las antiguas empezaban con TEST-.
+  const isLegacyTestToken = accessToken.startsWith("TEST-");
+  if (mode === "sandbox" && !isLegacyTestToken && !accessToken.startsWith("APP_USR-")) {
     throw new DomainError(
       "TEST_CREDENTIALS_REQUIRED",
-      "MP_MODE=sandbox solo acepta un Access Token de prueba (TEST-) de Mercado Pago.",
+      "MP_MODE=sandbox requiere el Access Token de «Credenciales de prueba» de Mercado Pago.",
     );
   }
   if (mode === "production" && !accessToken.startsWith("APP_USR-")) {
@@ -78,13 +81,21 @@ export function createMercadoPagoGateway(config: MercadoPagoGatewayConfig): Paym
               unit_price: Number(input.amount.toDecimalString()),
             },
           ],
-          payer: { email: input.payerEmail },
+          // En pruebas se paga con la cuenta compradora de prueba; prellenar el correo real del
+          // pasajero hace que Mercado Pago rechace el pago por mezclar cuentas reales y de prueba.
+          ...(mode === "production" ? { payer: { email: input.payerEmail } } : {}),
         },
         requestOptions: { idempotencyKey: input.idempotencyKey },
       });
 
-      const redirectUrl =
-        mode === "production" ? preference.init_point : preference.sandbox_init_point;
+      // Solo las credenciales de prueba antiguas (TEST-) usan el enlace sandbox; las nuevas
+      // (APP_USR- de la cuenta vendedora de prueba) usan el enlace normal y los pagos siguen
+      // siendo de prueba porque el vendedor es una cuenta de prueba.
+      const usesLegacySandboxLink =
+        mode === "sandbox" && (config.accessToken ?? "").startsWith("TEST-");
+      const redirectUrl = usesLegacySandboxLink
+        ? preference.sandbox_init_point
+        : preference.init_point;
       if (!redirectUrl) {
         throw new Error(
           mode === "production"
