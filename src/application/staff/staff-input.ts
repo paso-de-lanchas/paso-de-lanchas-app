@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { StaffArea } from "@/domain/auth/staff-area";
 import { mexicanPhoneSchema, shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 import {
   ACCOUNT_STATUSES,
@@ -9,6 +10,15 @@ import {
 } from "@/domain/staff/staff-rules";
 
 import { emailSchema } from "../auth/password-schema";
+
+/** Área del administrador o computadora: vacío = General (null), BOAT = Lanchas, FERRY = Transbordador. */
+export const vesselScopeInputSchema = z
+  .enum(["", "BOAT", "FERRY"], {
+    error: "Elige un área válida (General, Lanchas o Transbordador).",
+  })
+  .optional()
+  .default("")
+  .transform((value): StaffArea => (value === "" ? null : value));
 
 /** Alta de una cuenta del personal (RF-116, RF-117). */
 export const newStaffSchema = z
@@ -28,6 +38,7 @@ export const newStaffSchema = z
       .optional()
       .transform((value) => value || null)
       .pipe(uuidSchema("Elige un muelle.").nullable()),
+    vesselScope: vesselScopeInputSchema,
   })
   .superRefine((data, ctx) => {
     if (data.role === "ADMIN" && !data.dockId) {
@@ -45,6 +56,7 @@ export interface NewStaffInput {
   phone: string;
   role: string;
   dockId?: string;
+  vesselScope?: string;
 }
 export type NewStaffField = keyof NewStaffInput;
 

@@ -17,6 +17,7 @@ import { InputError } from "../shared/input-error";
 import { createCreateStaffAccount } from "./create-staff-account";
 import { createGetStaffAccount, createListDocks, createListStaff } from "./list-staff";
 import { createResetStaffPassword } from "./reset-staff-password";
+import { createSetStaffArea } from "./set-staff-area";
 import { createSetStaffStatus } from "./set-staff-status";
 import { DOCKS, memoryStaff, memoryStaffUser, type MemoryStaffUser } from "./test-doubles";
 import { createUnlockStaffAccount } from "./unlock-staff-account";
@@ -46,6 +47,7 @@ function setup(users: MemoryStaffUser[] = []) {
     ...deps,
     create: createCreateStaffAccount(deps),
     setStatus: createSetStaffStatus(deps),
+    setArea: createSetStaffArea(deps),
     unlock: createUnlockStaffAccount(deps),
     resetPassword: createResetStaffPassword(deps),
     list: createListStaff(deps),
@@ -117,7 +119,12 @@ describe("crear cuenta del personal con invitación por enlace (RF-116, RF-117)"
         userId: actor.id,
         action: "STAFF_ACCOUNT_CREATED",
         entityId: user.id,
-        details: { role: "ADMIN", dockId: DOCKS[0].id, delivery: "INVITATION_LINK" },
+        details: {
+          role: "ADMIN",
+          dockId: DOCKS[0].id,
+          vesselScope: null,
+          delivery: "INVITATION_LINK",
+        },
       }),
     ]);
     // Ni contraseña ni token en claro en la bitácora.
@@ -359,5 +366,54 @@ describe("lista del personal", () => {
     expect(await s.docks()).toEqual(DOCKS);
     await expect(s.get(s.staff.users[3].id)).rejects.toMatchObject({ code: "STAFF_NOT_FOUND" });
     expect((await s.get(s.staff.users[0].id)).role).toBe("ADMIN");
+  });
+
+  describe("área del administrador (General, Lanchas, Transbordador)", () => {
+    it("crea un administrador de Transbordador y a un chofer nunca le pone área", async () => {
+      const s = setup();
+      await s.create(actor, { ...newAdmin, vesselScope: "FERRY" });
+      expect(s.staff.users[0]).toMatchObject({ role: "ADMIN", vesselScope: "FERRY" });
+
+      await s.create(actor, {
+        ...newAdmin,
+        email: "chofer.area@pasolanchas.test",
+        role: "DRIVER",
+        vesselScope: "BOAT",
+      });
+      expect(s.staff.users[1]).toMatchObject({ role: "DRIVER", vesselScope: null });
+    });
+
+    it("cambia el área, cierra sus sesiones y guarda la bitácora", async () => {
+      const admin = memoryStaffUser({ role: "ADMIN", dockId: DOCKS[0].id, sessions: 3 });
+      const s = setup([admin]);
+
+      await expect(s.setArea(actor, admin.id, "BOAT")).resolves.toBe("BOAT");
+
+      expect(admin).toMatchObject({ vesselScope: "BOAT", sessions: 0 });
+      expect(s.audit.entries).toEqual([
+        expect.objectContaining({
+          action: "STAFF_AREA_CHANGED",
+          entityId: admin.id,
+          details: { from: "General", to: "Lanchas" },
+        }),
+      ]);
+    });
+
+    it("rechaza un área inválida, la misma área o cambiar el área de un chofer", async () => {
+      const admin = memoryStaffUser({ role: "ADMIN", dockId: DOCKS[0].id, vesselScope: "FERRY" });
+      const driver = memoryStaffUser({ role: "DRIVER" });
+      const s = setup([admin, driver]);
+
+      await expect(s.setArea(actor, admin.id, "LANCHA")).rejects.toMatchObject({
+        code: "INVALID_AREA",
+      });
+      await expect(s.setArea(actor, admin.id, "FERRY")).rejects.toMatchObject({
+        code: "AREA_UNCHANGED",
+      });
+      await expect(s.setArea(actor, driver.id, "BOAT")).rejects.toMatchObject({
+        code: "AREA_ONLY_FOR_ADMIN",
+      });
+      expect(s.audit.entries).toHaveLength(0);
+    });
   });
 });

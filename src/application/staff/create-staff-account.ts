@@ -42,6 +42,7 @@ export function createCreateStaffAccount(deps: CreateStaffAccountDeps) {
   ): Promise<CreatedStaffAccount> {
     const data = parseInput<NewStaffField, typeof newStaffSchema>(newStaffSchema, input);
     const dockId = staffDockFor(data.role, data.dockId);
+    const vesselScope = data.role === "ADMIN" ? data.vesselScope : null;
     if (dockId && !(await deps.staff.dockExists(dockId))) {
       throw new InputError<NewStaffField>({ dockId: "Elige un muelle de la lista." });
     }
@@ -59,6 +60,7 @@ export function createCreateStaffAccount(deps: CreateStaffAccountDeps) {
         phone: data.phone,
         role: data.role,
         dockId,
+        vesselScope,
         passwordHash: await deps.hasher.hash(temporaryPassword),
         createdAt: now,
         invitationToken: {
@@ -69,7 +71,7 @@ export function createCreateStaffAccount(deps: CreateStaffAccountDeps) {
       {
         userId: actor.id,
         action: "STAFF_ACCOUNT_CREATED",
-        details: { role: data.role, dockId, delivery: "INVITATION_LINK" },
+        details: { role: data.role, dockId, vesselScope, delivery: "INVITATION_LINK" },
       },
     );
     if (!created) {

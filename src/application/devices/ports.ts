@@ -1,5 +1,6 @@
 import type { DeviceStatus } from "@/domain/auth/authorized-device";
 import type { Role } from "@/domain/auth/roles";
+import type { StaffArea } from "@/domain/auth/staff-area";
 
 import type { ChangeAudit } from "../shared/ports";
 import type { DockOption } from "../staff/ports";
@@ -13,7 +14,14 @@ export interface DeviceView {
   status: DeviceStatus;
   dockId: string | null;
   dockName: string | null;
-  requestedBy: { fullName: string; email: string; role: Role; dockId: string | null };
+  vesselScope: StaffArea;
+  requestedBy: {
+    fullName: string;
+    email: string;
+    role: Role;
+    dockId: string | null;
+    vesselScope: StaffArea;
+  };
   requestedAt: Date;
   approvedByName: string | null;
   approvedAt: Date | null;
@@ -33,7 +41,13 @@ export interface DeviceAdminRepository {
   /** Aprueba solo si sigue PENDING (false si otra petición la cambió antes). */
   approve(
     id: string,
-    data: { name: string; dockId: string | null; approvedById: string; at: Date },
+    data: {
+      name: string;
+      dockId: string | null;
+      vesselScope: StaffArea;
+      approvedById: string;
+      at: Date;
+    },
     audit: ChangeAudit,
   ): Promise<boolean>;
   /**
@@ -43,4 +57,9 @@ export interface DeviceAdminRepository {
   revoke(id: string, audit: ChangeAudit): Promise<boolean>;
   /** Cambia el nombre de una computadora que no esté revocada. */
   rename(id: string, name: string, audit: ChangeAudit): Promise<boolean>;
+  /**
+   * Cambia el área de una computadora aprobada, borra las sesiones ligadas a ella y registra
+   * bitácora en la misma transacción.
+   */
+  setArea(id: string, vesselScope: StaffArea, audit: ChangeAudit): Promise<boolean>;
 }

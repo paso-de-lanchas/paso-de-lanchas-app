@@ -31,9 +31,35 @@ describe("computadoras autorizadas", () => {
     expect(checkDevice(admin, { status: "APPROVED", dockId: null })).toBe("WRONG_DOCK");
   });
 
+  it("el administrador solo entra desde una computadora de un área compatible", () => {
+    const boatAdmin = { ...admin, vesselScope: "BOAT" as const };
+    const ferryAdmin = { ...admin, vesselScope: "FERRY" as const };
+    const generalAdmin = { ...admin, vesselScope: null };
+
+    expect(checkDevice(boatAdmin, { status: "APPROVED", dockId: "coa", vesselScope: "BOAT" })).toBe(
+      "ALLOWED",
+    );
+    expect(checkDevice(boatAdmin, { status: "APPROVED", dockId: "coa", vesselScope: null })).toBe(
+      "ALLOWED",
+    );
+    expect(
+      checkDevice(generalAdmin, { status: "APPROVED", dockId: "coa", vesselScope: "FERRY" }),
+    ).toBe("ALLOWED");
+    expect(
+      checkDevice(boatAdmin, { status: "APPROVED", dockId: "coa", vesselScope: "FERRY" }),
+    ).toBe("WRONG_AREA");
+    expect(
+      checkDevice(ferryAdmin, { status: "APPROVED", dockId: "coa", vesselScope: "BOAT" }),
+    ).toBe("WRONG_AREA");
+  });
+
   it("el superadministrador entra desde cualquier computadora aprobada", () => {
-    expect(checkDevice(superadmin, { status: "APPROVED", dockId: "val" })).toBe("ALLOWED");
-    expect(checkDevice(superadmin, { status: "APPROVED", dockId: null })).toBe("ALLOWED");
+    expect(
+      checkDevice(superadmin, { status: "APPROVED", dockId: "val", vesselScope: "BOAT" }),
+    ).toBe("ALLOWED");
+    expect(checkDevice(superadmin, { status: "APPROVED", dockId: null, vesselScope: null })).toBe(
+      "ALLOWED",
+    );
   });
 });
 

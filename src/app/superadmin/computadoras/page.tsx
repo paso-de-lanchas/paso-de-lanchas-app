@@ -9,6 +9,7 @@ import {
   SkeletonRegion,
   SkeletonTable,
 } from "@/components/ui/skeleton";
+import { areaLabel } from "@/domain/auth/staff-area";
 import { requireRole } from "@/lib/auth/require-role";
 import { listDevicesOverview } from "@/lib/superadmin/devices";
 
@@ -51,9 +52,12 @@ async function Devices({
   const params = await searchParams;
   const rawEstado = Array.isArray(params.estado) ? params.estado[0] : params.estado;
   const rawMuelle = Array.isArray(params.muelle) ? params.muelle[0] : params.muelle;
+  const rawArea = Array.isArray(params.area) ? params.area[0] : params.area;
 
   const statusFilter = rawEstado === "APPROVED" || rawEstado === "REVOKED" ? rawEstado : "ALL";
   const dockFilter = typeof rawMuelle === "string" && rawMuelle.trim() ? rawMuelle.trim() : "";
+  const areaFilter =
+    rawArea === "GENERAL" || rawArea === "BOAT" || rawArea === "FERRY" ? rawArea : "ALL";
 
   const { pending, approved, revoked, docks } = await listDevicesOverview();
   const now = new Date();
@@ -66,12 +70,15 @@ async function Devices({
 
   const filteredRegistered = allRegistered.filter((device) => {
     if (statusFilter !== "ALL" && device.status !== statusFilter) return false;
-    if (dockFilter === "OFFICE") return device.dockId === null;
-    if (dockFilter && device.dockId !== dockFilter) return false;
+    if (dockFilter === "OFFICE" && device.dockId !== null) return false;
+    if (dockFilter && dockFilter !== "OFFICE" && device.dockId !== dockFilter) return false;
+    if (areaFilter === "GENERAL" && device.vesselScope !== null) return false;
+    if (areaFilter === "BOAT" && device.vesselScope !== "BOAT") return false;
+    if (areaFilter === "FERRY" && device.vesselScope !== "FERRY") return false;
     return true;
   });
 
-  const hasFilters = statusFilter !== "ALL" || dockFilter !== "";
+  const hasFilters = statusFilter !== "ALL" || dockFilter !== "" || areaFilter !== "ALL";
 
   return (
     <main className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 py-6 sm:px-6">
@@ -128,6 +135,7 @@ async function Devices({
                       deviceId={device.id}
                       name={device.name}
                       dockId={device.dockId ?? device.requestedBy.dockId}
+                      vesselScope={device.vesselScope ?? device.requestedBy.vesselScope}
                       allowOffice={device.requestedBy.role === "SUPERADMIN"}
                       // La computadora de un admin solo se puede aprobar para SU muelle (#42).
                       docks={
@@ -175,6 +183,23 @@ async function Devices({
                     {dock.name}
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="filter-area" className="text-ink-muted text-xs font-bold">
+                Área
+              </label>
+              <select
+                id="filter-area"
+                name="area"
+                defaultValue={areaFilter}
+                className={selectClass}
+              >
+                <option value="ALL">Todas las áreas</option>
+                <option value="GENERAL">General</option>
+                <option value="BOAT">Lanchas</option>
+                <option value="FERRY">Transbordador</option>
               </select>
             </div>
 
@@ -249,9 +274,14 @@ async function Devices({
                           </p>
                         </div>
 
-                        <p className="text-ink text-sm">
-                          {device.dockName ?? "Oficina (sin muelle)"}
-                        </p>
+                        <div className="min-w-0">
+                          <p className="text-ink text-sm">
+                            {device.dockName ?? "Oficina (sin muelle)"}
+                          </p>
+                          <p className="text-ink-muted text-xs font-semibold">
+                            Área: {areaLabel(device.vesselScope)}
+                          </p>
+                        </div>
 
                         <p className="text-ink-muted text-sm tabular-nums">
                           {device.approvedAt
@@ -279,7 +309,12 @@ async function Devices({
 
                         <div className="text-right">
                           {isApproved ? (
-                            <ApprovedDeviceForms deviceId={device.id} name={device.name} />
+                            <ApprovedDeviceForms
+                              deviceId={device.id}
+                              name={device.name}
+                              vesselScope={device.vesselScope}
+                              hasDock={device.dockId !== null}
+                            />
                           ) : (
                             <span className="text-ink-muted text-xs">Sin acceso</span>
                           )}

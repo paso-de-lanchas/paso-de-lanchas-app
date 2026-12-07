@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
 import { prisma } from "@/infrastructure/db/prisma";
 import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
@@ -9,6 +10,8 @@ import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-de
 import { createCancelDeparture } from "@/application/departures/cancel-departure";
 import { DomainError } from "@/domain/shared/domain-error";
 import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
+
+import { assertDepartureInArea } from "../area-guard";
 
 export interface CancelDepartureActionState {
   ok: boolean;
@@ -38,11 +41,9 @@ export async function cancelDepartureAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = cancelSchema.parse(input);
-    const dbUser = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { dockId: true },
-    });
-    const actorDockId = dbUser?.dockId ?? null;
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
+    const actorDockId = post.dockId;
 
     const repo = new PrismaDepartureRepository(prisma);
     const audit = prismaAuditLogger(prisma);

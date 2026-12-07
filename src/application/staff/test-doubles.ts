@@ -32,6 +32,7 @@ export function memoryStaffUser(overrides: Partial<MemoryStaffUser> = {}): Memor
     status: "ACTIVE",
     dockId: null,
     dockName: null,
+    vesselScope: null,
     mustChangePassword: false,
     failedLoginAttempts: 0,
     lockedUntil: null,
@@ -61,6 +62,7 @@ function toAccount(user: MemoryStaffUser): StaffAccount | null {
     status: user.status,
     dockId: user.dockId,
     dockName: user.dockName,
+    vesselScope: user.vesselScope,
     mustChangePassword: user.mustChangePassword,
     failedLoginAttempts: user.failedLoginAttempts,
     lockedUntil: user.lockedUntil,
@@ -112,6 +114,7 @@ export function memoryStaff(
         phone: account.phone,
         role: account.role,
         dockId: account.dockId,
+        vesselScope: account.vesselScope,
         passwordHash: account.passwordHash,
         createdAt: account.createdAt,
         dockName: DOCKS.find((d) => d.id === account.dockId)?.name ?? null,
@@ -136,6 +139,14 @@ export function memoryStaff(
       if (!user) return false;
       user.failedLoginAttempts = 0;
       user.lockedUntil = null;
+      await record(id, entry);
+      return true;
+    },
+    setArea: async (id, vesselScope, entry) => {
+      const u = byId(id);
+      if (!u || u.role !== "ADMIN") return false;
+      u.vesselScope = vesselScope;
+      u.sessions = 0;
       await record(id, entry);
       return true;
     },

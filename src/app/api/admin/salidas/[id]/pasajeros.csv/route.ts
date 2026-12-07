@@ -1,9 +1,11 @@
 import { z } from "zod";
 
 import { createListDepartureBoardings } from "@/application/departures/list-departure-boardings";
+import { canOperateKind } from "@/domain/auth/staff-area";
 import { csvCell } from "@/domain/shared/mask-contact";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
+import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { requireApiRole } from "@/lib/auth/require-role";
 
 const idSchema = z.string().uuid();
@@ -41,15 +43,16 @@ export async function GET(
     return Response.json({ error: "INVALID_ID", message: "Salida no válida." }, { status: 400 });
   }
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: auth.user.id },
-    select: { dockId: true },
-  });
-  const actorDockId = dbUser?.dockId ?? null;
+  const post = await getCurrentStaffPost(auth.user.id);
+  const actorDockId = post.dockId;
 
   const repo = new PrismaDepartureRepository(prisma);
   const departure = await repo.findDepartureById(parsed.data);
-  if (!departure || (actorDockId && actorDockId !== departure.originDockId)) {
+  if (
+    !departure ||
+    (actorDockId && actorDockId !== departure.originDockId) ||
+    !canOperateKind(post.area, departure.vesselKind)
+  ) {
     return Response.json(
       { error: "NOT_FOUND", message: "No se encontró la salida solicitada." },
       { status: 404 },

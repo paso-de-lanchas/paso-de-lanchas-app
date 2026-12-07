@@ -22,6 +22,7 @@ import {
   SkeletonList,
   SkeletonRegion,
 } from "@/components/ui/skeleton";
+import { canOperateKind } from "@/domain/auth/staff-area";
 import { Money } from "@/domain/shared/money";
 import { createPrismaBoardingQueries } from "@/infrastructure/boarding/prisma-boarding-queries";
 import { PrismaCashShiftRepository } from "@/infrastructure/cash/prisma-cash-shift-repository";
@@ -64,8 +65,12 @@ async function AdminDashboardContent() {
     post.dockId
       ? prisma.dock.findUnique({ where: { id: post.dockId }, select: { id: true, name: true } })
       : null,
-    post.dockId ? boardingQueries.findDockBoarding(post.dockId, "BOAT") : null,
-    post.dockId ? boardingQueries.findDockBoarding(post.dockId, "FERRY") : null,
+    post.dockId && canOperateKind(post.area, "BOAT")
+      ? boardingQueries.findDockBoarding(post.dockId, "BOAT")
+      : null,
+    post.dockId && canOperateKind(post.area, "FERRY")
+      ? boardingQueries.findDockBoarding(post.dockId, "FERRY")
+      : null,
     post.dockId ? departureRepo.listDeparturesByDock(post.dockId) : [],
     createGetCashDesk(cashRepo)(admin.id),
     createGetDayDashboard(cashRepo)(),
@@ -84,18 +89,20 @@ async function AdminDashboardContent() {
 
   const boarding = boatBoarding ?? ferryBoarding;
 
-  const trips = post.dockId
+  const allTrips = post.dockId
     ? await createListDockTrips(new PrismaDockTripsReader(prisma), systemClock)(
         post.dockId,
         maxTripMinutes,
       )
     : [];
+  const trips = allTrips.filter((t) => canOperateKind(post.area, t.vesselKind));
+  const areaDepartures = departures.filter((d) => canOperateKind(post.area, d.vesselKind));
 
-  const queuedCount = departures.filter((d) => d.status === "QUEUED").length;
-  const pendingArrivalsCount = departures.filter(
+  const queuedCount = areaDepartures.filter((d) => d.status === "QUEUED").length;
+  const pendingArrivalsCount = areaDepartures.filter(
     (d) => d.status === "QUEUED" && d.arrivalConfirmedAt === null,
   ).length;
-  const pendingStartsCount = departures.filter(
+  const pendingStartsCount = areaDepartures.filter(
     (d) =>
       (d.status === "BOARDING" || d.status === "BOARDING_CLOSED") && d.startRequestedAt !== null,
   ).length;

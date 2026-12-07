@@ -72,7 +72,12 @@ describe("sesión actual", () => {
 
   it("corta la sesión si se retira la computadora autorizada", async () => {
     const admin = makeUser({ role: "ADMIN", dockId: "coa" });
-    const device: AuthorizedDeviceRecord = { id: "dev", dockId: "coa", status: "APPROVED" };
+    const device: AuthorizedDeviceRecord = {
+      id: "dev",
+      dockId: "coa",
+      status: "APPROVED",
+      vesselScope: null,
+    };
     const { open, sessions, getCurrentUser } = setup(admin, [device]);
     await open(undefined, "dev");
     expect(await getCurrentUser("abc")).not.toBeNull();

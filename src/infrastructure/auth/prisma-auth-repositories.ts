@@ -24,6 +24,7 @@ export function prismaUserCredentialsRepository(db: PrismaClient): UserCredentia
           ...currentUserFields,
           passwordHash: true,
           dockId: true,
+          vesselScope: true,
           failedLoginAttempts: true,
           lockedUntil: true,
         },
@@ -96,7 +97,7 @@ export function prismaSessionRepository(db: PrismaClient): SessionRepository {
   };
 }
 
-const deviceFields = { id: true, dockId: true, status: true } as const;
+const deviceFields = { id: true, dockId: true, vesselScope: true, status: true } as const;
 
 export function prismaAuthorizedDeviceRepository(db: PrismaClient): AuthorizedDeviceRepository {
   return {
@@ -105,12 +106,13 @@ export function prismaAuthorizedDeviceRepository(db: PrismaClient): AuthorizedDe
         where: { deviceTokenHash: tokenHash },
         select: deviceFields,
       }),
-    async requestApproval({ tokenHash, dockId, name, requestedById, clientInfo }) {
+    async requestApproval({ tokenHash, dockId, vesselScope, name, requestedById, clientInfo }) {
       try {
         return await db.authorizedDevice.create({
           data: {
             deviceTokenHash: tokenHash,
             dockId,
+            vesselScope: vesselScope ?? null,
             name,
             requestedById,
             clientInfo: clientInfo ?? null,

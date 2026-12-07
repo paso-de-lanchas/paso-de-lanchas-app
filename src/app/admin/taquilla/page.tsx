@@ -36,9 +36,9 @@ function resolveVesselKind(rawTipo: string | string[] | undefined): VesselKind {
 
 async function TaquillaContent({ searchParams }: { searchParams: SearchParamsPromise }) {
   const [admin, params] = await Promise.all([requireRole("ADMIN"), searchParams]);
-  const vesselKind = resolveVesselKind(params.tipo);
-  const kindNoun = vesselKind === "FERRY" ? "transbordador" : "lancha";
   const post = await getCurrentStaffPost(admin.id);
+  const vesselKind: VesselKind = post.area ?? resolveVesselKind(params.tipo);
+  const kindNoun = vesselKind === "FERRY" ? "transbordador" : "lancha";
   const ticketOfficeQueries = createPrismaTicketOfficeQueries();
   const departureRepo = new PrismaDepartureRepository(prisma);
 
@@ -46,7 +46,7 @@ async function TaquillaContent({ searchParams }: { searchParams: SearchParamsPro
     ? await Promise.all([
         createPrismaBoardingQueries().findDockBoarding(post.dockId, vesselKind),
         ticketOfficeQueries.findTicketOfficeDeparture(post.dockId, new Date(), vesselKind),
-        ticketOfficeQueries.listCancellableBoardings(post.dockId),
+        ticketOfficeQueries.listCancellableBoardings(post.dockId, post.area ?? undefined),
         departureRepo.listDeparturesByDock(post.dockId),
         departureRepo.listEligibleVessels(),
       ])
@@ -73,7 +73,13 @@ async function TaquillaContent({ searchParams }: { searchParams: SearchParamsPro
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <VesselKindTabs selected={vesselKind} />
+          {post.area ? (
+            <span className="bg-brand/10 text-brand border-brand/20 inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-bold">
+              {post.area === "BOAT" ? "Taquilla de lanchas" : "Taquilla del transbordador"}
+            </span>
+          ) : (
+            <VesselKindTabs selected={vesselKind} />
+          )}
           {boarding && (
             <Link
               href={`/admin/operacion/${boarding.departureId}`}

@@ -213,30 +213,51 @@ function StaffForm({
       />
 
       {role === "ADMIN" && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${idPrefix}-dockId`} className="text-ink text-sm font-bold">
-            Muelle
-          </label>
-          <select
-            id={`${idPrefix}-dockId`}
-            name="dockId"
-            required
-            defaultValue={values?.dockId ?? ""}
-            aria-invalid={!!errors.dockId}
-            aria-describedby={`${idPrefix}-dockId-error`}
-            className={compactInputClass}
-          >
-            <option value="" disabled>
-              Elige un muelle
-            </option>
-            {docks.map((dock) => (
-              <option key={dock.id} value={dock.id}>
-                {dock.name}
+        <>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${idPrefix}-dockId`} className="text-ink text-sm font-bold">
+              Muelle
+            </label>
+            <select
+              id={`${idPrefix}-dockId`}
+              name="dockId"
+              required
+              defaultValue={values?.dockId ?? ""}
+              aria-invalid={!!errors.dockId}
+              aria-describedby={`${idPrefix}-dockId-error`}
+              className={compactInputClass}
+            >
+              <option value="" disabled>
+                Elige un muelle
               </option>
-            ))}
-          </select>
-          <FieldError id={`${idPrefix}-dockId-error`} message={errors.dockId} />
-        </div>
+              {docks.map((dock) => (
+                <option key={dock.id} value={dock.id}>
+                  {dock.name}
+                </option>
+              ))}
+            </select>
+            <FieldError id={`${idPrefix}-dockId-error`} message={errors.dockId} />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${idPrefix}-vesselScope`} className="text-ink text-sm font-bold">
+              Área
+            </label>
+            <select
+              id={`${idPrefix}-vesselScope`}
+              name="vesselScope"
+              defaultValue={values?.vesselScope ?? ""}
+              aria-invalid={!!errors.vesselScope}
+              aria-describedby={`${idPrefix}-vesselScope-error`}
+              className={compactInputClass}
+            >
+              <option value="">General (Lanchas y Transbordador)</option>
+              <option value="BOAT">Lanchas</option>
+              <option value="FERRY">Transbordador</option>
+            </select>
+            <FieldError id={`${idPrefix}-vesselScope-error`} message={errors.vesselScope} />
+          </div>
+        </>
       )}
 
       <FormAlert message={state.error} />

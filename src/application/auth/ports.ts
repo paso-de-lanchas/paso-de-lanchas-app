@@ -1,5 +1,6 @@
 import type { DeviceStatus } from "@/domain/auth/authorized-device";
 import type { Role } from "@/domain/auth/roles";
+import type { StaffArea } from "@/domain/auth/staff-area";
 
 /**
  * Puertos del módulo de autenticación. La infraestructura los implementa con Prisma,
@@ -18,6 +19,7 @@ export interface UserCredentials {
   passwordHash: string;
   mustChangePassword: boolean;
   dockId: string | null;
+  vesselScope: StaffArea;
   failedLoginAttempts: number;
   lockedUntil: Date | null;
 }
@@ -65,6 +67,7 @@ export interface SessionRepository {
 export interface AuthorizedDeviceRecord {
   id: string;
   dockId: string | null;
+  vesselScope: StaffArea;
   status: DeviceStatus;
 }
 
@@ -74,6 +77,7 @@ export interface AuthorizedDeviceRepository {
   requestApproval(request: {
     tokenHash: string;
     dockId: string | null;
+    vesselScope?: StaffArea;
     name: string;
     requestedById: string;
     clientInfo?: string | null;

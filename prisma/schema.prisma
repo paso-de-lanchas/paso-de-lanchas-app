@@ -202,24 +202,25 @@ enum AnnouncementIcon {
 // -----------------------------------------------------------------------------
 
 model User {
-  id                   String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email                String     @unique @db.VarChar(120)
-  passwordHash         String     @map("password_hash") // Argon2id
-  fullName             String     @map("full_name") @db.VarChar(120)
-  phone                String?    @db.VarChar(20)
-  photoUrl             String?    @map("photo_url")
-  role                 UserRole   @default(PASSENGER)
-  status               UserStatus @default(PENDING_VERIFICATION)
-  dockId               String?    @map("dock_id") @db.Uuid // muelle del administrador
-  emailVerifiedAt      DateTime?  @map("email_verified_at") @db.Timestamptz(6)
-  privacyAcceptedAt    DateTime?  @map("privacy_accepted_at") @db.Timestamptz(6)
-  failedLoginAttempts  Int        @default(0) @map("failed_login_attempts")
-  lockedUntil          DateTime?  @map("locked_until") @db.Timestamptz(6)
-  mustChangePassword   Boolean    @default(false) @map("must_change_password")
-  notificationsEnabled Boolean    @default(true) @map("notifications_enabled")
-  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt            DateTime?  @map("deleted_at") @db.Timestamptz(6)
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                String      @unique @db.VarChar(120)
+  passwordHash         String      @map("password_hash") // Argon2id
+  fullName             String      @map("full_name") @db.VarChar(120)
+  phone                String?     @db.VarChar(20)
+  photoUrl             String?     @map("photo_url")
+  role                 UserRole    @default(PASSENGER)
+  status               UserStatus  @default(PENDING_VERIFICATION)
+  dockId               String?     @map("dock_id") @db.Uuid // muelle del administrador
+  vesselScope          VesselKind? @map("vessel_scope") // área del administrador: null = General
+  emailVerifiedAt      DateTime?   @map("email_verified_at") @db.Timestamptz(6)
+  privacyAcceptedAt    DateTime?   @map("privacy_accepted_at") @db.Timestamptz(6)
+  failedLoginAttempts  Int         @default(0) @map("failed_login_attempts")
+  lockedUntil          DateTime?   @map("locked_until") @db.Timestamptz(6)
+  mustChangePassword   Boolean     @default(false) @map("must_change_password")
+  notificationsEnabled Boolean     @default(true) @map("notifications_enabled")
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime?   @map("deleted_at") @db.Timestamptz(6)
 
   dock Dock? @relation(fields: [dockId], references: [id], onDelete: SetNull)
 
@@ -295,6 +296,7 @@ model Session {
 model AuthorizedDevice {
   id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   dockId          String?      @map("dock_id") @db.Uuid // null = computadora de oficina (superadmin)
+  vesselScope     VesselKind?  @map("vessel_scope") // área de la computadora: null = General
   name            String       @db.VarChar(60)
   clientInfo      String?      @map("client_info") @db.VarChar(80) // navegador y sistema resumidos (sin UA completo)
   deviceTokenHash String       @unique @map("device_token_hash")

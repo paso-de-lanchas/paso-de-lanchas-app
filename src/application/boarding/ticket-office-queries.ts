@@ -40,5 +40,8 @@ export interface TicketOfficeQueries {
     at: Date,
     vesselKind?: VesselKind,
   ): Promise<TicketOfficeDepartureView | null>;
-  listCancellableBoardings(dockId: string): Promise<CancellableBoardingView[]>;
+  listCancellableBoardings(
+    dockId: string,
+    vesselKind?: VesselKind,
+  ): Promise<CancellableBoardingView[]>;
 }

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { checkDevice, requiresAuthorizedDevice } from "@/domain/auth/authorized-device";
 import { normalizeEmail } from "@/domain/auth/email";
+import { areaLabel } from "@/domain/auth/staff-area";
 import {
   hasLockout,
   isLocked,
@@ -138,6 +139,7 @@ export function createLogin(deps: LoginDeps) {
       const request = await deps.devices.requestApproval({
         tokenHash: deps.tokens.hash(deviceToken ?? newToken!),
         dockId: user.dockId,
+        vesselScope: user.vesselScope,
         name: `Computadora de ${user.fullName}`.slice(0, 60),
         requestedById: user.id,
         clientInfo: clientInfo ?? null,
@@ -153,6 +155,12 @@ export function createLogin(deps: LoginDeps) {
       throw new DeviceNotAuthorizedError(
         "DEVICE_REVOKED",
         "El acceso desde esta computadora fue retirado. Contacta al superadministrador.",
+      );
+    }
+    if (check === "WRONG_AREA") {
+      throw new DeviceNotAuthorizedError(
+        "DEVICE_WRONG_AREA",
+        `Esta computadora es de otra área (${areaLabel(device!.vesselScope)}). Usa la computadora de tu área.`,
       );
     }
     throw new DeviceNotAuthorizedError(

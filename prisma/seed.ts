@@ -6,6 +6,8 @@
  *   superadmin@pasolanchas.test   Superadministrador
  *   admin.coa@pasolanchas.test    Administrador del muelle Coatzacoalcos
  *   admin.val@pasolanchas.test    Administrador del muelle Villa Allende
+ *   admin.coa.lanchas@pasolanchas.test        Administrador de Coatzacoalcos, área Lanchas
+ *   admin.coa.transbordador@pasolanchas.test  Administrador de Coatzacoalcos, área Transbordador
  *   chofer1@pasolanchas.test      Chofer
  *   chofer.temporal@pasolanchas.test  Chofer con contraseña temporal (debe cambiarla al entrar)
  *   pasajero@pasolanchas.test     Pasajero con $100 de saldo
@@ -89,6 +91,7 @@ async function main() {
     role: "PASSENGER" | "DRIVER" | "ADMIN" | "SUPERADMIN",
     dockId?: string,
     mustChangePassword = false,
+    vesselScope: "BOAT" | "FERRY" | null = null,
   ) =>
     prisma.user.upsert({
       where: { email },
@@ -103,6 +106,7 @@ async function main() {
         emailVerifiedAt: now,
         privacyAcceptedAt: now,
         mustChangePassword,
+        vesselScope,
       },
     });
 
@@ -113,6 +117,23 @@ async function main() {
   );
   const adminCoa = await user("admin.coa@pasolanchas.test", "Admin Coatzacoalcos", "ADMIN", coa.id);
   await user("admin.val@pasolanchas.test", "Admin Villa Allende", "ADMIN", val.id);
+  // Administradores especializados (área): cada uno opera solo su fila en su computadora.
+  await user(
+    "admin.coa.lanchas@pasolanchas.test",
+    "Admin Coatzacoalcos · Lanchas",
+    "ADMIN",
+    coa.id,
+    false,
+    "BOAT",
+  );
+  await user(
+    "admin.coa.transbordador@pasolanchas.test",
+    "Admin Coatzacoalcos · Transbordador",
+    "ADMIN",
+    coa.id,
+    false,
+    "FERRY",
+  );
   const driver = await user("chofer1@pasolanchas.test", "Chofer de prueba", "DRIVER");
   const driverRamon = await user("ramon.cruz@pasolanchas.test", "Ramón Cruz Hernández", "DRIVER");
   const driverEduardo = await user(

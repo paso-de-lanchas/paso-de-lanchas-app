@@ -4,6 +4,7 @@ import {
   createListDevicesOverview,
   createRenameDevice,
   createRevokeDevice,
+  createSetDeviceArea,
 } from "@/application/devices/device-use-cases";
 import { systemClock } from "@/application/shared/ports";
 import { prisma } from "@/infrastructure/db/prisma";
@@ -24,3 +25,4 @@ export const listDevicesOverview = createListDevicesOverview(deps);
 export const approveDevice = createApproveDevice(deps);
 export const revokeDevice = createRevokeDevice(deps);
 export const renameDevice = createRenameDevice(deps);
+export const setDeviceArea = createSetDeviceArea(deps);

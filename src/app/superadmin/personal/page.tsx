@@ -9,6 +9,7 @@ import {
   SkeletonRegion,
   SkeletonTable,
 } from "@/components/ui/skeleton";
+import { areaLabel } from "@/domain/auth/staff-area";
 import {
   EFFECTIVE_STAFF_STATUSES,
   effectiveStaffStatus,
@@ -67,8 +68,10 @@ async function StaffList({
     const eff = effectiveStaffStatus(account, now);
     const locked = hasLoginLockout(account, now);
     const roleLabel =
-      account.role === "ADMIN" && account.dockName
-        ? `Administrador · ${account.dockName}`
+      account.role === "ADMIN"
+        ? ["Administrador", account.dockName, areaLabel(account.vesselScope)]
+            .filter(Boolean)
+            .join(" · ")
         : ROLE_LABEL[account.role];
 
     let lastAccessLabel = account.lastLoginAt
