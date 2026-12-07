@@ -1,11 +1,15 @@
 "use client";
 
-import { Check, Map as MapIcon } from "lucide-react";
+import { Check, Flag, History, Map as MapIcon, Navigation, XCircle } from "lucide-react";
 import Link from "next/link";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { DISCOUNT_IN_USE_NOTICE } from "@/domain/boarding/discount-eligibility";
+import {
+  formatTripDurationLabel,
+  mapDepartureStatusToPassengerPhase,
+} from "@/domain/boarding/passenger-trip-status";
 import type { FareCategory } from "@/domain/fares/fare";
 import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
 import { bodyStyleFor } from "@/domain/vehicles/vehicle-catalog";
@@ -27,19 +31,166 @@ const CATEGORY_LABELS: Record<FareCategory, string> = {
   VEHICLE: "vehículo",
 };
 
-function formatBoardedTime(iso: string): string {
+function formatTime(iso: string | null): string | null {
+  if (!iso) return null;
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "Hoy";
-  return `Hoy ${timeFormatter.format(date)}`;
+  if (Number.isNaN(date.getTime())) return null;
+  return timeFormatter.format(date);
+}
+
+function formatBoardedTime(iso: string): string {
+  const formatted = formatTime(iso);
+  return formatted ? `Hoy ${formatted}` : "Hoy";
 }
 
 export function BoardedConfirmation({
   boarding,
   onBackToQr,
+  onDismissFinished,
 }: {
   boarding: PassengerBoardingView;
   onBackToQr?: () => void;
+  onDismissFinished?: (boardingId: string) => void;
 }) {
+  const phase = mapDepartureStatusToPassengerPhase(boarding.departureStatus);
+
+  if (phase === "FINISHED") {
+    const arrivedLabel = formatTime(boarding.arrivedAt);
+    return (
+      <main className="boarded-enter mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1.5rem)] pb-6">
+        <p role="status" aria-live="polite" className="sr-only">
+          Tu viaje terminó. Llegaste a {boarding.destinationDockName}.
+        </p>
+
+        <header className="flex flex-col items-center gap-2.5 pt-2 text-center">
+          <span
+            aria-hidden="true"
+            className="bg-brand-accent flex size-[72px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_6px_18px_rgb(11_94_112/0.25)]"
+          >
+            <Flag className="size-8 stroke-[2.2]" />
+          </span>
+          <h1 className="font-heading text-ink text-[26px] leading-tight font-bold tracking-[-0.02em]">
+            ¡Llegaste a {boarding.destinationDockName}!
+          </h1>
+          <p className="text-ink-muted text-[15px]">
+            {boarding.originDockName} → {boarding.destinationDockName}
+            {arrivedLabel ? ` · Llegada ${arrivedLabel}` : ""}
+          </p>
+        </header>
+
+        <section
+          aria-label="Resumen del viaje terminado"
+          className="border-line divide-y divide-[#e4ebf0] rounded-[18px] border bg-white px-4 py-1.5 shadow-[0_1px_2px_rgb(15_36_51/0.04)]"
+        >
+          <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
+            <span className="text-ink-muted">Duración</span>
+            <span className="text-ink font-bold tabular-nums">
+              {formatTripDurationLabel(boarding.durationMinutes)}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
+            <span className="text-ink-muted">Embarcación</span>
+            <span className="text-ink text-right font-bold">{boarding.vesselName}</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
+            <span className="text-ink-muted">Lugar</span>
+            <span className="text-ink font-bold tabular-nums">#{boarding.seatNumber}</span>
+          </div>
+
+          {boarding.vehiclePlate && (
+            <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
+              <span className="text-ink-muted">Vehículo</span>
+              <span className="flex items-center gap-2 text-right">
+                <VehicleIcon
+                  typeName={boarding.vehicleTypeName}
+                  color={boarding.vehicleColor}
+                  bodyStyle={bodyStyleFor({
+                    kind: vehicleKindFromTypeName(boarding.vehicleTypeName ?? ""),
+                    brand: boarding.vehicleBrand,
+                    model: boarding.vehicleModel,
+                  })}
+                  variant="badge"
+                  size="sm"
+                />
+                <span className="text-ink font-bold">
+                  {boarding.vehiclePlate}
+                  {boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}
+                </span>
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
+            <span className="text-ink-muted">Monto pagado</span>
+            <span className="text-ink font-bold tabular-nums">
+              {currency.format(boarding.amountCents / 100)}
+            </span>
+          </div>
+        </section>
+
+        <div className="mt-auto flex flex-col gap-2.5 pt-2">
+          <Link
+            href="/pasajero/viajes"
+            className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex h-14 w-full cursor-pointer touch-manipulation items-center justify-center gap-2.5 rounded-2xl px-4 text-[17px] font-bold text-white shadow-[0_4px_14px_rgb(11_60_93/0.24)] outline-none focus-visible:ring-4"
+          >
+            <History className="size-5 shrink-0" aria-hidden="true" />
+            Ver mis viajes
+          </Link>
+
+          <button
+            type="button"
+            onClick={() =>
+              onDismissFinished ? onDismissFinished(boarding.boardingId) : onBackToQr?.()
+            }
+            className="pressable border-line text-ink hover:border-brand/40 focus-visible:ring-brand-accent/40 flex h-12 w-full cursor-pointer touch-manipulation items-center justify-center rounded-[14px] border bg-white px-4 text-base font-bold outline-none focus-visible:ring-4"
+          >
+            Listo
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (phase === "CANCELLED") {
+    return (
+      <main className="boarded-enter mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1.5rem)] pb-6">
+        <p role="status" aria-live="polite" className="sr-only">
+          La salida de {boarding.vesselName} fue cancelada.
+        </p>
+
+        <header className="flex flex-col items-center gap-2.5 pt-2 text-center">
+          <span
+            aria-hidden="true"
+            className="bg-danger-bg text-danger-ink flex size-[72px] shrink-0 items-center justify-center rounded-full"
+          >
+            <XCircle className="size-9" />
+          </span>
+          <h1 className="font-heading text-ink text-[24px] leading-tight font-bold tracking-[-0.02em]">
+            Salida cancelada
+          </h1>
+          <p className="text-ink-muted text-[15px]">
+            La salida de {boarding.vesselName} ({boarding.originDockName} →{" "}
+            {boarding.destinationDockName}) fue cancelada. Revisa tu saldo o notificaciones.
+          </p>
+        </header>
+
+        <div className="mt-auto flex flex-col gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={() =>
+              onDismissFinished ? onDismissFinished(boarding.boardingId) : onBackToQr?.()
+            }
+            className="pressable bg-brand hover:bg-brand-hover flex h-12 w-full cursor-pointer items-center justify-center rounded-[14px] px-4 text-base font-bold text-white"
+          >
+            Listo
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   const ratio =
     boarding.passengerCapacity > 0
       ? Math.min(1, Math.max(0, boarding.occupiedSeats / boarding.passengerCapacity))
@@ -57,9 +208,12 @@ export function BoardedConfirmation({
       ? "El transbordador sale al llenarse"
       : "La lancha sale al llenarse";
 
+  const departedLabel = formatTime(boarding.departedAt);
   let etaCopy: string | null = null;
   if (boarding.departureStatus === "IN_TRANSIT") {
-    etaCopy = "La embarcación ya está en camino.";
+    etaCopy = departedLabel
+      ? `En camino a ${boarding.destinationDockName} · salida ${departedLabel}`
+      : `En camino a ${boarding.destinationDockName}`;
   } else if (boarding.departureStatus === "BOARDING_CLOSED") {
     etaCopy = "Abordaje cerrado · por salir";
   } else if (
@@ -75,22 +229,36 @@ export function BoardedConfirmation({
   return (
     <main className="boarded-enter mx-auto flex w-full max-w-md flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1.5rem)] pb-6">
       <p role="status" aria-live="polite" className="sr-only">
-        Abordaste. Tu lugar es el {boarding.seatNumber}.
+        {boarding.departureStatus === "IN_TRANSIT"
+          ? `En camino a ${boarding.destinationDockName}. Tu lugar es el ${boarding.seatNumber}.`
+          : `Abordaste. Tu lugar es el ${boarding.seatNumber}.`}
       </p>
 
       {/* Encabezado celebratorio */}
       <header className="flex flex-col items-center gap-2.5 pt-1 text-center">
         <span
           aria-hidden="true"
-          className="flex size-[72px] shrink-0 items-center justify-center rounded-full bg-[#1e6b3a] text-white shadow-[0_6px_18px_rgb(30_107_58/0.25)]"
+          className={`flex size-[72px] shrink-0 items-center justify-center rounded-full text-white ${
+            boarding.departureStatus === "IN_TRANSIT"
+              ? "bg-brand-accent shadow-[0_6px_18px_rgb(11_94_112/0.25)]"
+              : "bg-[#1e6b3a] shadow-[0_6px_18px_rgb(30_107_58/0.25)]"
+          }`}
         >
-          <Check className="size-9 stroke-[2.5]" />
+          {boarding.departureStatus === "IN_TRANSIT" ? (
+            <Navigation className="size-8 stroke-[2.2]" />
+          ) : (
+            <Check className="size-9 stroke-[2.5]" />
+          )}
         </span>
         <h1 className="font-heading text-ink text-[26px] leading-tight font-bold tracking-[-0.02em]">
-          ¡Listo, abordaste!
+          {boarding.departureStatus === "IN_TRANSIT"
+            ? `En camino a ${boarding.destinationDockName}`
+            : "¡Listo, abordaste!"}
         </h1>
         <p className="text-ink-muted text-[15px]">
-          {formatBoardedTime(boarding.boardedAt)} · Muelle {boarding.originDockName}
+          {boarding.departureStatus === "IN_TRANSIT" && departedLabel
+            ? `Salió a las ${departedLabel} · Muelle ${boarding.originDockName}`
+            : `${formatBoardedTime(boarding.boardedAt)} · Muelle ${boarding.originDockName}`}
         </p>
       </header>
 

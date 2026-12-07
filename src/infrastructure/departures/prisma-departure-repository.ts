@@ -49,6 +49,7 @@ const departureInclude = {
 function toDepartureRecord(row: {
   id: string;
   vesselId: string;
+  vesselKind: string;
   driverId: string | null;
   originDockId: string;
   destinationDockId: string;
@@ -58,6 +59,10 @@ function toDepartureRecord(row: {
   occupiedSeats: number;
   returnOfId?: string | null;
   cancelReason?: string | null;
+  arrivalConfirmedAt?: Date | null;
+  arrivalConfirmedById?: string | null;
+  startRequestedAt?: Date | null;
+  startRequestedById?: string | null;
   boardingStartedAt: Date | null;
   boardingClosedAt: Date | null;
   createdAt: Date;
@@ -70,6 +75,7 @@ function toDepartureRecord(row: {
   return {
     id: row.id,
     vesselId: row.vesselId,
+    vesselKind: row.vesselKind as VesselKind,
     driverId: row.driverId,
     originDockId: row.originDockId,
     destinationDockId: row.destinationDockId,
@@ -79,6 +85,10 @@ function toDepartureRecord(row: {
     occupiedSeats: row.occupiedSeats,
     returnOfId: row.returnOfId ?? null,
     cancelReason: row.cancelReason ?? null,
+    arrivalConfirmedAt: row.arrivalConfirmedAt ?? null,
+    arrivalConfirmedById: row.arrivalConfirmedById ?? null,
+    startRequestedAt: row.startRequestedAt ?? null,
+    startRequestedById: row.startRequestedById ?? null,
     boardingStartedAt: row.boardingStartedAt,
     boardingClosedAt: row.boardingClosedAt,
     createdAt: row.createdAt,
@@ -345,6 +355,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
         const created = await client.departure.create({
           data: {
             vesselId: data.vesselId,
+            vesselKind: data.vesselKind,
             driverId: data.driverId,
             originDockId: data.originDockId,
             destinationDockId: data.destinationDockId,
@@ -352,6 +363,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             queuePosition: data.queuePosition,
             passengerCapacity: data.passengerCapacity,
             returnOfId: data.returnOfId ?? null,
+            arrivalConfirmedAt: data.arrivalConfirmedAt ?? null,
+            arrivalConfirmedById: data.arrivalConfirmedById ?? null,
             boardingStartedAt: data.boardingStartedAt,
             vehicleCapacity: {
               create: data.vehicleCapacities.map((vc) => ({
@@ -366,13 +379,16 @@ export class PrismaDepartureRepository implements DepartureRepository {
         return toDepartureRecord(created);
       },
 
-      lockDockQueue: async (tx: unknown, dockId: string) => {
+      lockDockQueue: async (tx: unknown, dockId: string, vesselKind?: VesselKind) => {
         const client = asTx(tx, this.prisma) as Prisma.TransactionClient;
         await lockDock(client, dockId);
+        const kindFilter = vesselKind ? { vesselKind } : {};
         const [boarding, queued] = await Promise.all([
-          client.departure.count({ where: { originDockId: dockId, status: "BOARDING" } }),
+          client.departure.count({
+            where: { originDockId: dockId, status: "BOARDING", ...kindFilter },
+          }),
           client.departure.aggregate({
-            where: { originDockId: dockId, status: "QUEUED" },
+            where: { originDockId: dockId, status: "QUEUED", ...kindFilter },
             _count: { _all: true },
             _max: { queuePosition: true },
           }),
@@ -384,14 +400,20 @@ export class PrismaDepartureRepository implements DepartureRepository {
         };
       },
 
-      startQueueHead: async (tx: unknown, dockId: string, startedAt: Date) => {
+      startQueueHead: async (
+        tx: unknown,
+        dockId: string,
+        startedAt: Date,
+        vesselKind?: VesselKind,
+      ) => {
         const client = asTx(tx, this.prisma);
+        const kindFilter = vesselKind ? { vesselKind } : {};
         const queued = await client.departure.findMany({
-          where: { originDockId: dockId, status: "QUEUED" },
+          where: { originDockId: dockId, status: "QUEUED", ...kindFilter },
           orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
-          select: { id: true },
+          select: { id: true, arrivalConfirmedAt: true },
         });
-        const [head, ...rest] = queued;
+        const head = queued.find((item) => item.arrivalConfirmedAt !== null);
         if (!head) return null;
         await client.departure.update({
           where: { id: head.id },
@@ -402,6 +424,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
             version: { increment: 1 },
           },
         });
+        const rest = queued.filter((item) => item.id !== head.id);
         for (const [index, item] of rest.entries()) {
           await client.departure.update({
             where: { id: item.id },
@@ -501,6 +524,14 @@ export class PrismaDepartureRepository implements DepartureRepository {
     }));
   }
 
+  async isDriverAssignedToVessel(driverId: string, vesselId: string): Promise<boolean> {
+    const row = await this.prisma.vesselDriver.findFirst({
+      where: { driverId, vesselId, unassignedAt: null },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   async listDeparturesByDock(dockId: string): Promise<DepartureRecord[]> {
     const rows = await this.prisma.departure.findMany({
       where: {
@@ -533,9 +564,16 @@ export class PrismaDepartureRepository implements DepartureRepository {
     return row ? toDepartureRecord(row) : null;
   }
 
-  async findActiveBoardingByDock(dockId: string): Promise<DepartureRecord | null> {
+  async findActiveBoardingByDock(
+    dockId: string,
+    vesselKind?: VesselKind,
+  ): Promise<DepartureRecord | null> {
     const row = await this.prisma.departure.findFirst({
-      where: { originDockId: dockId, status: "BOARDING" },
+      where: {
+        originDockId: dockId,
+        status: "BOARDING",
+        ...(vesselKind ? { vesselKind } : {}),
+      },
       include: departureInclude,
     });
     return row ? toDepartureRecord(row) : null;
@@ -545,18 +583,23 @@ export class PrismaDepartureRepository implements DepartureRepository {
     const created = await this.prisma.$transaction(async (tx) => {
       await lockDock(tx, data.originDockId);
       const existingBoarding = await tx.departure.findFirst({
-        where: { originDockId: data.originDockId, status: "BOARDING" },
+        where: {
+          originDockId: data.originDockId,
+          vesselKind: data.vesselKind,
+          status: "BOARDING",
+        },
         select: { id: true },
       });
       if (data.status === "BOARDING" && existingBoarding) {
         throw new DomainError(
           "BOARDING_ALREADY_ACTIVE",
-          "Ya existe una salida abordando en este muelle.",
+          "Ya existe una salida de este tipo abordando en este muelle.",
         );
       }
       return tx.departure.create({
         data: {
           vesselId: data.vesselId,
+          vesselKind: data.vesselKind,
           driverId: data.driverId,
           originDockId: data.originDockId,
           destinationDockId: data.destinationDockId,
@@ -564,6 +607,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
           queuePosition: data.queuePosition,
           passengerCapacity: data.passengerCapacity,
           returnOfId: data.returnOfId ?? null,
+          arrivalConfirmedAt: data.arrivalConfirmedAt ?? null,
+          arrivalConfirmedById: data.arrivalConfirmedById ?? null,
           boardingStartedAt: data.boardingStartedAt,
           vehicleCapacity:
             data.vehicleCapacities.length > 0
@@ -584,12 +629,14 @@ export class PrismaDepartureRepository implements DepartureRepository {
 
   async enqueueDepartureInTx(params: {
     vesselId: string;
+    vesselKind: VesselKind;
     driverId: string | null;
     originDockId: string;
     destinationDockId: string;
     passengerCapacity: number;
     vehicleCapacities: Array<{ vehicleTypeId: number; capacity: number }>;
     startedAt: Date;
+    confirmedById: string;
   }): Promise<DepartureRecord> {
     const created = await this.prisma.$transaction(async (tx) => {
       await lockDock(tx, params.originDockId);
@@ -608,20 +655,164 @@ export class PrismaDepartureRepository implements DepartureRepository {
         );
       }
 
-      const queuedCount = await tx.departure.count({
-        where: { originDockId: params.originDockId, status: "QUEUED" },
-      });
-      const nextPosition = queuedCount + 1;
+      const [activeBoarding, confirmedQueuedCount, queuedAgg] = await Promise.all([
+        tx.departure.findFirst({
+          where: {
+            originDockId: params.originDockId,
+            vesselKind: params.vesselKind,
+            status: "BOARDING",
+          },
+          select: { id: true },
+        }),
+        tx.departure.count({
+          where: {
+            originDockId: params.originDockId,
+            vesselKind: params.vesselKind,
+            status: "QUEUED",
+            arrivalConfirmedAt: { not: null },
+          },
+        }),
+        tx.departure.aggregate({
+          where: {
+            originDockId: params.originDockId,
+            vesselKind: params.vesselKind,
+            status: "QUEUED",
+          },
+          _max: { queuePosition: true },
+        }),
+      ]);
 
-      const row = await tx.departure.create({
+      const shouldStartBoarding = !activeBoarding && confirmedQueuedCount === 0;
+      const nextPosition = shouldStartBoarding ? null : (queuedAgg._max.queuePosition ?? 0) + 1;
+
+      return tx.departure.create({
         data: {
           vesselId: params.vesselId,
+          vesselKind: params.vesselKind,
           driverId: params.driverId,
           originDockId: params.originDockId,
+          destinationDockId: params.destinationDockId,
+          status: shouldStartBoarding ? "BOARDING" : "QUEUED",
+          queuePosition: nextPosition,
+          passengerCapacity: params.passengerCapacity,
+          arrivalConfirmedAt: params.startedAt,
+          arrivalConfirmedById: params.confirmedById,
+          boardingStartedAt: shouldStartBoarding ? params.startedAt : null,
+          vehicleCapacity:
+            params.vehicleCapacities.length > 0
+              ? {
+                  create: params.vehicleCapacities.map((vc) => ({
+                    vehicleTypeId: vc.vehicleTypeId,
+                    capacity: vc.capacity,
+                    occupied: 0,
+                  })),
+                }
+              : undefined,
+        },
+        include: departureInclude,
+      });
+    });
+
+    return toDepartureRecord(created);
+  }
+
+  async declareDriverDockInTx(params: {
+    driverId: string;
+    vesselId: string;
+    vesselKind: VesselKind;
+    dockId: string;
+    destinationDockId: string;
+    passengerCapacity: number;
+    vehicleCapacities: Array<{ vehicleTypeId: number; capacity: number }>;
+    declaredAt: Date;
+  }): Promise<{ departure: DepartureRecord; cancelledPreviousId: string | null }> {
+    return this.prisma.$transaction(async (tx) => {
+      // Orden determinista para evitar interbloqueos entre dos muelles.
+      const docksToLock = [params.dockId, params.destinationDockId].sort();
+      for (const id of docksToLock) {
+        await lockDock(tx, id);
+      }
+
+      const active = await tx.departure.findFirst({
+        where: {
+          vesselId: params.vesselId,
+          status: { in: ACTIVE_DEPARTURE_STATUSES },
+        },
+        select: { id: true, status: true, originDockId: true, vesselKind: true, version: true },
+      });
+
+      let cancelledPreviousId: string | null = null;
+      if (active) {
+        if (active.status !== "QUEUED") {
+          throw new DomainError(
+            "VESSEL_BUSY",
+            "La embarcación ya está abordando o en tránsito; no puedes cambiar de muelle ahora.",
+          );
+        }
+        if (active.originDockId === params.dockId) {
+          throw new DomainError(
+            "ALREADY_AT_DOCK",
+            "Tu embarcación ya está registrada en este muelle.",
+          );
+        }
+
+        // Vuelta vacía: cancela su lugar en el otro muelle y reordena esa fila por tipo.
+        const cancelled = await tx.departure.updateMany({
+          where: { id: active.id, status: "QUEUED", version: active.version },
+          data: {
+            status: "CANCELLED",
+            queuePosition: null,
+            cancelReason: "El chofer cambió de muelle",
+            version: { increment: 1 },
+          },
+        });
+        if (cancelled.count === 0) {
+          throw new DomainError(
+            "CONCURRENT_DEPARTURE_UPDATE",
+            "El estado de la salida cambió al intentar cambiar de muelle. Intenta de nuevo.",
+          );
+        }
+        cancelledPreviousId = active.id;
+
+        const remainingPrev = await tx.departure.findMany({
+          where: {
+            originDockId: active.originDockId,
+            vesselKind: active.vesselKind,
+            status: "QUEUED",
+          },
+          orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+          select: { id: true },
+        });
+        for (const [index, item] of remainingPrev.entries()) {
+          await tx.departure.update({
+            where: { id: item.id },
+            data: { queuePosition: index + 1 },
+          });
+        }
+      }
+
+      const queuedAgg = await tx.departure.aggregate({
+        where: {
+          originDockId: params.dockId,
+          vesselKind: params.vesselKind,
+          status: "QUEUED",
+        },
+        _max: { queuePosition: true },
+      });
+      const nextPosition = (queuedAgg._max.queuePosition ?? 0) + 1;
+
+      const created = await tx.departure.create({
+        data: {
+          vesselId: params.vesselId,
+          vesselKind: params.vesselKind,
+          driverId: params.driverId,
+          originDockId: params.dockId,
           destinationDockId: params.destinationDockId,
           status: "QUEUED",
           queuePosition: nextPosition,
           passengerCapacity: params.passengerCapacity,
+          arrivalConfirmedAt: null,
+          arrivalConfirmedById: null,
           boardingStartedAt: null,
           vehicleCapacity:
             params.vehicleCapacities.length > 0
@@ -637,32 +828,267 @@ export class PrismaDepartureRepository implements DepartureRepository {
         include: departureInclude,
       });
 
-      const activeBoarding = await tx.departure.findFirst({
-        where: { originDockId: params.originDockId, status: "BOARDING" },
-        select: { id: true },
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.driverId,
+          action: "DRIVER_DOCK_DECLARED",
+          entity: "departures",
+          entityId: created.id,
+          details: {
+            vesselId: params.vesselId,
+            vesselKind: params.vesselKind,
+            originDockId: params.dockId,
+            destinationDockId: params.destinationDockId,
+            queuePosition: nextPosition,
+            cancelledPreviousId,
+            declaredAt: params.declaredAt.toISOString(),
+          },
+        }),
       });
 
-      if (!activeBoarding && row.queuePosition === 1) {
-        return tx.departure.update({
-          where: { id: row.id },
-          data: {
+      return { departure: toDepartureRecord(created), cancelledPreviousId };
+    });
+  }
+
+  async confirmArrivalInTx(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    confirmedAt: Date;
+  }): Promise<{ departure: DepartureRecord; openedBoarding: boolean }> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockDock(tx, params.dockId);
+
+      const current = await tx.departure.findUnique({
+        where: { id: params.departureId },
+      });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.originDockId !== params.dockId) {
+        throw new DomainError(
+          "DOCK_ACCESS_DENIED",
+          "Solo el administrador del muelle de origen puede confirmar esta llegada.",
+        );
+      }
+      if (current.status !== "QUEUED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "Solo se puede confirmar la llegada de una embarcación en fila.",
+        );
+      }
+      if (current.arrivalConfirmedAt !== null) {
+        throw new DomainError(
+          "ARRIVAL_ALREADY_CONFIRMED",
+          "La llegada de esta embarcación ya fue confirmada.",
+        );
+      }
+
+      const [activeBoarding, otherConfirmedQueued] = await Promise.all([
+        tx.departure.findFirst({
+          where: {
+            originDockId: params.dockId,
+            vesselKind: current.vesselKind,
             status: "BOARDING",
-            queuePosition: null,
-            boardingStartedAt: params.startedAt,
-            version: { increment: 1 },
           },
-          include: departureInclude,
+          select: { id: true },
+        }),
+        tx.departure.count({
+          where: {
+            originDockId: params.dockId,
+            vesselKind: current.vesselKind,
+            status: "QUEUED",
+            arrivalConfirmedAt: { not: null },
+            id: { not: current.id },
+          },
+        }),
+      ]);
+
+      const shouldOpenBoarding = !activeBoarding && otherConfirmedQueued === 0;
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: "QUEUED",
+          arrivalConfirmedAt: null,
+          version: current.version,
+        },
+        data: {
+          arrivalConfirmedAt: params.confirmedAt,
+          arrivalConfirmedById: params.actorUserId,
+          ...(shouldOpenBoarding
+            ? {
+                status: "BOARDING",
+                queuePosition: null,
+                boardingStartedAt: params.confirmedAt,
+              }
+            : {}),
+          version: { increment: 1 },
+        },
+      });
+
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "Otro administrador ya confirmó o modificó esta llegada.",
+        );
+      }
+
+      if (shouldOpenBoarding) {
+        const remaining = await tx.departure.findMany({
+          where: {
+            originDockId: params.dockId,
+            vesselKind: current.vesselKind,
+            status: "QUEUED",
+          },
+          orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+          select: { id: true },
+        });
+        for (const [index, item] of remaining.entries()) {
+          await tx.departure.update({
+            where: { id: item.id },
+            data: { queuePosition: index + 1 },
+          });
+        }
+      }
+
+      const refreshed = await this.findDepartureByIdWithClient(tx, current.id);
+      if (!refreshed) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida confirmada.");
+      }
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.actorUserId,
+          action: "DEPARTURE_ARRIVAL_CONFIRMED",
+          entity: "departures",
+          entityId: refreshed.id,
+          details: {
+            dockId: params.dockId,
+            vesselId: refreshed.vesselId,
+            vesselKind: refreshed.vesselKind,
+            openedBoarding: shouldOpenBoarding,
+            confirmedAt: params.confirmedAt.toISOString(),
+          },
+        }),
+      });
+
+      if (shouldOpenBoarding) {
+        await tx.auditLog.create({
+          data: auditLogData({
+            userId: params.actorUserId,
+            action: "DEPARTURE_BOARDING_STARTED",
+            entity: "departures",
+            entityId: refreshed.id,
+            details: {
+              dockId: params.dockId,
+              vesselId: refreshed.vesselId,
+              vesselKind: refreshed.vesselKind,
+              startedAt: params.confirmedAt.toISOString(),
+            },
+          }),
         });
       }
 
-      return row;
+      return { departure: refreshed, openedBoarding: shouldOpenBoarding };
     });
+  }
 
-    return toDepartureRecord(created);
+  async rejectArrivalInTx(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    reason: string;
+    rejectedAt: Date;
+  }): Promise<DepartureRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockDock(tx, params.dockId);
+
+      const current = await tx.departure.findUnique({
+        where: { id: params.departureId },
+      });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.originDockId !== params.dockId) {
+        throw new DomainError(
+          "DOCK_ACCESS_DENIED",
+          "Solo el administrador del muelle de origen puede rechazar esta llegada.",
+        );
+      }
+      if (current.status !== "QUEUED" || current.arrivalConfirmedAt !== null) {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "Esta llegada ya fue atendida o ya no está pendiente de confirmación.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: "QUEUED",
+          arrivalConfirmedAt: null,
+          version: current.version,
+        },
+        data: {
+          status: "CANCELLED",
+          queuePosition: null,
+          cancelReason: params.reason,
+          version: { increment: 1 },
+        },
+      });
+
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "Otro administrador ya atendió esta llegada.",
+        );
+      }
+
+      const remaining = await tx.departure.findMany({
+        where: {
+          originDockId: params.dockId,
+          vesselKind: current.vesselKind,
+          status: "QUEUED",
+        },
+        orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+        select: { id: true },
+      });
+      for (const [index, item] of remaining.entries()) {
+        await tx.departure.update({
+          where: { id: item.id },
+          data: { queuePosition: index + 1 },
+        });
+      }
+
+      const refreshed = await this.findDepartureByIdWithClient(tx, current.id);
+      if (!refreshed) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida rechazada.");
+      }
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.actorUserId,
+          action: "DEPARTURE_ARRIVAL_REJECTED",
+          entity: "departures",
+          entityId: refreshed.id,
+          details: {
+            dockId: params.dockId,
+            vesselId: refreshed.vesselId,
+            vesselKind: refreshed.vesselKind,
+            reason: params.reason,
+            rejectedAt: params.rejectedAt.toISOString(),
+          },
+        }),
+      });
+
+      return refreshed;
+    });
   }
 
   async startNextBoardingInTx(params: {
     dockId: string;
+    vesselKind: VesselKind;
     startedAt: Date;
     pickNext: (queued: DepartureRecord[]) => DepartureRecord | null;
     reorderRemaining: (
@@ -673,7 +1099,11 @@ export class PrismaDepartureRepository implements DepartureRepository {
       await lockDock(tx, params.dockId);
 
       const currentBoarding = await tx.departure.findFirst({
-        where: { originDockId: params.dockId, status: "BOARDING" },
+        where: {
+          originDockId: params.dockId,
+          vesselKind: params.vesselKind,
+          status: "BOARDING",
+        },
         select: { id: true },
       });
       if (currentBoarding) {
@@ -681,7 +1111,11 @@ export class PrismaDepartureRepository implements DepartureRepository {
       }
 
       const queuedRows = await tx.departure.findMany({
-        where: { originDockId: params.dockId, status: "QUEUED" },
+        where: {
+          originDockId: params.dockId,
+          vesselKind: params.vesselKind,
+          status: "QUEUED",
+        },
         orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
         include: departureInclude,
       });
@@ -708,7 +1142,12 @@ export class PrismaDepartureRepository implements DepartureRepository {
         const reordered = params.reorderRemaining(remaining);
         for (const item of reordered) {
           await tx.departure.updateMany({
-            where: { id: item.id, originDockId: params.dockId, status: "QUEUED" },
+            where: {
+              id: item.id,
+              originDockId: params.dockId,
+              vesselKind: params.vesselKind,
+              status: "QUEUED",
+            },
             data: { queuePosition: item.queuePosition, version: { increment: 1 } },
           });
         }
@@ -742,9 +1181,16 @@ export class PrismaDepartureRepository implements DepartureRepository {
         );
       }
       if (params.toStatus === "BOARDING") {
+        if (current.arrivalConfirmedAt === null) {
+          throw new DomainError(
+            "ARRIVAL_NOT_CONFIRMED",
+            "Debes confirmar primero que la embarcación llegó al muelle antes de abrir abordaje.",
+          );
+        }
         const anotherBoarding = await tx.departure.findFirst({
           where: {
             originDockId: current.originDockId,
+            vesselKind: current.vesselKind,
             status: "BOARDING",
             id: { not: current.id },
           },
@@ -753,7 +1199,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
         if (anotherBoarding) {
           throw new DomainError(
             "BOARDING_ALREADY_ACTIVE",
-            "Ya hay otra embarcación abordando en el muelle.",
+            "Ya hay otra embarcación de este tipo abordando en el muelle.",
           );
         }
       }

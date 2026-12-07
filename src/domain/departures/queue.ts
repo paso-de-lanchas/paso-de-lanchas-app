@@ -1,8 +1,12 @@
 import { DomainError } from "@/domain/shared/domain-error";
+import type { VesselKind } from "@/domain/fleet/vessel";
 
 export interface QueueCandidate {
   id: string;
   queuePosition: number | null;
+  vesselKind?: VesselKind;
+  /** Solo las salidas con llegada confirmada por el admin pueden pasar a abordar. */
+  arrivalConfirmedAt?: Date | null;
 }
 
 export interface ReorderedQueueItem {
@@ -11,7 +15,17 @@ export interface ReorderedQueueItem {
 }
 
 /**
- * Normaliza y reordena las posiciones consecutivas de la fila (1, 2, 3...).
+ * Filtra candidatos de la fila pertenecientes a un tipo de embarcación (`BOAT` o `FERRY`).
+ */
+export function filterQueueByKind<T extends QueueCandidate>(
+  items: readonly T[],
+  vesselKind: VesselKind,
+): T[] {
+  return items.filter((item) => item.vesselKind === vesselKind);
+}
+
+/**
+ * Normaliza y reordena las posiciones consecutivas de la fila (1, 2, 3...) para un mismo muelle y tipo.
  * Si se indica `orderedIds`, respeta ese orden (validando que no falten ni sobren).
  */
 export function reorderQueue(
@@ -66,11 +80,20 @@ export function reorderQueue(
 }
 
 /**
- * Elige la siguiente salida en fila (menor `queuePosition`).
+ * Elige la siguiente salida en fila (menor `queuePosition`) que ya tenga llegada confirmada.
+ * Si se pasa `vesselKind`, considera únicamente ese tipo de embarcación.
  */
-export function pickNextInQueue<T extends QueueCandidate>(items: readonly T[]): T | null {
+export function pickNextInQueue<T extends QueueCandidate>(
+  items: readonly T[],
+  vesselKind?: VesselKind,
+): T | null {
   const queued = items
-    .filter((item) => item.queuePosition !== null)
+    .filter((item) => {
+      if (item.queuePosition === null) return false;
+      if (item.arrivalConfirmedAt == null) return false;
+      if (vesselKind !== undefined && item.vesselKind !== vesselKind) return false;
+      return true;
+    })
     .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
 
   return queued[0] ?? null;

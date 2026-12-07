@@ -2,6 +2,7 @@ import { Anchor, Landmark, Users, Wallet } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { z } from "zod";
 
 import {
   SkeletonCard,
@@ -9,6 +10,7 @@ import {
   SkeletonHeader,
   SkeletonRegion,
 } from "@/components/ui/skeleton";
+import type { VesselKind } from "@/domain/fares/fare";
 import { createPrismaBoardingQueries } from "@/infrastructure/boarding/prisma-boarding-queries";
 import { createPrismaTicketOfficeQueries } from "@/infrastructure/boarding/prisma-ticket-office-queries";
 import { prisma } from "@/infrastructure/db/prisma";
@@ -18,19 +20,32 @@ import { requireRole } from "@/lib/auth/require-role";
 
 import { ScanPanel } from "./scan-panel";
 import { TicketOfficePanels } from "./ticket-office-panels";
+import { VesselKindTabs } from "./vessel-kind-tabs";
 
 export const metadata: Metadata = { title: "Taquilla · Venta y abordaje" };
 
-async function TaquillaContent() {
-  const admin = await requireRole("ADMIN");
+const tipoParamSchema = z.enum(["lancha", "transbordador"]).catch("lancha");
+
+type SearchParamsPromise = Promise<{ tipo?: string | string[] }>;
+
+function resolveVesselKind(rawTipo: string | string[] | undefined): VesselKind {
+  const first = Array.isArray(rawTipo) ? rawTipo[0] : rawTipo;
+  const parsed = tipoParamSchema.parse(first);
+  return parsed === "transbordador" ? "FERRY" : "BOAT";
+}
+
+async function TaquillaContent({ searchParams }: { searchParams: SearchParamsPromise }) {
+  const [admin, params] = await Promise.all([requireRole("ADMIN"), searchParams]);
+  const vesselKind = resolveVesselKind(params.tipo);
+  const kindNoun = vesselKind === "FERRY" ? "transbordador" : "lancha";
   const post = await getCurrentStaffPost(admin.id);
   const ticketOfficeQueries = createPrismaTicketOfficeQueries();
   const departureRepo = new PrismaDepartureRepository(prisma);
 
   const [boarding, ticketDeparture, cancellableBoardings, queuedDepartures, vessels] = post.dockId
     ? await Promise.all([
-        createPrismaBoardingQueries().findDockBoarding(post.dockId),
-        ticketOfficeQueries.findTicketOfficeDeparture(post.dockId, new Date()),
+        createPrismaBoardingQueries().findDockBoarding(post.dockId, vesselKind),
+        ticketOfficeQueries.findTicketOfficeDeparture(post.dockId, new Date(), vesselKind),
         ticketOfficeQueries.listCancellableBoardings(post.dockId),
         departureRepo.listDeparturesByDock(post.dockId),
         departureRepo.listEligibleVessels(),
@@ -38,7 +53,9 @@ async function TaquillaContent() {
     : [null, null, [], [], []];
 
   const vesselNameMap = new Map(vessels.map((v) => [v.id, `${v.code} · ${v.name}`]));
-  const queued = queuedDepartures.filter((d) => d.status === "QUEUED");
+  const queued = queuedDepartures.filter(
+    (d) => d.status === "QUEUED" && d.vesselKind === vesselKind,
+  );
   const occupancyPct =
     boarding && boarding.passengerCapacity > 0
       ? Math.min(100, Math.round((boarding.occupiedSeats / boarding.passengerCapacity) * 100))
@@ -55,15 +72,18 @@ async function TaquillaContent() {
             Escanea QR con lector USB o cámara, vende boletos en efectivo o cancela un abordaje.
           </p>
         </div>
-        {boarding && (
-          <Link
-            href={`/admin/operacion/${boarding.departureId}`}
-            className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 items-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold"
-          >
-            <Users className="size-4" aria-hidden="true" />
-            Lista de pasajeros
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <VesselKindTabs selected={vesselKind} />
+          {boarding && (
+            <Link
+              href={`/admin/operacion/${boarding.departureId}`}
+              className="border-line-strong text-ink hover:bg-surface inline-flex min-h-11 items-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold"
+            >
+              <Users className="size-4" aria-hidden="true" />
+              Lista de pasajeros
+            </Link>
+          )}
+        </div>
       </header>
 
       {!post.dockId ? (
@@ -85,8 +105,16 @@ async function TaquillaContent() {
         <div className="grid items-start gap-6 lg:grid-cols-12">
           {/* Columna principal: escaneo + venta en efectivo + abordajes activos */}
           <div className="flex flex-col gap-5 lg:col-span-8">
-            <ScanPanel isFerry={boarding?.vesselKind === "FERRY"} disabled={!boarding} />
-            <TicketOfficePanels departure={ticketDeparture} boardings={cancellableBoardings} />
+            <ScanPanel
+              vesselKind={vesselKind}
+              isFerry={vesselKind === "FERRY"}
+              disabled={!boarding}
+            />
+            <TicketOfficePanels
+              vesselKind={vesselKind}
+              departure={ticketDeparture}
+              boardings={cancellableBoardings}
+            />
           </div>
 
           {/* Columna lateral: salida actual, fila, accesos rápidos y reglas */}
@@ -99,7 +127,9 @@ async function TaquillaContent() {
               className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs"
             >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-heading text-ink text-lg font-bold">Salida actual</h2>
+                <h2 className="font-heading text-ink text-lg font-bold">
+                  Salida actual ({vesselKind === "FERRY" ? "Transbordador" : "Lancha"})
+                </h2>
                 {boarding ? (
                   <span className="bg-success-bg text-success-ink rounded-full px-2.5 py-0.5 text-xs font-bold">
                     Abordando
@@ -152,7 +182,7 @@ async function TaquillaContent() {
                 </>
               ) : (
                 <p className="text-ink-muted text-sm">
-                  No hay ninguna embarcación abordando en este muelle. Inicia el abordaje en{" "}
+                  No hay {kindNoun} abordando en este muelle. Confirma la llegada o abre abordaje en{" "}
                   <Link href="/admin/operacion" className="text-brand-accent font-bold underline">
                     Operación del muelle
                   </Link>
@@ -162,22 +192,28 @@ async function TaquillaContent() {
             </section>
 
             <section className="border-line flex flex-col gap-2.5 rounded-2xl border bg-white p-5 shadow-xs">
-              <h2 className="font-heading text-ink text-base font-bold">Fila en este muelle</h2>
+              <h2 className="font-heading text-ink text-base font-bold">
+                Fila de {vesselKind === "FERRY" ? "transbordadores" : "lanchas"}
+              </h2>
               {queued.length === 0 ? (
-                <p className="text-ink-muted text-xs">No hay embarcaciones formadas en fila.</p>
+                <p className="text-ink-muted text-xs">
+                  No hay {vesselKind === "FERRY" ? "transbordadores" : "lanchas"} formados en fila.
+                </p>
               ) : (
                 <ol className="divide-line divide-y text-sm">
                   {queued.map((dep, index) => (
                     <li
                       key={dep.id}
-                      className="flex items-center justify-between py-2 first:pt-0 last:pb-0"
+                      className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                     >
                       <span className="text-ink font-semibold">
                         <strong className="text-brand mr-1.5 tabular-nums">{index + 1}.</strong>
                         {vesselNameMap.get(dep.vesselId) ?? "Embarcación"}
                       </span>
                       <span className="text-ink-muted text-xs tabular-nums">
-                        {dep.passengerCapacity} lug.
+                        {dep.arrivalConfirmedAt === null
+                          ? "Por confirmar"
+                          : `${dep.passengerCapacity} lug.`}
                       </span>
                     </li>
                   ))}
@@ -213,12 +249,12 @@ async function TaquillaContent() {
             <section className="border-line flex flex-col gap-2 rounded-2xl border bg-white p-5 shadow-xs">
               <h2 className="font-heading text-ink text-base font-bold">Reglas rápidas</h2>
               <ul className="text-ink-muted space-y-1.5 text-xs leading-relaxed">
-                <li>• Nunca se venden ni escanean más lugares que la capacidad de la salida.</li>
+                <li>• Lancha y Transbordador pueden abordar al mismo tiempo en el mismo muelle.</li>
+                <li>• Un QR con vehículo solo puede cobrarse en modo Transbordador.</li>
                 <li>
-                  • Al llenarse la embarcación, su abordaje se cierra y pasa la siguiente de la
-                  fila.
+                  • Al llenarse una embarcación, su abordaje se cierra y pasa la siguiente
+                  confirmada de su tipo.
                 </li>
-                <li>• Cada boleto en efectivo tiene folio único y se suma a tu corte de caja.</li>
                 <li>
                   • Estudiante e INAPAM: verifica credencial física vigente antes de dejar pasar.
                 </li>
@@ -231,7 +267,7 @@ async function TaquillaContent() {
   );
 }
 
-export default function TaquillaPage() {
+export default function TaquillaPage({ searchParams }: { searchParams: SearchParamsPromise }) {
   return (
     <Suspense
       fallback={
@@ -252,7 +288,7 @@ export default function TaquillaPage() {
         </main>
       }
     >
-      <TaquillaContent />
+      <TaquillaContent searchParams={searchParams} />
     </Suspense>
   );
 }

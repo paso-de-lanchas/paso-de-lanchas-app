@@ -14,6 +14,7 @@ function trip(status: DepartureStatus, departedMinutesAgo: number | null): DockT
     id: `t-${status}`,
     vesselCode: "L-01",
     vesselName: "Lancha 1",
+    vesselKind: "BOAT",
     status,
     originDockName: "Coatzacoalcos",
     destinationDockName: "Villa Allende",
@@ -39,13 +40,11 @@ describe("listDockTrips", () => {
     const [result] = await listWith(trip("BOARDING_CLOSED", null))("d-1", 60);
     expect(result.minutesInTransit).toBeNull();
     expect(result.overdue).toBe(false);
-    expect(result.canStart).toBe(true);
     expect(result.canFinish).toBe(false);
   });
 
-  it("en tránsito se puede terminar, no iniciar", async () => {
+  it("en tránsito se puede terminar como respaldo", async () => {
     const [result] = await listWith(trip("IN_TRANSIT", 5))("d-1", 60);
-    expect(result.canStart).toBe(false);
     expect(result.canFinish).toBe(true);
   });
 

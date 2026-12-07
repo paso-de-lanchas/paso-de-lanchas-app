@@ -56,7 +56,7 @@ export interface AssignableVessel {
 
 export interface DriverUpdateData {
   fullName: string;
-  photoUrl: string | null;
+  photoUrl?: string | null;
   phone: string | null;
 }
 

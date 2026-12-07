@@ -11,6 +11,12 @@ import {
 import Link from "next/link";
 import { useActionState, useState } from "react";
 
+import {
+  CASH_RECEIVED_INPUT_PROPS,
+  CONTACT_SEARCH_INPUT_PROPS,
+  SHORT_REASON_INPUT_PROPS,
+  WALLET_ADJUSTMENT_INPUT_PROPS,
+} from "@/domain/shared/input-limits";
 import { initialsOf } from "@/domain/shared/mask-contact";
 
 import {
@@ -74,7 +80,7 @@ export function WalletManager({ minCents, maxCents, recentTopUps }: WalletManage
               <input
                 id="passenger-contact"
                 name="contact"
-                type="text"
+                {...CONTACT_SEARCH_INPUT_PROPS}
                 autoComplete="off"
                 required
                 placeholder="Ej. pasajero@correo.com, 2291234567 o código QR"
@@ -420,10 +426,7 @@ function PassengerTopUpFlow({
                 );
               })}
               <input
-                type="number"
-                min="0"
-                step="0.50"
-                inputMode="decimal"
+                {...CASH_RECEIVED_INPUT_PROPS}
                 aria-label="Otro efectivo recibido"
                 placeholder="Otro $"
                 value={customReceived}
@@ -557,10 +560,7 @@ function AdjustmentCard({ passenger }: { passenger: PassengerSearchResult | null
             <input
               id="adjustment-amount"
               name="amount"
-              type="number"
-              min="0.01"
-              max="99999999.99"
-              step="0.01"
+              {...WALLET_ADJUSTMENT_INPUT_PROPS}
               required
               placeholder="Ej. 7.00"
               className="border-line-strong text-ink mt-1 min-h-11 w-full rounded-xl border bg-white px-3 text-sm tabular-nums"
@@ -575,7 +575,7 @@ function AdjustmentCard({ passenger }: { passenger: PassengerSearchResult | null
               id="adjustment-reason"
               name="reason"
               required
-              maxLength={300}
+              {...SHORT_REASON_INPUT_PROPS}
               rows={2}
               value={reason}
               onChange={(e) => setReason(e.target.value)}

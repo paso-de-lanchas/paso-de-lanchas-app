@@ -1,52 +1,77 @@
 import { z } from "zod";
+
+import { isSafeStoragePathname } from "@/domain/files/image-validation";
 import { VESSEL_KINDS, VESSEL_STATUSES } from "@/domain/fleet/vessel";
+import {
+  VESSEL_CODE_MAX_LENGTH,
+  VESSEL_COLOR_MAX_LENGTH,
+  VESSEL_NAME_MAX_LENGTH,
+  VESSEL_PASSENGER_CAPACITY_MAX,
+  VESSEL_PASSENGER_CAPACITY_MIN,
+  VESSEL_REGISTRATION_MAX_LENGTH,
+  VESSEL_VEHICLE_CAPACITY_MAX,
+  VESSEL_VEHICLE_CAPACITY_MIN,
+} from "@/domain/shared/input-limits";
+import { shortTextSchema } from "@/domain/shared/validators";
 
 export const vehicleCapacitySchema = z.object({
   vehicleTypeId: z.number().int().positive(),
   capacity: z
     .number()
     .int("La capacidad vehicular debe ser un número entero.")
-    .min(0, "La capacidad vehicular no puede ser negativa."),
+    .min(VESSEL_VEHICLE_CAPACITY_MIN, "La capacidad vehicular no puede ser negativa.")
+    .max(
+      VESSEL_VEHICLE_CAPACITY_MAX,
+      `La capacidad por tipo de vehículo no puede exceder ${VESSEL_VEHICLE_CAPACITY_MAX}.`,
+    ),
 });
 
 export const vesselFormSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .min(1, "El código es obligatorio.")
-    .max(10, "El código no puede exceder 10 caracteres."),
-  name: z
-    .string()
-    .trim()
-    .min(1, "El nombre es obligatorio.")
-    .max(60, "El nombre no puede exceder 60 caracteres."),
+  code: shortTextSchema({
+    min: 1,
+    max: VESSEL_CODE_MAX_LENGTH,
+    requiredMessage: "El código es obligatorio.",
+    tooLongMessage: `El código no puede exceder ${VESSEL_CODE_MAX_LENGTH} caracteres.`,
+  }),
+  name: shortTextSchema({
+    min: 1,
+    max: VESSEL_NAME_MAX_LENGTH,
+    requiredMessage: "El nombre es obligatorio.",
+    tooLongMessage: `El nombre no puede exceder ${VESSEL_NAME_MAX_LENGTH} caracteres.`,
+  }),
   kind: z.enum(VESSEL_KINDS),
-  registration: z
-    .string()
-    .trim()
-    .min(1, "La matrícula es obligatoria.")
-    .max(30, "La matrícula no puede exceder 30 caracteres."),
+  registration: shortTextSchema({
+    min: 1,
+    max: VESSEL_REGISTRATION_MAX_LENGTH,
+    requiredMessage: "La matrícula es obligatoria.",
+    tooLongMessage: `La matrícula no puede exceder ${VESSEL_REGISTRATION_MAX_LENGTH} caracteres.`,
+  }),
   color: z
-    .string()
-    .trim()
-    .max(30, "El color no puede exceder 30 caracteres.")
+    .union([z.string(), z.null(), z.undefined()])
     .optional()
-    .nullable(),
-  photoUrl: z
-    .string()
-    .trim()
-    .url("La URL de la fotografía debe iniciar con https://.")
+    .transform((value) => (typeof value === "string" ? value.trim() : ""))
     .refine(
-      (value) => value.startsWith("https://"),
-      "La URL de la fotografía debe iniciar con https://.",
+      (value) => value === "" || value.length <= VESSEL_COLOR_MAX_LENGTH,
+      `El color no puede exceder ${VESSEL_COLOR_MAX_LENGTH} caracteres.`,
     )
+    .transform((value) => (value === "" ? null : value)),
+  photoUrl: z
+    .union([z.string(), z.null(), z.undefined()])
     .optional()
-    .nullable()
-    .or(z.literal("")),
+    .transform((value) => (typeof value === "string" ? value.trim() : ""))
+    .refine(
+      (value) => value === "" || (isSafeStoragePathname(value) && value.startsWith("vessels/")),
+      "La fotografía de la embarcación debe subirse como archivo.",
+    )
+    .transform((value) => (value === "" ? null : value)),
   passengerCapacity: z
     .number()
     .int("La capacidad de pasajeros debe ser entera.")
-    .positive("La capacidad de pasajeros debe ser mayor a 0."),
+    .min(VESSEL_PASSENGER_CAPACITY_MIN, "La capacidad de pasajeros debe ser mayor a 0.")
+    .max(
+      VESSEL_PASSENGER_CAPACITY_MAX,
+      `La capacidad de pasajeros no puede exceder ${VESSEL_PASSENGER_CAPACITY_MAX}.`,
+    ),
   vehicleCapacities: z.array(vehicleCapacitySchema).optional().default([]),
 });
 

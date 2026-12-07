@@ -120,9 +120,11 @@ export function createCancelDeparture(
     });
 
     const nextBoarding = txResult.wasBoarding
-      ? await startNextBoarding(txResult.departure.originDockId, input.actorUserId).catch(
-          async () => null,
-        )
+      ? await startNextBoarding(
+          txResult.departure.originDockId,
+          txResult.departure.vesselKind,
+          input.actorUserId,
+        ).catch(async () => null)
       : null;
 
     await auditLogger.log({

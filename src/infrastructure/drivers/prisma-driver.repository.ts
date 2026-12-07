@@ -309,7 +309,7 @@ export class PrismaDriverRepository implements DriverRepository {
       where: { id: driverId },
       data: {
         fullName: data.fullName,
-        photoUrl: data.photoUrl,
+        ...(data.photoUrl !== undefined ? { photoUrl: data.photoUrl } : {}),
         phone: data.phone,
       },
       select: {

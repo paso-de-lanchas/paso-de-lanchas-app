@@ -51,27 +51,38 @@ async function AdminDashboardContent() {
   const departureRepo = new PrismaDepartureRepository(prisma);
   const boardingQueries = createPrismaBoardingQueries();
 
-  const [dock, boarding, departures, desk, board, maxTripMinutes, announcements] =
-    await Promise.all([
-      post.dockId
-        ? prisma.dock.findUnique({ where: { id: post.dockId }, select: { id: true, name: true } })
-        : null,
-      post.dockId ? boardingQueries.findDockBoarding(post.dockId) : null,
-      post.dockId ? departureRepo.listDeparturesByDock(post.dockId) : [],
-      createGetCashDesk(cashRepo)(admin.id),
-      createGetDayDashboard(cashRepo)(),
-      getMaxTripMinutes(),
-      prisma.announcement.findMany({
-        where: {
-          startsAt: { lte: now },
-          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
-          ...(post.dockId ? { AND: [{ OR: [{ dockId: null }, { dockId: post.dockId }] }] } : {}),
-        },
-        orderBy: { startsAt: "desc" },
-        take: 4,
-        select: { id: true, title: true, message: true, dockId: true },
-      }),
-    ]);
+  const [
+    dock,
+    boatBoarding,
+    ferryBoarding,
+    departures,
+    desk,
+    board,
+    maxTripMinutes,
+    announcements,
+  ] = await Promise.all([
+    post.dockId
+      ? prisma.dock.findUnique({ where: { id: post.dockId }, select: { id: true, name: true } })
+      : null,
+    post.dockId ? boardingQueries.findDockBoarding(post.dockId, "BOAT") : null,
+    post.dockId ? boardingQueries.findDockBoarding(post.dockId, "FERRY") : null,
+    post.dockId ? departureRepo.listDeparturesByDock(post.dockId) : [],
+    createGetCashDesk(cashRepo)(admin.id),
+    createGetDayDashboard(cashRepo)(),
+    getMaxTripMinutes(),
+    prisma.announcement.findMany({
+      where: {
+        startsAt: { lte: now },
+        OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+        ...(post.dockId ? { AND: [{ OR: [{ dockId: null }, { dockId: post.dockId }] }] } : {}),
+      },
+      orderBy: { startsAt: "desc" },
+      take: 4,
+      select: { id: true, title: true, message: true, dockId: true },
+    }),
+  ]);
+
+  const boarding = boatBoarding ?? ferryBoarding;
 
   const trips = post.dockId
     ? await createListDockTrips(new PrismaDockTripsReader(prisma), systemClock)(
@@ -81,6 +92,14 @@ async function AdminDashboardContent() {
     : [];
 
   const queuedCount = departures.filter((d) => d.status === "QUEUED").length;
+  const pendingArrivalsCount = departures.filter(
+    (d) => d.status === "QUEUED" && d.arrivalConfirmedAt === null,
+  ).length;
+  const pendingStartsCount = departures.filter(
+    (d) =>
+      (d.status === "BOARDING" || d.status === "BOARDING_CLOSED") && d.startRequestedAt !== null,
+  ).length;
+  const pendingConfirmationsCount = pendingArrivalsCount + pendingStartsCount;
   const inTransitTrips = trips.filter((t) => t.status === "IN_TRANSIT");
   const overdueTrips = inTransitTrips.filter((t) => t.overdue);
 
@@ -125,6 +144,40 @@ async function AdminDashboardContent() {
         >
           Tu cuenta no tiene un muelle asignado. Pide al superadministrador que te asigne uno.
         </div>
+      )}
+
+      {pendingConfirmationsCount > 0 && (
+        <section
+          role="status"
+          aria-label="Confirmaciones pendientes del chofer"
+          className="bg-warning-bg text-warning-ink flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#c27803] p-4"
+        >
+          <div className="space-y-0.5">
+            <p className="font-heading text-base font-bold">
+              Tienes <span className="tabular-nums">{pendingConfirmationsCount}</span>{" "}
+              {pendingConfirmationsCount === 1
+                ? "solicitud pendiente por confirmar"
+                : "solicitudes pendientes por confirmar"}
+            </p>
+            <p className="text-xs">
+              {pendingArrivalsCount > 0
+                ? `${pendingArrivalsCount} ${pendingArrivalsCount === 1 ? "llegada" : "llegadas"}`
+                : ""}
+              {pendingArrivalsCount > 0 && pendingStartsCount > 0 ? " y " : ""}
+              {pendingStartsCount > 0
+                ? `${pendingStartsCount} ${pendingStartsCount === 1 ? "solicitud de salida" : "solicitudes de salida"}`
+                : ""}
+              . Confirma en Operación del muelle.
+            </p>
+          </div>
+          <Link
+            href="/admin/operacion"
+            className="bg-brand hover:bg-brand-hover inline-flex min-h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-bold text-white"
+          >
+            Revisar en Operación
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+        </section>
       )}
 
       {overdueTrips.length > 0 && (

@@ -16,6 +16,10 @@ import { hash } from "@node-rs/argon2";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { config } from "dotenv";
 
+import {
+  DEFAULT_FERRY_VEHICLE_CAPACITIES_BY_NAME,
+  DEFAULT_PASSENGER_CAPACITY,
+} from "../src/domain/fleet/default-capacities";
 import { PrismaClient } from "../src/generated/prisma/client";
 import {
   DEFAULT_FARES_CATALOG,
@@ -182,7 +186,7 @@ async function main() {
       kind: "FERRY",
       registration: "SEED-T01",
       color: "Blanco",
-      passengerCapacity: 60,
+      passengerCapacity: DEFAULT_PASSENGER_CAPACITY.FERRY,
       status: "ACTIVE",
     },
     {
@@ -191,7 +195,7 @@ async function main() {
       kind: "FERRY",
       registration: "SEED-T02",
       color: "Gris",
-      passengerCapacity: 60,
+      passengerCapacity: DEFAULT_PASSENGER_CAPACITY.FERRY,
       status: "OUT_OF_SERVICE",
     },
   ] as const;
@@ -213,17 +217,15 @@ async function main() {
       create: v,
     });
     if (v.kind === "FERRY") {
-      for (const [name, capacity] of [
-        ["Automóvil", 12],
-        ["Motocicleta", 10],
-        ["Camioneta", 6],
-      ] as const) {
+      for (const [name, capacity] of Object.entries(DEFAULT_FERRY_VEHICLE_CAPACITIES_BY_NAME)) {
+        const vehicleTypeId = vehicleTypes.get(name);
+        if (!vehicleTypeId) continue;
         await prisma.vesselVehicleCapacity.upsert({
           where: {
-            vesselId_vehicleTypeId: { vesselId: vessel.id, vehicleTypeId: vehicleTypes.get(name)! },
+            vesselId_vehicleTypeId: { vesselId: vessel.id, vehicleTypeId },
           },
           update: { capacity },
-          create: { vesselId: vessel.id, vehicleTypeId: vehicleTypes.get(name)!, capacity },
+          create: { vesselId: vessel.id, vehicleTypeId, capacity },
         });
       }
     }

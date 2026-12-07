@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { DomainError } from "@/domain/shared/domain-error";
-import { reorderQueue } from "@/domain/departures/queue";
+import { filterQueueByKind, reorderQueue } from "@/domain/departures/queue";
 import type { AuditLogger } from "@/application/shared/ports";
 import type { DepartureRepository } from "./ports";
 
 const reorderQueueSchema = z.object({
   dockId: z.string().trim().min(1),
+  vesselKind: z.enum(["BOAT", "FERRY"]).optional(),
   orderedDepartureIds: z.array(z.string().trim().min(1)).min(1),
   actorUserId: z.string().trim().min(1),
   actorDockId: z.string().trim().min(1).nullable().optional(),
@@ -32,7 +33,11 @@ export function createReorderQueue(repo: DepartureRepository, auditLogger: Audit
     }
 
     const dockDepartures = await repo.listDeparturesByDock(parsed.dockId);
-    const queued = dockDepartures.filter((d) => d.status === "QUEUED");
+    const allQueued = dockDepartures.filter((d) => d.status === "QUEUED");
+    const inferredKind =
+      parsed.vesselKind ??
+      allQueued.find((d) => d.id === parsed.orderedDepartureIds[0])?.vesselKind;
+    const queued = inferredKind ? filterQueueByKind(allQueued, inferredKind) : allQueued;
     const nextPositions = reorderQueue(queued, parsed.orderedDepartureIds);
 
     await repo.applyQueuePositions(parsed.dockId, nextPositions);
@@ -44,6 +49,7 @@ export function createReorderQueue(repo: DepartureRepository, auditLogger: Audit
       entityId: parsed.dockId,
       details: {
         dockId: parsed.dockId,
+        ...(inferredKind ? { vesselKind: inferredKind } : {}),
         order: nextPositions,
       },
     });

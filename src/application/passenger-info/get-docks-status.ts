@@ -124,7 +124,11 @@ export function createGetDocksStatus(deps: GetDocksStatusDeps) {
       );
 
       const boardingByKind = (["BOAT", "FERRY"] as const)
-        .map((kind) => dockBoardingRows.find((d) => d.vesselKind === kind))
+        .map(
+          (kind) =>
+            dockBoardingRows.find((d) => d.vesselKind === kind && d.status === "BOARDING") ??
+            dockBoardingRows.find((d) => d.vesselKind === kind),
+        )
         .filter((row): row is ActiveBoardingDepartureRow => Boolean(row))
         .map((row) => toBoardingVesselView(row, now));
 

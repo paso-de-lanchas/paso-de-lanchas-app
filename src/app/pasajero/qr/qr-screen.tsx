@@ -9,9 +9,11 @@ import type { PassengerBoardingView } from "@/application/boarding/boarding-quer
 import { SkeletonQr } from "@/components/ui/skeleton";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { buildQrPayload, timeStepAt } from "@/domain/qr/qr-payload";
+import { shouldPollPassengerBoarding } from "@/domain/boarding/passenger-trip-status";
 import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
 import { bodyStyleFor } from "@/domain/vehicles/vehicle-catalog";
 import { codeForTimeStep } from "@/infrastructure/qr/totp";
+import { dismissFinishedBoardingId, getDismissedFinishedBoardingId } from "@/lib/offline-storage";
 import {
   deleteStoredQrCredential,
   getStoredQrCredential,
@@ -31,7 +33,7 @@ import { BoardedConfirmation } from "./boarded-confirmation";
 
 type Status = "loading" | "ready" | "offline" | "error";
 
-const BOARDING_POLL_MS = 4_000;
+const BOARDING_POLL_MS = 5_000;
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
@@ -112,6 +114,13 @@ export function QrScreen({
   );
   const [confirmedBoarding, setConfirmedBoarding] = useState<PassengerBoardingView | null>(null);
   const [viewingExistingDetail, setViewingExistingDetail] = useState(false);
+  const [dismissedFinishedId, setDismissedFinishedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setDismissedFinishedId(getDismissedFinishedBoardingId(userId));
+    });
+  }, [userId]);
 
   // Detectar conexión en línea / sin conexión sin desajustes de hidratación.
   useEffect(() => {
@@ -272,8 +281,13 @@ export function QrScreen({
     };
   }, [status, confirmedBoarding, viewingExistingDetail]);
 
-  // 5) Consultar cada ~4 s si el administrador ya escaneó el QR (solo con internet y pestaña visible).
+  // 5) Consultar cada 5 s mientras el viaje no esté terminado; al terminar, deja de consultar.
+  const activeBoardingStatus =
+    confirmedBoarding?.departureStatus ?? existingBoarding?.departureStatus ?? null;
+  const keepPollingBoarding = shouldPollPassengerBoarding(activeBoardingStatus);
+
   useEffect(() => {
+    if (!keepPollingBoarding) return;
     let active = true;
 
     async function pollBoarding() {
@@ -313,17 +327,44 @@ export function QrScreen({
       active = false;
       clearInterval(id);
     };
-  }, []);
+  }, [keepPollingBoarding]);
 
-  if (confirmedBoarding) {
-    return <BoardedConfirmation boarding={confirmedBoarding} />;
+  function handleDismissFinished(boardingId: string) {
+    dismissFinishedBoardingId(userId, boardingId);
+    setDismissedFinishedId(boardingId);
+    setConfirmedBoarding(null);
+    setViewingExistingDetail(false);
+    setExistingBoarding(null);
+    initialBoardingIdRef.current = boardingId;
   }
 
-  if (viewingExistingDetail && existingBoarding) {
+  if (
+    confirmedBoarding &&
+    !(
+      (confirmedBoarding.departureStatus === "FINISHED" ||
+        confirmedBoarding.departureStatus === "CANCELLED") &&
+      dismissedFinishedId === confirmedBoarding.boardingId
+    )
+  ) {
+    return (
+      <BoardedConfirmation boarding={confirmedBoarding} onDismissFinished={handleDismissFinished} />
+    );
+  }
+
+  if (
+    viewingExistingDetail &&
+    existingBoarding &&
+    !(
+      (existingBoarding.departureStatus === "FINISHED" ||
+        existingBoarding.departureStatus === "CANCELLED") &&
+      dismissedFinishedId === existingBoarding.boardingId
+    )
+  ) {
     return (
       <BoardedConfirmation
         boarding={existingBoarding}
         onBackToQr={() => setViewingExistingDetail(false)}
+        onDismissFinished={handleDismissFinished}
       />
     );
   }
@@ -379,7 +420,10 @@ export function QrScreen({
   }
 
   const showExistingBanner =
-    existingBoarding !== null && existingBoarding.departureStatus !== "IN_TRANSIT";
+    existingBoarding !== null &&
+    existingBoarding.departureStatus !== "IN_TRANSIT" &&
+    existingBoarding.departureStatus !== "FINISHED" &&
+    existingBoarding.departureStatus !== "CANCELLED";
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-3.5 px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-6">
@@ -457,7 +501,8 @@ export function QrScreen({
       {travelMode === "VEHICLE" && (
         <section aria-label="Elige tu vehículo" className="flex flex-col gap-2">
           <p className="text-ink-muted text-sm">
-            Elige el vehículo con el que cruzas en el transbordador
+            Elige el vehículo con el que cruzas en el transbordador. Este QR con vehículo es solo
+            para el transbordador; si vas en lancha, cambia a «Peatón (lancha)».
           </p>
 
           {vehicles.length > 0 ? (

@@ -14,22 +14,24 @@ export interface CreateReturnDepartureResult {
   returnDeparture: DepartureRecord;
 }
 
-/** Horario del muelle: si está cerrado, el regreso se queda en la fila aunque el muelle esté libre. */
+/** Horario del muelle (conservado en firma por compatibilidad; el regreso siempre queda por confirmar). */
 export interface ReturnScheduleChecker {
   isServiceOpenAt(dockId: string, at: Date): Promise<{ open: boolean }>;
 }
 
 /**
- * Termina el viaje y crea la salida de regreso en el muelle de destino, todo en una transacción:
- * bloquea ese muelle, calcula la posición en la fila con la misma transacción y, si el muelle no
- * tiene ninguna embarcación abordando (y está en horario), el regreso abre su abordaje de inmediato.
- * La bitácora se escribe con la misma transacción (#88).
+ * Termina el viaje y crea la salida de regreso en el muelle de destino en estado `QUEUED`
+ * **sin confirmar llegada** (`arrivalConfirmedAt = null`), todo en una sola transacción:
+ * bloquea el muelle de destino, calcula la posición en la fila de ese tipo (`vesselKind`)
+ * y registra la bitácora. Nunca pasa sola a `BOARDING`; el admin del muelle de destino
+ * confirma la llegada antes de abrir abordaje.
  */
 export function createReturnDeparture(
   repo: DepartureRepository,
   clock: Clock,
-  scheduleChecker?: ReturnScheduleChecker,
+  _scheduleChecker?: ReturnScheduleChecker,
 ) {
+  void _scheduleChecker;
   return async function returnDepartureUseCase(
     input: CreateReturnDepartureInput,
   ): Promise<CreateReturnDepartureResult> {
@@ -62,13 +64,10 @@ export function createReturnDeparture(
     const now = clock.now();
     const returnOriginDockId = current.destinationDockId;
     const returnDestinationDockId = current.originDockId;
-    const serviceOpen = scheduleChecker
-      ? (await scheduleChecker.isServiceOpenAt(returnOriginDockId, now)).open
-      : true;
     const uow = repo.unitOfWork;
 
     return uow.run(async (tx) => {
-      const dockState = await uow.lockDockQueue(tx, returnOriginDockId);
+      const dockState = await uow.lockDockQueue(tx, returnOriginDockId, current.vesselKind);
 
       const finishedDeparture = await uow.markDepartureFinished(tx, {
         departureId: current.id,
@@ -76,18 +75,19 @@ export function createReturnDeparture(
         actorUserId: input.actorUserId,
       });
 
-      const startsBoarding = !dockState.hasBoarding && dockState.queuedCount === 0 && serviceOpen;
-
       const returnDeparture = await uow.createReturnQueuedDeparture(tx, {
         vesselId: current.vesselId,
+        vesselKind: current.vesselKind,
         driverId: current.driverId,
         originDockId: returnOriginDockId,
         destinationDockId: returnDestinationDockId,
-        status: startsBoarding ? "BOARDING" : "QUEUED",
-        queuePosition: startsBoarding ? null : dockState.maxQueuePosition + 1,
+        status: "QUEUED",
+        queuePosition: dockState.maxQueuePosition + 1,
         passengerCapacity: current.passengerCapacity,
         returnOfId: current.id,
-        boardingStartedAt: startsBoarding ? now : null,
+        arrivalConfirmedAt: null,
+        arrivalConfirmedById: null,
+        boardingStartedAt: null,
         vehicleCapacities: current.vehicleCapacities.map((vc) => ({
           vehicleTypeId: vc.vehicleTypeId,
           capacity: vc.capacity,
@@ -102,34 +102,15 @@ export function createReturnDeparture(
         details: {
           finishedDepartureId: current.id,
           returnDepartureId: returnDeparture.id,
+          vesselKind: current.vesselKind,
           originDockId: returnOriginDockId,
           destinationDockId: returnDestinationDockId,
           status: returnDeparture.status,
           queuePosition: returnDeparture.queuePosition,
+          arrivalConfirmed: false,
           finishedAt: now.toISOString(),
         },
       });
-
-      // Si el muelle no tenía a nadie abordando pero sí una fila atorada, pasa a abordar la primera.
-      const boarding = startsBoarding
-        ? returnDeparture
-        : !dockState.hasBoarding && serviceOpen
-          ? await uow.startQueueHead(tx, returnOriginDockId, now)
-          : null;
-
-      if (boarding) {
-        await uow.recordAudit(tx, {
-          userId: input.actorUserId,
-          action: "DEPARTURE_BOARDING_STARTED",
-          entity: "departures",
-          entityId: boarding.id,
-          details: {
-            dockId: returnOriginDockId,
-            vesselId: boarding.vesselId,
-            startedAt: now.toISOString(),
-          },
-        });
-      }
 
       return { finishedDeparture, returnDeparture };
     });

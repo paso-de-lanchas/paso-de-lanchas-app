@@ -31,6 +31,7 @@ export interface DepartureVehicleCapacityRecord {
 export interface DepartureRecord {
   id: string;
   vesselId: string;
+  vesselKind: VesselKind;
   driverId: string | null;
   originDockId: string;
   destinationDockId: string;
@@ -40,6 +41,10 @@ export interface DepartureRecord {
   occupiedSeats: number;
   returnOfId?: string | null;
   cancelReason?: string | null;
+  arrivalConfirmedAt: Date | null;
+  arrivalConfirmedById: string | null;
+  startRequestedAt: Date | null;
+  startRequestedById: string | null;
   boardingStartedAt: Date | null;
   boardingClosedAt: Date | null;
   createdAt: Date;
@@ -61,6 +66,7 @@ export interface WaitlistEntryRecord {
 
 export interface CreateDepartureData {
   vesselId: string;
+  vesselKind: VesselKind;
   driverId: string | null;
   originDockId: string;
   destinationDockId: string;
@@ -68,6 +74,8 @@ export interface CreateDepartureData {
   queuePosition: number | null;
   passengerCapacity: number;
   returnOfId?: string | null;
+  arrivalConfirmedAt?: Date | null;
+  arrivalConfirmedById?: string | null;
   boardingStartedAt: Date | null;
   vehicleCapacities: Array<{
     vehicleTypeId: number;
@@ -168,13 +176,19 @@ export interface DepartureUnitOfWork {
     params: { departureId: string; finishedAt: Date; actorUserId: string },
   ): Promise<DepartureRecord>;
   createReturnQueuedDeparture(tx: unknown, data: CreateDepartureData): Promise<DepartureRecord>;
-  /** Bloquea el muelle (FOR UPDATE) y devuelve el estado de su fila con la misma transacción. */
+  /** Bloquea el muelle (FOR UPDATE) y devuelve el estado de su fila para ese tipo en la misma transacción. */
   lockDockQueue(
     tx: unknown,
     dockId: string,
+    vesselKind?: VesselKind,
   ): Promise<{ hasBoarding: boolean; queuedCount: number; maxQueuePosition: number }>;
-  /** Pasa a abordar la primera de la fila del muelle y recorre las demás; null si no hay fila. */
-  startQueueHead(tx: unknown, dockId: string, startedAt: Date): Promise<DepartureRecord | null>;
+  /** Pasa a abordar la primera confirmada de la fila del muelle y tipo y recorre las demás; null si no hay. */
+  startQueueHead(
+    tx: unknown,
+    dockId: string,
+    startedAt: Date,
+    vesselKind?: VesselKind,
+  ): Promise<DepartureRecord | null>;
   /** Escribe la bitácora con la misma transacción. */
   recordAudit(tx: unknown, entry: AuditEntry): Promise<void>;
 }
@@ -184,22 +198,52 @@ export interface DepartureRepository {
   listDocks(): Promise<DockSummary[]>;
   findEligibleVessel(vesselId: string): Promise<EligibleVessel | null>;
   listEligibleVessels(): Promise<EligibleVessel[]>;
+  isDriverAssignedToVessel?(driverId: string, vesselId: string): Promise<boolean>;
   listDeparturesByDock(dockId: string): Promise<DepartureRecord[]>;
   findActiveDepartureByVessel(vesselId: string): Promise<DepartureRecord | null>;
   findDepartureById(departureId: string): Promise<DepartureRecord | null>;
-  findActiveBoardingByDock(dockId: string): Promise<DepartureRecord | null>;
+  findActiveBoardingByDock(
+    dockId: string,
+    vesselKind?: VesselKind,
+  ): Promise<DepartureRecord | null>;
   createDeparture(data: CreateDepartureData): Promise<DepartureRecord>;
   enqueueDepartureInTx(params: {
     vesselId: string;
+    vesselKind: VesselKind;
     driverId: string | null;
     originDockId: string;
     destinationDockId: string;
     passengerCapacity: number;
     vehicleCapacities: Array<{ vehicleTypeId: number; capacity: number }>;
     startedAt: Date;
+    confirmedById: string;
+  }): Promise<DepartureRecord>;
+  declareDriverDockInTx?(params: {
+    driverId: string;
+    vesselId: string;
+    vesselKind: VesselKind;
+    dockId: string;
+    destinationDockId: string;
+    passengerCapacity: number;
+    vehicleCapacities: Array<{ vehicleTypeId: number; capacity: number }>;
+    declaredAt: Date;
+  }): Promise<{ departure: DepartureRecord; cancelledPreviousId: string | null }>;
+  confirmArrivalInTx?(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    confirmedAt: Date;
+  }): Promise<{ departure: DepartureRecord; openedBoarding: boolean }>;
+  rejectArrivalInTx?(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    reason: string;
+    rejectedAt: Date;
   }): Promise<DepartureRecord>;
   startNextBoardingInTx(params: {
     dockId: string;
+    vesselKind: VesselKind;
     startedAt: Date;
     pickNext: (queued: DepartureRecord[]) => DepartureRecord | null;
     reorderRemaining: (

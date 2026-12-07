@@ -8,6 +8,7 @@ import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { createCancelDeparture } from "@/application/departures/cancel-departure";
 import { DomainError } from "@/domain/shared/domain-error";
+import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 
 export interface CancelDepartureActionState {
   ok: boolean;
@@ -19,8 +20,8 @@ const systemClock = {
 };
 
 const cancelSchema = z.object({
-  departureId: z.string().uuid(),
-  cancelReason: z.string().trim().min(1, "El motivo es obligatorio.").max(300),
+  departureId: uuidSchema(),
+  cancelReason: shortTextSchema({ min: 1, max: 300, requiredMessage: "El motivo es obligatorio." }),
 });
 
 function formatCancelError(err: unknown): string {

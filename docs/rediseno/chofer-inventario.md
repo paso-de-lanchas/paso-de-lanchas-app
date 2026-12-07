@@ -42,3 +42,15 @@
 | `tests/e2e/login.spec.ts` | Actualizar el heading esperado del chofer de `"Chofer"` a `"Mis embarcaciones"` conservando la verificación de cierre de sesión con `"Cerrar sesión"`. |
 | `tests/e2e/flujo-completo.spec.ts` | Registrar `driver.on("dialog", ...)` antes de `"Iniciar viaje"` (ahora confirma si quedan lugares libres) y verificar `"Viaje en tránsito"`, `"Terminar viaje"` y `"Villa Allende → Coatzacoalcos"`. |
 | Pruebas nuevas | Unitarias para cronómetro/duración/viaje corto (`trip-rules.test.ts`), progreso del cruce (`crossing-progress.test.ts`), historial del día (`list-driver-today-trips.test.ts`), `list-my-vessels.test.ts` ampliado, endpoint `GET /api/chofer/embarcaciones` (`route.test.ts`), y nueva E2E `tests/e2e/chofer.spec.ts`. |
+
+## 5. Ronda 2: declaración de muelle y confirmaciones del admin (2026-12-06)
+
+| Estado / función | Comportamiento actual |
+|---|---|
+| Sin muelle (sin salida activa) | Muestra `"¿En qué muelle estás?"` con dos botones ≥ 64 px (`"Estoy en Coatzacoalcos"` / `"Estoy en Villa Allende"`). Permitido incluso fuera de horario (`declareDockAction` → `createDeclareDriverDock`). |
+| Por confirmar llegada (`QUEUED` sin `arrivalConfirmedAt`) | Insignia ámbar `"Por confirmar llegada"`, aviso `"Esperando que el admin de {muelle} confirme que estás aquí"` y enlace `"Me equivoqué de muelle"` para corregir al otro muelle. |
+| En fila confirmada (`QUEUED` con `arrivalConfirmedAt`) | Muestra `"En fila ({pos} de {total} lanchas/transbordadores)"` y acción secundaria `"Cambiar de muelle"` (vuelta vacía) protegida con `ConfirmDialog` (`"Perderás tu lugar en la fila de {muelle}"`). |
+| Abordando / Abordaje cerrado | Muestra ocupación, vehículos en transbordador, motivo de rechazo previo si el admin rechazó una solicitud anterior y botón principal ≥ 64 px **"Solicitar salida"** (`requestTripStartAction`, deshabilitado con `"Muelle cerrado · abre {hora}"` si el muelle está cerrado). |
+| Salida solicitada (`startRequestedAt` no nulo) | Muestra `"Esperando confirmación del admin…"` y botón `"Cancelar solicitud"` (`cancelTripStartRequestAction`). Al confirmar el admin en `/admin/operacion`, el polling cada 10 s (`GET /api/chofer/embarcaciones`) pasa automáticamente a `"Viaje en tránsito"`. |
+| Viaje terminado | El resumen indica que la embarcación quedó `"Por confirmar llegada"` en el muelle de destino (ya no abre abordaje sola). |
+| Pruebas | Unitarias (`declare-driver-dock.test.ts`, `request-trip-start.test.ts`, `start-trip.test.ts`), `route.test.ts` y nueva E2E `tests/e2e/chofer-confirmaciones.spec.ts` con dos contextos (chofer + admin). |

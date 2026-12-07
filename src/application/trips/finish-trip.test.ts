@@ -10,12 +10,16 @@ function departure(status: DepartureStatus): TripDeparture {
   return {
     id: "dep-1",
     vesselId: "vessel-1",
+    vesselKind: "BOAT",
     driverId: "driver-1",
     originDockId: "dock-coa",
     destinationDockId: "dock-val",
     status,
     occupiedSeats: 10,
     passengerCapacity: 40,
+    arrivalConfirmedAt: new Date("2026-11-28T14:50:00.000Z"),
+    startRequestedAt: new Date("2026-11-28T14:58:00.000Z"),
+    startRequestedById: "driver-1",
     departedAt: new Date("2026-11-28T15:00:00.000Z"),
     arrivedAt: null,
   };

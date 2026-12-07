@@ -5,12 +5,16 @@ import type { ChangeAudit } from "@/application/shared/ports";
 export interface TripDeparture {
   id: string;
   vesselId: string;
+  vesselKind?: VesselKind;
   driverId: string | null;
   originDockId: string;
   destinationDockId: string;
   status: DepartureStatus;
   occupiedSeats: number;
   passengerCapacity: number;
+  arrivalConfirmedAt?: Date | null;
+  startRequestedAt: Date | null;
+  startRequestedById: string | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
 }
@@ -20,9 +24,27 @@ export interface TripRepository {
   /** true si el chofer tiene una asignación activa (unassigned_at nulo) a esa embarcación. */
   isDriverAssignedToVessel(driverId: string, vesselId: string): Promise<boolean>;
   /**
+   * En UNA transacción: registra la solicitud de salida del chofer (`start_requested_at/by`)
+   * sobre una salida `BOARDING` o `BOARDING_CLOSED` sin solicitud previa, y guarda bitácora.
+   */
+  requestTripStartInTx?(params: {
+    departureId: string;
+    requestedAt: Date;
+    requestedById: string;
+    audit: ChangeAudit;
+  }): Promise<TripDeparture>;
+  /**
+   * En UNA transacción: limpia la solicitud de salida (por cancelación del chofer o rechazo del admin)
+   * y guarda la bitácora.
+   */
+  clearTripStartRequestInTx?(params: {
+    departureId: string;
+    audit: ChangeAudit;
+  }): Promise<TripDeparture>;
+  /**
    * En UNA transacción: pasa la salida a IN_TRANSIT (cerrando el abordaje si seguía abierto)
-   * solo si todavía está en `fromStatus`, y guarda la bitácora. Lanza DomainError si otro
-   * cambio se adelantó o si el chofer ya tiene un viaje en tránsito.
+   * solo si todavía está en `fromStatus` y tiene `start_requested_at` no nulo, y guarda la bitácora.
+   * Lanza DomainError si otro cambio se adelantó o si el chofer ya tiene un viaje en tránsito.
    */
   startTripInTx(params: {
     departureId: string;
@@ -45,12 +67,18 @@ export interface DriverVesselDeparture {
   id: string;
   status: DepartureStatus;
   queuePosition: number | null;
+  queueTotal?: number | null;
+  originDockId?: string;
   originDockCode: string;
   originDockName: string;
+  destinationDockId?: string;
   destinationDockCode: string;
   destinationDockName: string;
   occupiedSeats: number;
   passengerCapacity: number;
+  arrivalConfirmedAt: Date | null;
+  startRequestedAt: Date | null;
+  lastStartRejectionReason?: string | null;
   departedAt: Date | null;
   vehicleCapacities: DriverVesselVehicleSpace[];
 }
@@ -111,11 +139,13 @@ export interface DockTrip {
   id: string;
   vesselCode: string;
   vesselName: string;
+  vesselKind: VesselKind;
   status: DepartureStatus;
   originDockName: string;
   destinationDockName: string;
   occupiedSeats: number;
   passengerCapacity: number;
+  startRequestedAt?: Date | null;
   departedAt: Date | null;
 }
 

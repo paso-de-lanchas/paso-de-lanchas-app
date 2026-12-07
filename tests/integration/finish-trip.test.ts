@@ -54,6 +54,8 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
     await db.vesselDriver.create({ data: { driverId: driver.id, vesselId: vessel.id } });
     const departure = await db.departure.create({
       data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
         vesselId: vessel.id,
         driverId: driver.id,
         originDockId,
@@ -101,7 +103,7 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
     await db.$disconnect();
   });
 
-  it("con el muelle de destino libre, el regreso abre su abordaje (#88)", async () => {
+  it("el regreso queda en la fila del otro muelle por confirmar llegada (ADR 0003)", async () => {
     const departure = await createInTransitDeparture();
 
     const result = await finishTrip({
@@ -115,9 +117,9 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
     expect(finished.finishedById).toBe(departure.driverId);
 
     const back = await db.departure.findUniqueOrThrow({ where: { id: result.returnDepartureId } });
-    expect(back.status).toBe("BOARDING");
-    expect(back.queuePosition).toBeNull();
-    expect(back.boardingStartedAt).not.toBeNull();
+    expect(back.status).toBe("QUEUED");
+    expect(back.arrivalConfirmedAt).toBeNull();
+    expect(back.boardingStartedAt).toBeNull();
     expect(back.returnOfId).toBe(departure.id);
     expect(back.originDockId).toBe(destinationDockId);
     expect(back.destinationDockId).toBe(originDockId);
@@ -127,13 +129,10 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
       where: { entityId: back.id },
       select: { action: true },
     });
-    expect(actions.map((x) => x.action).sort()).toEqual([
-      "DEPARTURE_BOARDING_STARTED",
-      "TRIP_FINISHED_RETURN_QUEUED",
-    ]);
+    expect(actions.map((x) => x.action)).toEqual(["TRIP_FINISHED_RETURN_QUEUED"]);
   });
 
-  it("con otra embarcación abordando, el regreso queda en la fila", async () => {
+  it("varios regresos sin confirmar quedan en la fila sin abrir abordaje", async () => {
     const departure = await createInTransitDeparture();
     const result = await finishTrip({
       departureId: departure.id,
@@ -141,7 +140,7 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
     });
     const back = await db.departure.findUniqueOrThrow({ where: { id: result.returnDepartureId } });
     expect(back.status).toBe("QUEUED");
-    expect(back.queuePosition).toBe(1);
+    expect(back.queuePosition).not.toBeNull();
   });
 
   it("dos viajes que terminan al mismo tiempo quedan en posiciones distintas", async () => {
@@ -160,7 +159,7 @@ describe.skipIf(!prisma)("terminar viaje de punta a punta", () => {
     expect(new Set(positions).size).toBe(positions.length);
     expect(
       await db.departure.count({ where: { originDockId: destinationDockId, status: "BOARDING" } }),
-    ).toBe(1);
+    ).toBe(0);
   });
 
   it("rechaza un segundo cierre y no crea otro regreso", async () => {

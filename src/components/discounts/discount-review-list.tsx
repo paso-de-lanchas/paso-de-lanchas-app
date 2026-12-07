@@ -8,6 +8,7 @@ import {
   type DiscountType,
   getDiscountTypeLabel,
 } from "@/domain/account/discount";
+import { SHORT_REASON_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { type ReviewDiscountActionState, reviewDiscountAction } from "./actions";
 
@@ -213,6 +214,7 @@ function ReviewDetailPanel({ item }: { item: AdminDiscountItemView }) {
                 id={`reason-${item.id}`}
                 name="rejectionReason"
                 rows={3}
+                {...SHORT_REASON_INPUT_PROPS}
                 placeholder="Ej. La foto está borrosa y no se lee la vigencia"
                 required
                 className="text-ink w-full rounded-xl border border-red-300 bg-white px-3 py-2 text-sm"

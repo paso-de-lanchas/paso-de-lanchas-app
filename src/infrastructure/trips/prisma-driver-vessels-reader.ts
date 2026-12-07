@@ -36,10 +36,15 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
       select: {
         id: true,
         vesselId: true,
+        vesselKind: true,
+        originDockId: true,
+        destinationDockId: true,
         status: true,
         queuePosition: true,
         occupiedSeats: true,
         passengerCapacity: true,
+        arrivalConfirmedAt: true,
+        startRequestedAt: true,
         departedAt: true,
         originDock: { select: { code: true, name: true } },
         destinationDock: { select: { code: true, name: true } },
@@ -54,6 +59,62 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
         },
       },
     });
+
+    // Total en fila por (muelle, tipo) para las salidas QUEUED.
+    const queuedPairs = departures.filter((d) => d.status === "QUEUED");
+    const queueTotals = new Map<string, number>();
+    if (queuedPairs.length > 0) {
+      await Promise.all(
+        queuedPairs.map(async (d) => {
+          const key = `${d.originDockId}:${d.vesselKind}`;
+          if (queueTotals.has(key)) return;
+          const count = await this.prisma.departure.count({
+            where: {
+              originDockId: d.originDockId,
+              vesselKind: d.vesselKind,
+              status: "QUEUED",
+            },
+          });
+          queueTotals.set(key, count);
+        }),
+      );
+    }
+
+    // Último motivo de rechazo de solicitud de salida (si fue rechazada y no se volvió a solicitar).
+    const boardingWithoutRequest = departures.filter(
+      (d) =>
+        (d.status === "BOARDING" || d.status === "BOARDING_CLOSED") && d.startRequestedAt === null,
+    );
+    const rejectionReasonByDep = new Map<string, string | null>();
+    if (boardingWithoutRequest.length > 0) {
+      await Promise.all(
+        boardingWithoutRequest.map(async (d) => {
+          const lastEvent = await this.prisma.auditLog.findFirst({
+            where: {
+              entity: "departures",
+              entityId: d.id,
+              action: {
+                in: ["TRIP_START_REJECTED", "TRIP_START_REQUESTED", "TRIP_START_REQUEST_CANCELLED"],
+              },
+            },
+            orderBy: { createdAt: "desc" },
+            select: { action: true, details: true },
+          });
+          if (
+            lastEvent?.action === "TRIP_START_REJECTED" &&
+            lastEvent.details &&
+            typeof lastEvent.details === "object" &&
+            !Array.isArray(lastEvent.details)
+          ) {
+            const reason = (lastEvent.details as Record<string, unknown>).reason;
+            rejectionReasonByDep.set(d.id, typeof reason === "string" ? reason : null);
+          } else {
+            rejectionReasonByDep.set(d.id, null);
+          }
+        }),
+      );
+    }
+
     const byVessel = new Map(departures.map((d) => [d.vesselId, d]));
 
     return assignments.map(({ vessel }) => {
@@ -71,12 +132,21 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
               id: d.id,
               status: d.status as DepartureStatus,
               queuePosition: d.queuePosition,
+              queueTotal:
+                d.status === "QUEUED"
+                  ? (queueTotals.get(`${d.originDockId}:${d.vesselKind}`) ?? null)
+                  : null,
+              originDockId: d.originDockId,
               originDockCode: d.originDock.code,
               originDockName: d.originDock.name,
+              destinationDockId: d.destinationDockId,
               destinationDockCode: d.destinationDock.code,
               destinationDockName: d.destinationDock.name,
               occupiedSeats: d.occupiedSeats,
               passengerCapacity: d.passengerCapacity,
+              arrivalConfirmedAt: d.arrivalConfirmedAt,
+              startRequestedAt: d.startRequestedAt,
+              lastStartRejectionReason: rejectionReasonByDep.get(d.id) ?? null,
               departedAt: d.departedAt,
               vehicleCapacities: d.vehicleCapacity.map((vc) => ({
                 vehicleTypeId: vc.vehicleTypeId,

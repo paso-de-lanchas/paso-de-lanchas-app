@@ -67,8 +67,13 @@ test("el superadministrador aprueba y revoca la computadora de un administrador"
   await page.goto("/superadmin/computadoras?estado=APPROVED");
   const approved = page.getByRole("article", { name: `Taquilla E2E ${stamp}` });
   await expect(approved.getByText("Villa Allende")).toBeVisible();
-  await approved.getByRole("button", { name: "Revocar" }).click();
-  await approved.getByRole("button", { name: "Confirmar revocación" }).click();
+  // Si el clic llega antes de que la página termine de hidratarse, se pierde: se reintenta.
+  const confirmRevoke = approved.getByRole("button", { name: "Confirmar revocación" });
+  await expect(async () => {
+    await approved.getByRole("button", { name: "Revocar" }).click();
+    await expect(confirmRevoke).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await confirmRevoke.click();
   await expect(approved).toHaveCount(0);
 
   await adminPage.reload();

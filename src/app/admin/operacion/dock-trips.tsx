@@ -8,7 +8,7 @@ import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDockTripsReader } from "@/infrastructure/trips/prisma-dock-trips-reader";
 import { getMaxTripMinutes } from "@/infrastructure/trips/trip-settings";
 
-import { finishTripAsAdminAction, startTripAsAdminAction } from "./trip-actions";
+import { finishTripAsAdminAction } from "./trip-actions";
 
 const STATUS_LABEL: Record<string, string> = {
   BOARDING: "Abordando",
@@ -55,10 +55,15 @@ export async function DockTrips({ dockId }: { dockId: string }) {
               className="border-line flex flex-col gap-2.5 rounded-xl border p-3.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-ink text-sm font-bold">
-                  {trip.vesselName}{" "}
-                  <span className="text-ink-muted font-normal">({trip.vesselCode})</span>
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="bg-surface text-ink rounded-full px-2 py-0.5 text-[11px] font-bold">
+                    {trip.vesselKind === "FERRY" ? "Transbordador" : "Lancha"}
+                  </span>
+                  <p className="text-ink text-sm font-bold">
+                    {trip.vesselName}{" "}
+                    <span className="text-ink-muted font-normal">({trip.vesselCode})</span>
+                  </p>
+                </div>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
                     STATUS_BADGE[trip.status] ?? "bg-surface text-ink-muted"
@@ -93,14 +98,6 @@ export async function DockTrips({ dockId }: { dockId: string }) {
               )}
 
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                {trip.canStart && (
-                  <TripActionButton
-                    departureId={trip.id}
-                    action={startTripAsAdminAction}
-                    label="Iniciar viaje"
-                    pendingLabel="Iniciando…"
-                  />
-                )}
                 {trip.canFinish && (
                   <TripActionButton
                     departureId={trip.id}
@@ -108,7 +105,7 @@ export async function DockTrips({ dockId }: { dockId: string }) {
                     label="Terminar viaje"
                     pendingLabel="Terminando…"
                     variant="outline"
-                    confirmMessage="¿Terminar el viaje? Se creará la salida de regreso."
+                    confirmMessage="¿Terminar el viaje? Se creará la salida de regreso pendiente de confirmación."
                   />
                 )}
                 <Link

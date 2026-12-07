@@ -2,12 +2,14 @@
 
 import { useActionState, useRef, useState } from "react";
 
-import { MEXICAN_PHONE_PATTERN, SubmitButton } from "@/components/form-fields";
+import { SubmitButton } from "@/components/form-fields";
+import { PhoneInput } from "@/components/forms/phone-input";
 import { useFormValidity } from "@/components/forms/use-form-validity";
 import { LogoutButton } from "@/components/logout-button";
 import { PassengerAvatar } from "@/components/passenger/passenger-avatar";
 import { PrivacyNoticeContent } from "@/components/privacy-notice";
 import { getProfileInitials } from "@/domain/account/passenger-profile";
+import { PERSON_NAME_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import {
   type ProfileActionState,
@@ -174,11 +176,8 @@ export function ProfileForm({ profile }: ProfileFormProps) {
           <input
             id="fullName"
             name="fullName"
-            type="text"
-            autoComplete="name"
+            {...PERSON_NAME_INPUT_PROPS}
             required
-            minLength={2}
-            maxLength={80}
             defaultValue={profile.fullName}
             placeholder="Tu nombre y apellidos"
             className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm focus:outline-none"
@@ -189,14 +188,9 @@ export function ProfileForm({ profile }: ProfileFormProps) {
           <label htmlFor="phone" className="text-ink block text-xs font-bold">
             Número de celular (10 dígitos, opcional)
           </label>
-          <input
+          <PhoneInput
             id="phone"
             name="phone"
-            type="tel"
-            autoComplete="tel-national"
-            inputMode="tel"
-            maxLength={20}
-            pattern={MEXICAN_PHONE_PATTERN}
             title="Escribe tu celular a 10 dígitos o déjalo vacío."
             defaultValue={profile.phone ?? ""}
             placeholder="Ej. 9211234567"

@@ -23,13 +23,24 @@ export default defineConfig({
   },
   projects: [
     // El pasajero usa celular: probamos en tamaño de teléfono.
-    { name: "celular", use: { ...devices["Pixel 7"] }, testIgnore: /flujo-completo/ },
-    // El recorrido completo (#71) usa el abordaje de Coatzacoalcos: corre solo, al final.
+    {
+      name: "celular",
+      use: { ...devices["Pixel 7"] },
+      testIgnore: /flujo-completo|chofer-confirmaciones/,
+    },
+    // El recorrido completo (#71) y el flujo del chofer con confirmaciones usan el abordaje de
+    // Coatzacoalcos y el mismo chofer de prueba: corren solos, uno tras otro, al final.
     {
       name: "flujo",
       use: { ...devices["Pixel 7"] },
       testMatch: /flujo-completo/,
       dependencies: ["celular"],
+    },
+    {
+      name: "flujo-chofer",
+      use: { ...devices["Pixel 7"] },
+      testMatch: /chofer-confirmaciones/,
+      dependencies: ["flujo"],
     },
   ],
   webServer: {

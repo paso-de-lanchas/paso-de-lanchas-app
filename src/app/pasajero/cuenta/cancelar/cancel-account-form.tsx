@@ -5,6 +5,7 @@ import { useActionState } from "react";
 
 import type { AccountCancellationPreview } from "@/application/account/cancel-account";
 import { PasswordField } from "@/components/form-fields";
+import { CANCEL_ACCOUNT_WORD_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { type CancelAccountActionState, cancelAccountAction } from "./actions";
 
@@ -76,9 +77,8 @@ export function CancelAccountForm({ preview }: CancelAccountFormProps) {
         <input
           id="confirmationWord"
           name="confirmationWord"
-          type="text"
+          {...CANCEL_ACCOUNT_WORD_INPUT_PROPS}
           placeholder="CANCELAR"
-          autoComplete="off"
           required
           className="border-line text-ink w-full rounded-xl border bg-white px-3 py-2 text-sm focus:border-red-600 focus:outline-none"
         />

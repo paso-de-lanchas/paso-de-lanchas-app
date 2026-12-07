@@ -4,6 +4,7 @@ import { Banknote, Minus, Plus, Printer, RotateCcw } from "lucide-react";
 import { useActionState, useState } from "react";
 
 import type { TicketOfficeDepartureView } from "@/application/boarding/ticket-office-queries";
+import { CASH_RECEIVED_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { sellTicketsAction, type TicketSaleState } from "./actions";
 
@@ -39,10 +40,14 @@ function fareDisplayLabel(fare: TicketOfficeDepartureView["fares"][number]): {
   }
 }
 
+import type { VesselKind } from "@/domain/fares/fare";
+
 export function TicketSalePanel({
+  vesselKind,
   departure,
   cancelledBoardingIds,
 }: {
+  vesselKind: VesselKind;
   departure: TicketOfficeDepartureView | null;
   cancelledBoardingIds: string[];
 }) {
@@ -71,7 +76,11 @@ export function TicketSalePanel({
             Venta en efectivo (sin celular)
           </h2>
         </div>
-        <p className="text-ink-muted text-sm">No hay una embarcación abordando en este muelle.</p>
+        <p className="text-ink-muted text-sm">
+          {vesselKind === "FERRY"
+            ? "No hay transbordador abordando en este muelle."
+            : "No hay lancha abordando en este muelle."}
+        </p>
         {showingSuccess && state.status === "success" && (
           <TicketSaleResult
             confirmation={state.confirmation}
@@ -169,6 +178,7 @@ export function TicketSalePanel({
         </p>
       ) : (
         <form action={formAction} className="flex flex-col gap-4 print:hidden">
+          <input type="hidden" name="vesselKind" value={vesselKind} />
           {/* Entradas ocultas: un campo "ticket" por cada boleto seleccionado */}
           {fareLines.flatMap((line) =>
             Array.from({ length: line.qty }, (_, index) => (
@@ -253,10 +263,7 @@ export function TicketSalePanel({
                 );
               })}
               <input
-                type="number"
-                min="0"
-                step="0.50"
-                inputMode="decimal"
+                {...CASH_RECEIVED_INPUT_PROPS}
                 aria-label="Otro efectivo recibido"
                 placeholder="Otro $"
                 value={customCashInput}

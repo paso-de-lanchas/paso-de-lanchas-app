@@ -169,4 +169,4 @@ export function PasswordField({
 
 export const NEW_PASSWORD_HELP = "Mínimo 8 caracteres, con al menos una letra y un número.";
 export const NEW_PASSWORD_PATTERN = "(?=.*[A-Za-zÀ-ÿ])(?=.*\\d).{8,128}";
-export const MEXICAN_PHONE_PATTERN = "^(?:\\+?52)?(?:[\\s\\-()]*\\d){10}[\\s\\-()]*$";
+export const MEXICAN_PHONE_PATTERN = "[0-9]{10}";

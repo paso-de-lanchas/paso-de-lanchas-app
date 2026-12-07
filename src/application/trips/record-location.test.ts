@@ -24,6 +24,8 @@ function departure(status: DepartureStatus): TripDeparture {
     passengerCapacity: 40,
     departedAt: status === "IN_TRANSIT" ? DEPARTED : null,
     arrivedAt: null,
+    startRequestedAt: null,
+    startRequestedById: null,
   };
 }
 

@@ -25,7 +25,17 @@ const CATEGORY_LABELS: Record<string, string> = {
 /** Lector de cámara: se carga solo cuando el admin lo abre (html5-qrcode pesa bastante). */
 type CameraScanner = { stop(): Promise<void>; clear(): void };
 
-export function ScanPanel({ isFerry, disabled }: { isFerry: boolean; disabled: boolean }) {
+import type { VesselKind } from "@/domain/fares/fare";
+
+export function ScanPanel({
+  vesselKind,
+  isFerry,
+  disabled,
+}: {
+  vesselKind: VesselKind;
+  isFerry: boolean;
+  disabled: boolean;
+}) {
   const [state, formAction, pending] = useActionState<ScanState, FormData>(scanQrAction, {
     status: "idle",
   });
@@ -96,6 +106,7 @@ export function ScanPanel({ isFerry, disabled }: { isFerry: boolean; disabled: b
         action={formAction}
         className="border-line flex flex-col gap-4 rounded-2xl border bg-white p-5 shadow-xs"
       >
+        <input type="hidden" name="vesselKind" value={vesselKind} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <QrCode className="text-brand size-5" aria-hidden="true" />
@@ -207,6 +218,7 @@ export function ScanPanel({ isFerry, disabled }: { isFerry: boolean; disabled: b
             ¿Con qué vehículo cruza {vehicleChoice.passengerName}?
           </p>
           <input type="hidden" name="qr" value={vehicleChoice.qr} />
+          <input type="hidden" name="vesselKind" value={vesselKind} />
           <input type="hidden" name="mode" value="VEHICLE" />
           <div className="grid gap-2 sm:grid-cols-2">
             {vehicleChoice.vehicles.map((v) => (

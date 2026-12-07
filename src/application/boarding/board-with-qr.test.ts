@@ -497,9 +497,11 @@ describe("abordar el transbordador con vehículo", () => {
 
   it("la lancha no lleva vehículos", async () => {
     store.state.departure!.vesselKind = "BOAT";
-    expect(
-      (await errorOf(board({ qr: "QR-ANA", mode: "VEHICLE", vehicleId: CAR_ID }, ADMIN))).code,
-    ).toBe("VEHICLE_NOT_ALLOWED");
+    const error = await errorOf(board({ qr: "QR-ANA", mode: "VEHICLE", vehicleId: CAR_ID }, ADMIN));
+    expect(error.code).toBe("VEHICLE_NOT_ALLOWED_ON_BOAT");
+    expect(error.message).toBe(
+      "Este QR trae un vehículo. Cambia a Transbordador o pide al pasajero su QR de peatón.",
+    );
   });
 
   it("si el QR trae un vehículo del pasajero, aborda en modo VEHICLE sin preguntar al admin", async () => {
@@ -581,8 +583,12 @@ describe("abordar el transbordador con vehículo", () => {
       clock: { now: () => NOW },
     });
 
-    const error = await errorOf(board({ qr: qrWithCar }, ADMIN));
-    expect(error.code).toBe("VEHICLE_NOT_ALLOWED");
+    const error = await errorOf(board({ qr: qrWithCar, vesselKind: "BOAT" }, ADMIN));
+    expect(error.code).toBe("VEHICLE_NOT_ALLOWED_ON_BOAT");
+    expect(error.message).toBe(
+      "Este QR trae un vehículo. Cambia a Transbordador o pide al pasajero su QR de peatón.",
+    );
     expect(store.state.balances.get("ana")).toBe(10_000);
+    expect(store.state.boardings).toHaveLength(0);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import type {
   VehicleTypeOption,
@@ -9,7 +9,20 @@ import type {
 } from "@/application/fleet/vessel-ports";
 import { VesselIcon } from "@/components/fleet/vessel-icon";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
+import {
+  buildDefaultVehicleCapacities,
+  DEFAULT_PASSENGER_CAPACITY,
+} from "@/domain/fleet/default-capacities";
 import type { VesselKind } from "@/domain/fleet/vessel";
+import {
+  VESSEL_CODE_INPUT_PROPS,
+  VESSEL_COLOR_INPUT_PROPS,
+  VESSEL_NAME_INPUT_PROPS,
+  VESSEL_PASSENGER_CAPACITY_INPUT_PROPS,
+  VESSEL_REGISTRATION_INPUT_PROPS,
+  VESSEL_VEHICLE_CAPACITY_INPUT_PROPS,
+} from "@/domain/shared/input-limits";
 import { DEFAULT_VEHICLE_COLOR, vehicleColorFromName } from "@/domain/vehicles/vehicle-appearance";
 
 import type { VesselActionState } from "./actions";
@@ -37,12 +50,74 @@ const INITIAL_STATE: VesselActionState = { error: null };
 
 export function VesselForm({ mode, vehicleTypes, initialVessel, action }: VesselFormProps) {
   const [state, formAction, isPending] = useActionState(action, INITIAL_STATE);
-  const [kind, setKind] = useState<VesselKind>(initialVessel?.kind ?? "BOAT");
+  const initialKind: VesselKind = initialVessel?.kind ?? "BOAT";
+  const [kind, setKind] = useState<VesselKind>(initialKind);
   const [colorText, setColorText] = useState(initialVessel?.color ?? "");
-
-  const capacityMap = new Map<number, number>(
-    (initialVessel?.vehicleCapacities ?? []).map((vc) => [vc.vehicleTypeId, vc.capacity]),
+  const [passengerCapacity, setPassengerCapacity] = useState<string>(() =>
+    String(initialVessel?.passengerCapacity ?? DEFAULT_PASSENGER_CAPACITY[initialKind]),
   );
+  const [vehicleCapacities, setVehicleCapacities] = useState<Record<number, string>>(() => {
+    if (mode === "edit" && initialVessel) {
+      const savedMap = new Map(
+        initialVessel.vehicleCapacities.map((vc) => [vc.vehicleTypeId, vc.capacity]),
+      );
+      const record: Record<number, string> = {};
+      for (const vt of vehicleTypes) {
+        record[vt.id] = String(savedMap.get(vt.id) ?? 0);
+      }
+      return record;
+    }
+    const defaults = buildDefaultVehicleCapacities(initialKind, vehicleTypes);
+    return Object.fromEntries(Object.entries(defaults).map(([k, v]) => [Number(k), String(v)]));
+  });
+
+  const existingPhotoSrc =
+    mode === "edit" && initialVessel
+      ? resolveDisplayPhotoSrc(
+          initialVessel.photoUrl,
+          `/api/superadmin/flota/${initialVessel.id}/foto`,
+        )
+      : null;
+
+  const [selectedPreviewUrl, setSelectedPreviewUrl] = useState<string | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [photoLoadFailed, setPhotoLoadFailed] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (selectedPreviewUrl) {
+        URL.revokeObjectURL(selectedPreviewUrl);
+      }
+    };
+  }, [selectedPreviewUrl]);
+
+  function handleKindChange(nextKind: VesselKind) {
+    if (nextKind === kind) return;
+    setKind(nextKind);
+    if (mode === "create") {
+      setPassengerCapacity(String(DEFAULT_PASSENGER_CAPACITY[nextKind]));
+    }
+    const defaults = buildDefaultVehicleCapacities(nextKind, vehicleTypes);
+    setVehicleCapacities(
+      Object.fromEntries(Object.entries(defaults).map(([k, v]) => [Number(k), String(v)])),
+    );
+  }
+
+  function handlePhotoFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (selectedPreviewUrl) {
+      URL.revokeObjectURL(selectedPreviewUrl);
+    }
+    if (file) {
+      setSelectedPreviewUrl(URL.createObjectURL(file));
+      setRemovePhoto(false);
+      setPhotoLoadFailed(false);
+    } else {
+      setSelectedPreviewUrl(null);
+    }
+  }
+
+  const activePhotoSrc = selectedPreviewUrl ?? (!removePhoto ? existingPhotoSrc : null);
   const swatch = vehicleColorFromName(colorText) ?? DEFAULT_VEHICLE_COLOR;
 
   return (
@@ -105,7 +180,7 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
                 key={option.value}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setKind(option.value)}
+                onClick={() => handleKindChange(option.value)}
                 className={`pressable flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
                   active
                     ? "border-brand bg-brand/5 ring-brand ring-1"
@@ -131,12 +206,11 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
           <input
             id="code"
             name="code"
-            type="text"
+            {...VESSEL_CODE_INPUT_PROPS}
             required
-            maxLength={10}
             defaultValue={initialVessel?.code ?? ""}
             placeholder="Ej. L-09 o T-02"
-            className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm outline-none focus:ring-3"
+            className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm uppercase outline-none focus:ring-3"
           />
         </div>
 
@@ -147,12 +221,11 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
           <input
             id="registration"
             name="registration"
-            type="text"
+            {...VESSEL_REGISTRATION_INPUT_PROPS}
             required
-            maxLength={30}
             defaultValue={initialVessel?.registration ?? ""}
             placeholder="Ej. VER-1234-A"
-            className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm outline-none focus:ring-3"
+            className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm uppercase outline-none focus:ring-3"
           />
         </div>
 
@@ -163,9 +236,8 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
           <input
             id="name"
             name="name"
-            type="text"
+            {...VESSEL_NAME_INPUT_PROPS}
             required
-            maxLength={60}
             defaultValue={initialVessel?.name ?? ""}
             placeholder="Ej. Lancha 09 «Coatzacoalcos»"
             className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm outline-none focus:ring-3"
@@ -179,11 +251,10 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
           <input
             id="passengerCapacity"
             name="passengerCapacity"
-            type="number"
+            {...VESSEL_PASSENGER_CAPACITY_INPUT_PROPS}
             required
-            min={1}
-            step={1}
-            defaultValue={initialVessel?.passengerCapacity ?? 40}
+            value={passengerCapacity}
+            onChange={(e) => setPassengerCapacity(e.target.value)}
             placeholder="Ej. 40"
             className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm tabular-nums outline-none focus:ring-3"
           />
@@ -202,8 +273,7 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
             <input
               id="color"
               name="color"
-              type="text"
-              maxLength={30}
+              {...VESSEL_COLOR_INPUT_PROPS}
               value={colorText}
               onChange={(e) => setColorText(e.target.value)}
               placeholder="Ej. Azul marino, Rojo, Blanco"
@@ -212,18 +282,70 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
           </div>
         </div>
 
-        <div className="sm:col-span-2">
-          <label htmlFor="photoUrl" className="text-ink mb-1.5 block text-sm font-bold">
-            URL de fotografía (opcional, https://)
+        <div className="space-y-2 sm:col-span-2">
+          <label htmlFor="vessel-photo" className="text-ink block text-sm font-bold">
+            Fotografía de la embarcación (opcional)
           </label>
+
+          {activePhotoSrc && !photoLoadFailed ? (
+            <div className="border-line bg-surface/60 flex flex-wrap items-center gap-3 rounded-xl border p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={activePhotoSrc}
+                alt={`Vista previa de ${initialVessel?.name ?? "embarcación"}`}
+                onError={() => setPhotoLoadFailed(true)}
+                className="border-line size-16 shrink-0 rounded-lg border object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-ink text-xs font-bold">
+                  {selectedPreviewUrl ? "Nueva fotografía seleccionada" : "Fotografía actual"}
+                </p>
+                <p className="text-ink-muted text-[11px]">
+                  Al guardar se almacenará de forma privada.
+                </p>
+              </div>
+              {mode === "edit" && existingPhotoSrc && !selectedPreviewUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setRemovePhoto(true)}
+                  className="border-line-strong text-danger-ink hover:bg-danger-bg min-h-9 cursor-pointer rounded-lg border bg-white px-3 text-xs font-bold"
+                >
+                  Quitar foto
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {removePhoto && (
+            <>
+              <input type="hidden" name="removePhoto" value="on" />
+              <div className="border-line bg-surface flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs">
+                <span className="text-ink-muted font-semibold">
+                  Se quitará la fotografía actual al guardar.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRemovePhoto(false)}
+                  className="text-brand cursor-pointer font-bold underline"
+                >
+                  Deshacer
+                </button>
+              </div>
+            </>
+          )}
+
           <input
-            id="photoUrl"
-            name="photoUrl"
-            type="url"
-            defaultValue={initialVessel?.photoUrl ?? ""}
-            placeholder="https://..."
-            className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm outline-none focus:ring-3"
+            id="vessel-photo"
+            name="photo"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handlePhotoFileChange}
+            aria-describedby="vessel-photo-help"
+            className="border-line-strong text-ink file:bg-brand/10 file:text-brand hover:file:bg-brand/20 block w-full cursor-pointer rounded-xl border bg-white px-3 py-2 text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:px-3 file:py-1.5 file:text-xs file:font-bold"
           />
+          <p id="vessel-photo-help" className="text-ink-muted text-xs">
+            JPEG, PNG o WebP (máximo 5 MB). Se valida el archivo y se guarda de forma privada.
+          </p>
         </div>
       </div>
 
@@ -256,10 +378,11 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
                   <input
                     id={`vehicleCapacity_${vt.id}`}
                     name={`vehicleCapacity_${vt.id}`}
-                    type="number"
-                    min={0}
-                    step={1}
-                    defaultValue={capacityMap.get(vt.id) ?? 0}
+                    {...VESSEL_VEHICLE_CAPACITY_INPUT_PROPS}
+                    value={vehicleCapacities[vt.id] ?? "0"}
+                    onChange={(e) =>
+                      setVehicleCapacities((prev) => ({ ...prev, [vt.id]: e.target.value }))
+                    }
                     className="border-line-strong text-ink focus:border-brand min-h-10 w-20 rounded-lg border bg-white px-2.5 text-right text-sm font-bold tabular-nums outline-none"
                   />
                 </div>

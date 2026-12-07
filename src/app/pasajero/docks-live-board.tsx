@@ -195,9 +195,10 @@ export function DocksLiveBoard({ initialStatus }: DocksLiveBoardProps) {
                               ) : null}
                             </p>
                             <p className="text-ink-muted truncate text-xs">
-                              {vessel.driverName
-                                ? `Chofer: ${vessel.driverName}`
-                                : formatKind(vessel.vesselKind)}
+                              <span className="text-brand font-semibold">
+                                {formatKind(vessel.vesselKind)}
+                              </span>
+                              {vessel.driverName ? ` · Chofer: ${vessel.driverName}` : ""}
                             </p>
                           </div>
                         </div>

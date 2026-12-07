@@ -61,15 +61,19 @@ async function prepareDeparture() {
     },
     data: { status: "FINISHED", arrivedAt: new Date() },
   });
+  const now = new Date();
   const departure = await prisma.departure.create({
     data: {
       vesselId: vessel.id,
+      vesselKind: "BOAT",
       originDockId: coa.id,
       destinationDockId: val.id,
       status: "IN_TRANSIT",
       passengerCapacity: 20,
       occupiedSeats: 8,
-      departedAt: new Date(),
+      arrivalConfirmedAt: now,
+      startRequestedAt: now,
+      departedAt: now,
     },
   });
   return { departure, coa, val };

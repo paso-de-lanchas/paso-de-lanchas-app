@@ -88,11 +88,13 @@ export async function scanQrAction(_previous: ScanState, formData: FormData): Pr
   const post = await getCurrentStaffPost(admin.id);
   const qr = formData.get("qr");
   const vehicleId = formData.get("vehicleId");
+  const vesselKind = formData.get("vesselKind");
 
   try {
     const confirmation = await boardWithQr(
       {
         qr,
+        vesselKind: typeof vesselKind === "string" && vesselKind !== "" ? vesselKind : undefined,
         mode: formData.get("mode") ?? undefined,
         vehicleId: typeof vehicleId === "string" && vehicleId !== "" ? vehicleId : undefined,
       },
@@ -131,13 +133,17 @@ export async function sellTicketsAction(
 ): Promise<TicketSaleState> {
   const admin = await assertRole("ADMIN");
   const post = await getCurrentStaffPost(admin.id);
+  const vesselKind = formData.get("vesselKind");
   const tickets = formData.getAll("ticket").map((value) => {
     return { fareId: typeof value === "string" ? value : null };
   });
 
   try {
     const confirmation = await sellTickets(
-      { tickets },
+      {
+        vesselKind: typeof vesselKind === "string" && vesselKind !== "" ? vesselKind : undefined,
+        tickets,
+      },
       ticketOfficeActor(admin.id, post.dockId, post.deviceId),
     );
     revalidatePath("/admin/taquilla");

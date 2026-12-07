@@ -106,6 +106,8 @@ describe.skipIf(!prisma)("corte de caja en PostgreSQL", () => {
     });
     const departure = await db.departure.create({
       data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
         vesselId: vessel.id,
         originDockId: dockId,
         destinationDockId: other.id,

@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { requireApiRoleMock, listVesselsMock, listTodayTripsMock } = vi.hoisted(() => ({
-  requireApiRoleMock: vi.fn(),
-  listVesselsMock: vi.fn(),
-  listTodayTripsMock: vi.fn(),
-}));
+const { requireApiRoleMock, listVesselsMock, listTodayTripsMock, listDocksStatusMock } = vi.hoisted(
+  () => ({
+    requireApiRoleMock: vi.fn(),
+    listVesselsMock: vi.fn(),
+    listTodayTripsMock: vi.fn(),
+    listDocksStatusMock: vi.fn(),
+  }),
+);
 
 vi.mock("@/lib/auth/require-role", () => ({
   requireApiRole: requireApiRoleMock,
@@ -26,6 +29,10 @@ vi.mock("@/infrastructure/trips/prisma-driver-today-trips-reader", () => ({
   },
 }));
 
+vi.mock("@/infrastructure/trips/driver-docks-status", () => ({
+  listDriverDocksStatus: listDocksStatusMock,
+}));
+
 import { GET } from "./route";
 
 describe("GET /api/chofer/embarcaciones", () => {
@@ -39,7 +46,7 @@ describe("GET /api/chofer/embarcaciones", () => {
     expect(response.status).toBe(403);
   });
 
-  it("devuelve embarcaciones y viajes del día del chofer con Cache-Control: no-store", async () => {
+  it("devuelve embarcaciones, muelles y viajes del día del chofer con Cache-Control: no-store", async () => {
     requireApiRoleMock.mockResolvedValueOnce({
       ok: true,
       user: { id: "driver-1", role: "DRIVER", fullName: "Ramón Chofer" },
@@ -57,12 +64,17 @@ describe("GET /api/chofer/embarcaciones", () => {
           id: "dep-1",
           status: "BOARDING",
           queuePosition: null,
+          originDockId: "dock-coa",
           originDockCode: "COA",
           originDockName: "Coatzacoalcos",
+          destinationDockId: "dock-val",
           destinationDockCode: "VAL",
           destinationDockName: "Villa Allende",
           occupiedSeats: 15,
           passengerCapacity: 40,
+          arrivalConfirmedAt: new Date("2026-12-06T14:00:00.000Z"),
+          startRequestedAt: null,
+          lastStartRejectionReason: null,
           departedAt: null,
           vehicleCapacities: [],
         },
@@ -82,6 +94,24 @@ describe("GET /api/chofer/embarcaciones", () => {
         arrivedAt: new Date("2026-12-04T15:10:00.000Z"),
       },
     ]);
+    listDocksStatusMock.mockResolvedValueOnce([
+      {
+        id: "dock-coa",
+        code: "COA",
+        name: "Coatzacoalcos",
+        open: true,
+        opensAtLabel: "06:00",
+        reason: null,
+      },
+      {
+        id: "dock-val",
+        code: "VAL",
+        name: "Villa Allende",
+        open: true,
+        opensAtLabel: "06:00",
+        reason: null,
+      },
+    ]);
 
     const response = await GET();
     expect(response.status).toBe(200);
@@ -92,6 +122,8 @@ describe("GET /api/chofer/embarcaciones", () => {
     expect(body.vessels[0]).toMatchObject({
       vesselId: "v-1",
       availableSeats: 25,
+      canRequestStart: true,
+      hasPendingStartRequest: false,
       canStart: true,
       canFinish: false,
     });
@@ -99,6 +131,7 @@ describe("GET /api/chofer/embarcaciones", () => {
       totalTrips: 1,
       totalPassengers: 30,
     });
+    expect(body.docks).toHaveLength(2);
     expect(listVesselsMock).toHaveBeenCalledWith("driver-1");
   });
 });

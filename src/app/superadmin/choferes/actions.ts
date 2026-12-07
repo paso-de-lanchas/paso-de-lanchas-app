@@ -2,14 +2,20 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { DomainError } from "@/domain/shared/domain-error";
-import { InputError } from "@/application/shared/input-error";
 import { createAssignDriverToVessel } from "@/application/drivers/assign-driver-to-vessel";
-import { createUpdateDriver } from "@/application/drivers/update-driver";
+import {
+  createRemoveDriverPhoto,
+  createUploadDriverPhoto,
+} from "@/application/drivers/driver-photo";
 import { createUnassignDriver } from "@/application/drivers/unassign-driver";
-import { PrismaDriverRepository } from "@/infrastructure/drivers/prisma-driver.repository";
+import { createUpdateDriver } from "@/application/drivers/update-driver";
+import { InputError } from "@/application/shared/input-error";
+import { DomainError } from "@/domain/shared/domain-error";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
+import { PrismaDriverPhotoRepository } from "@/infrastructure/drivers/prisma-driver-photo-repository";
+import { PrismaDriverRepository } from "@/infrastructure/drivers/prisma-driver.repository";
+import { getFileStorage } from "@/infrastructure/files/file-storage-factory";
 import { assertRole } from "@/lib/auth/require-role";
 
 export interface DriverActionState {
@@ -38,7 +44,6 @@ export async function updateDriverAction(
         driverId,
         fullName: String(formData.get("fullName") ?? ""),
         phone: String(formData.get("phone") ?? ""),
-        photoUrl: String(formData.get("photoUrl") ?? ""),
       });
 
       await tx.auditLog.create({
@@ -61,6 +66,50 @@ export async function updateDriverAction(
   revalidatePath("/superadmin/choferes");
   revalidatePath(`/superadmin/choferes/${driverId}`);
   return { error: null, success: "Datos del chofer actualizados correctamente." };
+}
+
+export async function updateDriverPhotoAction(
+  driverId: string,
+  _prevState: DriverActionState,
+  formData: FormData,
+): Promise<DriverActionState> {
+  const actor = await assertRole("SUPERADMIN");
+  const intent = String(formData.get("intent") ?? "upload");
+
+  try {
+    const repo = new PrismaDriverPhotoRepository();
+    const storage = getFileStorage();
+
+    if (intent === "remove") {
+      await createRemoveDriverPhoto({ repo, storage })({
+        driverId,
+        actorUserId: actor.id,
+      });
+      revalidatePath("/superadmin/choferes");
+      revalidatePath(`/superadmin/choferes/${driverId}`);
+      return { error: null, success: "Fotografía del chofer eliminada." };
+    }
+
+    const fileEntry = formData.get("photo");
+    if (!(fileEntry instanceof File) || fileEntry.size === 0) {
+      return { error: "Selecciona una imagen JPEG, PNG o WebP.", success: null };
+    }
+
+    await createUploadDriverPhoto({ repo, storage })({
+      driverId,
+      file: fileEntry,
+      actorUserId: actor.id,
+    });
+
+    revalidatePath("/superadmin/choferes");
+    revalidatePath(`/superadmin/choferes/${driverId}`);
+    return { error: null, success: "Fotografía del chofer actualizada correctamente." };
+  } catch (err) {
+    if (err instanceof DomainError) {
+      return { error: err.message, success: null };
+    }
+    return { error: "No se pudo actualizar la fotografía del chofer.", success: null };
+  }
 }
 
 export async function assignDriverAction(

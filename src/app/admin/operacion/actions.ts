@@ -2,23 +2,31 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { assertRole } from "@/lib/auth/require-role";
-import { prisma } from "@/infrastructure/db/prisma";
-import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
-import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
-import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
-import { systemClock } from "@/application/shared/ports";
-import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
+
+import { createAddToWaitlist } from "@/application/departures/add-to-waitlist";
+import { createCloseBoarding } from "@/application/departures/close-boarding";
+import { createConfirmArrival } from "@/application/departures/confirm-arrival";
 import {
   createEnqueueDeparture,
   type ScheduleAvailabilityChecker,
 } from "@/application/departures/enqueue-departure";
+import { createRejectArrival } from "@/application/departures/reject-arrival";
 import { createReorderQueue } from "@/application/departures/reorder-queue";
-import { createCloseBoarding } from "@/application/departures/close-boarding";
-import { createAddToWaitlist } from "@/application/departures/add-to-waitlist";
-import { createSetExtraService } from "@/application/schedule/set-extra-service";
+import { createStartNextBoarding } from "@/application/departures/start-next-boarding";
 import { createReportIncident } from "@/application/incidents/report-incident";
+import { createSetExtraService } from "@/application/schedule/set-extra-service";
+import { systemClock } from "@/application/shared/ports";
+import { createRejectTripStart } from "@/application/trips/reject-trip-start";
+import { createStartTrip } from "@/application/trips/start-trip";
+import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
 import { DomainError } from "@/domain/shared/domain-error";
+import { longTextSchema, shortTextSchema, uuidSchema } from "@/domain/shared/validators";
+import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
+import { prisma } from "@/infrastructure/db/prisma";
+import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
+import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
+import { PrismaTripRepository } from "@/infrastructure/trips/prisma-trip-repository";
+import { assertRole } from "@/lib/auth/require-role";
 
 export interface OperationActionState {
   ok: boolean;
@@ -26,43 +34,68 @@ export interface OperationActionState {
 }
 
 const enqueueSchema = z.object({
-  vesselId: z.string().uuid(),
-  originDockId: z.string().uuid(),
-  destinationDockId: z.string().uuid(),
+  vesselId: uuidSchema(),
+  originDockId: uuidSchema(),
+  destinationDockId: uuidSchema(),
 });
 
 const reorderSchema = z.object({
-  dockId: z.string().uuid(),
-  orderedDepartureIds: z.array(z.string().uuid()).min(1),
+  dockId: uuidSchema(),
+  vesselKind: z.enum(["BOAT", "FERRY"]).optional(),
+  orderedDepartureIds: z.array(uuidSchema()).min(1),
 });
 
 const closeBoardingSchema = z.object({
-  departureId: z.string().uuid(),
+  departureId: uuidSchema(),
+});
+
+const startNextBoardingSchema = z.object({
+  dockId: uuidSchema(),
+  vesselKind: z.enum(["BOAT", "FERRY"]),
+});
+
+const confirmActionSchema = z.object({
+  departureId: uuidSchema(),
+});
+
+const rejectActionSchema = z.object({
+  departureId: uuidSchema(),
+  reason: shortTextSchema({
+    min: 3,
+    max: 200,
+    requiredMessage: "Indica el motivo (entre 3 y 200 caracteres).",
+  }),
 });
 
 const waitlistSchema = z.object({
-  dockId: z.string().uuid(),
-  passengerId: z.string().uuid().optional().nullable(),
-  label: z.string().trim().max(80).optional().nullable(),
+  dockId: uuidSchema(),
+  passengerId: uuidSchema().optional().nullable(),
+  label: shortTextSchema({ min: 1, max: 80 }).optional().nullable(),
 });
 
 const extraServiceSchema = z.object({
-  dockId: z.string().uuid(),
+  dockId: uuidSchema(),
   enabled: z.boolean(),
-  reason: z.string().trim().min(1, "El motivo es obligatorio.").max(300),
+  reason: shortTextSchema({ min: 1, max: 300, requiredMessage: "El motivo es obligatorio." }),
 });
 
 const incidentSchema = z.object({
-  vesselId: z.string().uuid(),
-  departureId: z.string().uuid().optional().nullable(),
-  type: z.string().trim().min(1, "El tipo es obligatorio.").max(40),
-  description: z.string().trim().min(1, "La descripción es obligatoria.").max(500),
+  vesselId: uuidSchema(),
+  departureId: uuidSchema().optional().nullable(),
+  type: shortTextSchema({ min: 1, max: 40, requiredMessage: "El tipo es obligatorio." }),
+  description: longTextSchema({
+    min: 1,
+    max: 500,
+    requiredMessage: "La descripción es obligatoria.",
+  }),
   action: z.enum(["REASSIGN", "REFUND"]),
 });
 
 function formatError(err: unknown): string {
   if (err instanceof DomainError) return err.message;
-  if (err instanceof z.ZodError) return "Datos inválidos en la solicitud.";
+  if (err instanceof z.ZodError) {
+    return err.issues[0]?.message ?? "Datos inválidos en la solicitud.";
+  }
   return "Ocurrió un error al procesar la operación.";
 }
 
@@ -91,6 +124,130 @@ function createDockScheduleChecker(dockId: string): ScheduleAvailabilityChecker 
 
 const auditLogger = prismaAuditLogger(prisma);
 
+function revalidateOperationViews() {
+  revalidatePath("/admin/operacion");
+  revalidatePath("/admin/taquilla");
+  revalidatePath("/admin");
+}
+
+export async function confirmArrivalAction(
+  input: z.infer<typeof confirmActionSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = confirmActionSchema.parse(input);
+    const actorDockId = await getUserDockId(user.id);
+    const repo = new PrismaDepartureRepository(prisma);
+    const scheduleChecker = actorDockId ? createDockScheduleChecker(actorDockId) : undefined;
+    const confirmArrival = createConfirmArrival(repo, systemClock, scheduleChecker);
+    const result = await confirmArrival({
+      departureId: parsed.departureId,
+      actor: { userId: user.id, dockId: actorDockId },
+    });
+    revalidateOperationViews();
+    return {
+      ok: true,
+      message: result.openedBoarding
+        ? "Llegada confirmada y abordaje abierto."
+        : "Llegada confirmada; la embarcación quedó formada en su fila.",
+    };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function rejectArrivalAction(
+  input: z.infer<typeof rejectActionSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = rejectActionSchema.parse(input);
+    const actorDockId = await getUserDockId(user.id);
+    const repo = new PrismaDepartureRepository(prisma);
+    const rejectArrival = createRejectArrival(repo, systemClock);
+    await rejectArrival({
+      departureId: parsed.departureId,
+      reason: parsed.reason,
+      actor: { userId: user.id, dockId: actorDockId },
+    });
+    revalidateOperationViews();
+    return { ok: true, message: "Llegada rechazada y retirada de la fila." };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function confirmTripStartAction(
+  input: z.infer<typeof confirmActionSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = confirmActionSchema.parse(input);
+    const actorDockId = await getUserDockId(user.id);
+    const scheduleChecker = actorDockId ? createDockScheduleChecker(actorDockId) : undefined;
+    const startTrip = createStartTrip(
+      new PrismaTripRepository(prisma),
+      systemClock,
+      scheduleChecker,
+    );
+    await startTrip({
+      departureId: parsed.departureId,
+      actor: { userId: user.id, role: "ADMIN", dockId: actorDockId },
+    });
+    revalidateOperationViews();
+    return { ok: true, message: "Salida confirmada. El viaje está en tránsito." };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function rejectTripStartAction(
+  input: z.infer<typeof rejectActionSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = rejectActionSchema.parse(input);
+    const actorDockId = await getUserDockId(user.id);
+    const rejectTripStart = createRejectTripStart(new PrismaTripRepository(prisma));
+    await rejectTripStart({
+      departureId: parsed.departureId,
+      reason: parsed.reason,
+      actor: { userId: user.id, dockId: actorDockId },
+    });
+    revalidateOperationViews();
+    return { ok: true, message: "Solicitud de salida rechazada; se avisó al chofer." };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function startNextBoardingAction(
+  input: z.infer<typeof startNextBoardingSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = startNextBoardingSchema.parse(input);
+    const actorDockId = await getUserDockId(user.id);
+    if (!actorDockId || actorDockId !== parsed.dockId) {
+      return { ok: false, message: "Solo puedes abrir abordaje en tu muelle asignado." };
+    }
+    const repo = new PrismaDepartureRepository(prisma);
+    const startNext = createStartNextBoarding(
+      repo,
+      systemClock,
+      auditLogger,
+      createDockScheduleChecker(parsed.dockId),
+    );
+    const opened = await startNext(parsed.dockId, parsed.vesselKind, user.id);
+    revalidateOperationViews();
+    return opened
+      ? { ok: true, message: "Abordaje abierto para la siguiente embarcación confirmada." }
+      : { ok: false, message: "No hay embarcaciones confirmadas listas para abordar." };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
 export async function enqueueDepartureAction(
   input: z.infer<typeof enqueueSchema>,
 ): Promise<OperationActionState> {
@@ -112,7 +269,7 @@ export async function enqueueDepartureAction(
       actorUserId: user.id,
       actorDockId,
     });
-    revalidatePath("/admin/operacion");
+    revalidateOperationViews();
     return { ok: true, message: "Embarcación agregada a la operación." };
   } catch (err) {
     return { ok: false, message: formatError(err) };
@@ -130,11 +287,12 @@ export async function reorderQueueAction(
     const reorder = createReorderQueue(repo, auditLogger);
     await reorder({
       dockId: parsed.dockId,
+      vesselKind: parsed.vesselKind,
       orderedDepartureIds: parsed.orderedDepartureIds,
       actorUserId: user.id,
       actorDockId,
     });
-    revalidatePath("/admin/operacion");
+    revalidateOperationViews();
     return { ok: true, message: "Orden de la fila actualizado." };
   } catch (err) {
     return { ok: false, message: formatError(err) };
@@ -156,11 +314,11 @@ export async function closeBoardingAction(
       actorUserId: user.id,
       actorDockId,
     });
-    revalidatePath("/admin/operacion");
+    revalidateOperationViews();
     return {
       ok: true,
       message: result.nextBoarding
-        ? "Abordaje cerrado; la siguiente embarcación ya está abordando."
+        ? "Abordaje cerrado; la siguiente embarcación de su tipo ya está abordando."
         : "Abordaje cerrado.",
     };
   } catch (err) {
@@ -184,7 +342,7 @@ export async function addToWaitlistAction(
       actorUserId: user.id,
       actorDockId,
     });
-    revalidatePath("/admin/operacion");
+    revalidateOperationViews();
     return { ok: true, message: "Registro agregado a la lista de espera." };
   } catch (err) {
     return { ok: false, message: formatError(err) };
@@ -208,7 +366,7 @@ export async function setExtraServiceAction(
       actorDockId,
       actorRole: "ADMIN",
     });
-    revalidatePath("/admin/operacion");
+    revalidateOperationViews();
     return {
       ok: true,
       message: res.enabled
@@ -238,7 +396,7 @@ export async function reportIncidentAction(
       actorUserId: user.id,
       actorDockId,
     });
-    revalidatePath("/admin/operacion");
+    revalidateOperationViews();
     return {
       ok: true,
       message:

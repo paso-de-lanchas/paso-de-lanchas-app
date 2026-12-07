@@ -10,6 +10,10 @@ import {
   type AnnouncementIcon,
   DEFAULT_ANNOUNCEMENT_ICON,
 } from "@/domain/announcements/announcement";
+import {
+  ANNOUNCEMENT_MESSAGE_INPUT_PROPS,
+  ANNOUNCEMENT_TITLE_INPUT_PROPS,
+} from "@/domain/shared/input-limits";
 
 import {
   type AnnouncementActionState,
@@ -143,10 +147,8 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
             <input
               id="announcement-title"
               name="title"
-              type="text"
+              {...ANNOUNCEMENT_TITLE_INPUT_PROPS}
               required
-              minLength={3}
-              maxLength={120}
               value={previewTitle}
               onChange={(event) => setPreviewTitle(event.target.value)}
               placeholder="Ej. Demoras por viento del norte"
@@ -162,8 +164,7 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
               id="announcement-message"
               name="message"
               required
-              minLength={5}
-              maxLength={1000}
+              {...ANNOUNCEMENT_MESSAGE_INPUT_PROPS}
               rows={3}
               value={previewMessage}
               onChange={(event) => setPreviewMessage(event.target.value)}
@@ -201,6 +202,8 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
                 id="announcement-starts"
                 name="startsAt"
                 type="datetime-local"
+                min="2026-01-01T00:00"
+                max="2099-12-31T23:59"
                 className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3 py-2 text-sm focus:outline-none"
               />
               <p className="text-ink-muted mt-1 text-[11px]">
@@ -216,6 +219,8 @@ export function AnnouncementManager({ docks, announcements }: AnnouncementManage
                 id="announcement-ends"
                 name="endsAt"
                 type="datetime-local"
+                min="2026-01-01T00:00"
+                max="2099-12-31T23:59"
                 className="border-line text-ink focus:border-brand mt-1 block w-full rounded-xl border bg-white px-3 py-2 text-sm focus:outline-none"
               />
               <p className="text-ink-muted mt-1 text-[11px]">

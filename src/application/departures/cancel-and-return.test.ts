@@ -9,6 +9,11 @@ function makeDeparture(overrides: Partial<DepartureRecord> = {}): DepartureRecor
   return {
     id: "dep-1",
     vesselId: "ves-1",
+    vesselKind: "BOAT",
+    arrivalConfirmedAt: new Date("2026-11-24T09:50:00.000Z"),
+    arrivalConfirmedById: "adm-1",
+    startRequestedAt: null,
+    startRequestedById: null,
     driverId: "drv-1",
     originDockId: "dock-coa",
     destinationDockId: "dock-val",
