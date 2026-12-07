@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 
 import type { DockOption } from "@/application/announcements/ports";
+import { SHORT_REASON_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import {
   type AnnouncementActionState,
@@ -297,7 +298,7 @@ export function SchedulePanel({
                 name="reason"
                 type="text"
                 required
-                maxLength={300}
+                {...SHORT_REASON_INPUT_PROPS}
                 placeholder="Ej. Clima (viento del norte y oleaje alto)"
                 className="border-line-strong text-ink focus:border-brand min-h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none"
               />
@@ -355,7 +356,7 @@ export function SchedulePanel({
                 name="reason"
                 type="text"
                 required
-                maxLength={300}
+                {...SHORT_REASON_INPUT_PROPS}
                 placeholder="Ej. Extensión por evento local o alta demanda"
                 className="border-line-strong text-ink focus:border-brand min-h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none"
               />

@@ -74,7 +74,7 @@ function createFakeRepo(seed: {
       drivers[idx] = {
         ...drivers[idx],
         fullName: data.fullName,
-        photoUrl: data.photoUrl,
+        ...(data.photoUrl !== undefined ? { photoUrl: data.photoUrl } : {}),
         phone: data.phone,
       };
       return drivers[idx];
@@ -120,7 +120,7 @@ describe("Casos de uso de choferes (#13)", () => {
     expect(res.vessels).toHaveLength(1);
   });
 
-  it("actualiza nombre, fotografía y teléfono de un chofer", async () => {
+  it("actualiza nombre y teléfono de un chofer", async () => {
     const repo = createFakeRepo({ drivers: [sampleDriver] });
     const updateDriver = createUpdateDriver(repo);
 
@@ -128,26 +128,18 @@ describe("Casos de uso de choferes (#13)", () => {
       driverId: "drv-1",
       fullName: "Carlos Méndez López",
       phone: "9217654321",
-      photoUrl: "https://example.com/nuevo.png",
     });
 
     expect(updated.fullName).toBe("Carlos Méndez López");
     expect(updated.phone).toBe("9217654321");
-    expect(updated.photoUrl).toBe("https://example.com/nuevo.png");
+    expect(updated.photoUrl).toBe("https://example.com/carlos.jpg");
   });
 
-  it("lanza InputError si el nombre es muy corto o la foto no es https/relativa", async () => {
+  it("lanza InputError si el nombre es muy corto", async () => {
     const repo = createFakeRepo({ drivers: [sampleDriver] });
     const updateDriver = createUpdateDriver(repo);
 
     await expect(updateDriver({ driverId: "drv-1", fullName: "A" })).rejects.toThrow(InputError);
-    await expect(
-      updateDriver({
-        driverId: "drv-1",
-        fullName: "Carlos",
-        photoUrl: "http://insegura.com/a.jpg",
-      }),
-    ).rejects.toThrow(InputError);
   });
 
   it("lanza DomainError si el usuario no existe o no tiene rol DRIVER", async () => {

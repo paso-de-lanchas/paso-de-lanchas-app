@@ -9,6 +9,7 @@ import type { DriverVessel } from "./ports";
 function vessel(
   status: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT" | "QUEUED" | null,
   vesselStatus: VesselStatus = "ACTIVE",
+  startRequestedAt: Date | null = null,
 ): DriverVessel {
   return {
     vesselId: "v-1",
@@ -29,6 +30,8 @@ function vessel(
           destinationDockName: "Villa Allende",
           occupiedSeats: 12,
           passengerCapacity: 40,
+          arrivalConfirmedAt: status === "QUEUED" ? null : new Date("2026-12-06T14:00:00Z"),
+          startRequestedAt,
           departedAt: null,
           vehicleCapacities: [],
         }
@@ -48,7 +51,7 @@ describe("listMyVessels", () => {
   it("sin salida actual no hay lugares ni botones", async () => {
     const [result] = await listWith(vessel(null))("driver-1");
     expect(result.availableSeats).toBeNull();
-    expect(result.canStart).toBe(false);
+    expect(result.canRequestStart).toBe(false);
     expect(result.canFinish).toBe(false);
   });
 
@@ -57,17 +60,28 @@ describe("listMyVessels", () => {
     ["BOARDING", true, false],
     ["BOARDING_CLOSED", true, false],
     ["IN_TRANSIT", false, true],
-  ] as const)("%s: canStart=%s, canFinish=%s", async (status, canStart, canFinish) => {
-    const [result] = await listWith(vessel(status))("driver-1");
-    expect(result.canStart).toBe(canStart);
-    expect(result.canFinish).toBe(canFinish);
+  ] as const)(
+    "%s: canRequestStart=%s, canFinish=%s",
+    async (status, canRequestStart, canFinish) => {
+      const [result] = await listWith(vessel(status))("driver-1");
+      expect(result.canRequestStart).toBe(canRequestStart);
+      expect(result.canFinish).toBe(canFinish);
+    },
+  );
+
+  it("si ya solicitó salida, marca hasPendingStartRequest y deshabilita nueva solicitud", async () => {
+    const [result] = await listWith(vessel("BOARDING", "ACTIVE", new Date("2026-12-06T14:15:00Z")))(
+      "driver-1",
+    );
+    expect(result.hasPendingStartRequest).toBe(true);
+    expect(result.canRequestStart).toBe(false);
   });
 
   it.each(["MAINTENANCE", "SEIZED", "OUT_OF_SERVICE"] as const)(
-    "una embarcación %s no puede iniciar viaje",
+    "una embarcación %s no puede solicitar salida",
     async (vesselStatus) => {
       const [result] = await listWith(vessel("BOARDING", vesselStatus))("driver-1");
-      expect(result.canStart).toBe(false);
+      expect(result.canRequestStart).toBe(false);
     },
   );
 

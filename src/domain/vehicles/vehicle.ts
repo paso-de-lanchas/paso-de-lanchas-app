@@ -1,11 +1,12 @@
 import { isSafeStoragePathname } from "@/domain/files/image-validation";
 import { DomainError } from "@/domain/shared/domain-error";
+import { PLATE_MAX_LENGTH, PLATE_MIN_LENGTH } from "@/domain/shared/validators";
 
 export const VEHICLE_BRAND_MAX_LENGTH = 40;
 export const VEHICLE_MODEL_MAX_LENGTH = 40;
 export const VEHICLE_COLOR_MAX_LENGTH = 30;
-export const VEHICLE_PLATE_MIN_LENGTH = 4;
-export const VEHICLE_PLATE_MAX_LENGTH = 15;
+export const VEHICLE_PLATE_MIN_LENGTH = PLATE_MIN_LENGTH;
+export const VEHICLE_PLATE_MAX_LENGTH = PLATE_MAX_LENGTH;
 
 const PLATE_PATTERN = /^[A-Z0-9]+$/;
 
@@ -66,7 +67,7 @@ export function assertValidVehicleDraft(draft: VehicleDraft): void {
   if (!isValidPlate(normalized)) {
     throw new DomainError(
       "INVALID_PLATE",
-      "Las placas deben tener entre 4 y 15 caracteres alfanuméricos.",
+      `Las placas deben tener entre ${VEHICLE_PLATE_MIN_LENGTH} y ${VEHICLE_PLATE_MAX_LENGTH} caracteres alfanuméricos.`,
     );
   }
   if (draft.photoUrl !== null && !isValidPhotoUrl(draft.photoUrl)) {

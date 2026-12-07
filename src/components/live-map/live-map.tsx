@@ -181,6 +181,8 @@ export function LiveMap({
   embedded = false,
   layout = "stack",
   inModal = false,
+  externalData,
+  externalOffline,
 }: {
   initial: LiveMapData;
   showOccupancy: boolean;
@@ -190,15 +192,23 @@ export function LiveMap({
   layout?: "stack" | "sidebar";
   /** true cuando se monta dentro del modal ampliado (ocupa todo el alto disponible). */
   inModal?: boolean;
+  /** Datos compartidos desde el mapa padre para evitar consultas duplicadas en el modal. */
+  externalData?: LiveMapData;
+  /** Estado sin conexión compartido desde el mapa padre cuando `externalData` está presente. */
+  externalOffline?: boolean;
 }) {
-  const [data, setData] = useState(initial);
+  const [polledData, setPolledData] = useState(initial);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const [polledOffline, setPolledOffline] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
 
+  const data = externalData ?? polledData;
+  const offline = externalOffline ?? polledOffline;
+
   const containerRef = useRef<HTMLDivElement>(null);
+  const initialDocksRef = useRef(initial.docks);
   const mapRef = useRef<{ lib: MapLibre; map: MapInstance } | null>(null);
   const dockMarkersRef = useRef<MarkerInstance[]>([]);
   const vesselMarkersRef = useRef<Map<string, AnimatedVesselMarker>>(new Map());
@@ -225,7 +235,10 @@ export function LiveMap({
     selectedId !== null ? (data.vessels.find((v) => v.departureId === selectedId) ?? null) : null;
 
   // 1) Consultas periódicas sin recargar la página (RF-078).
+  // Si el modal recibe `externalData` del mapa padre, no duplica el intervalo.
+  const usesExternalData = externalData !== undefined;
   useEffect(() => {
+    if (usesExternalData) return;
     let active = true;
     const refresh = async () => {
       if (document.visibilityState !== "visible") return;
@@ -234,11 +247,11 @@ export function LiveMap({
         if (!response.ok) throw new Error(String(response.status));
         const body = (await response.json()) as LiveMapData;
         if (active) {
-          setData(body);
-          setOffline(false);
+          setPolledData(body);
+          setPolledOffline(false);
         }
       } catch {
-        if (active) setOffline(true);
+        if (active) setPolledOffline(true);
       }
     };
     const id = setInterval(refresh, POLL_MS);
@@ -246,7 +259,7 @@ export function LiveMap({
       active = false;
       clearInterval(id);
     };
-  }, []);
+  }, [usesExternalData]);
 
   // 2) Crear el mapa una sola vez, girado al rumbo de la ruta (Coatza abajo, Allende arriba).
   useEffect(() => {
@@ -318,8 +331,9 @@ export function LiveMap({
             });
           }
 
-          const allLngs = [...routeLngs, ...initial.docks.map((d) => d.longitude)];
-          const allLats = [...routeLats, ...initial.docks.map((d) => d.latitude)];
+          const initialDocks = initialDocksRef.current;
+          const allLngs = [...routeLngs, ...initialDocks.map((d) => d.longitude)];
+          const allLats = [...routeLats, ...initialDocks.map((d) => d.latitude)];
           const bounds: [[number, number], [number, number]] = [
             [Math.min(...allLngs), Math.min(...allLats)],
             [Math.max(...allLngs), Math.max(...allLats)],
@@ -344,7 +358,6 @@ export function LiveMap({
         });
 
         mapRef.current = { lib, map };
-        setData((current) => ({ ...current }));
       } catch {
         if (!cancelled) setMapError(true);
       }
@@ -362,7 +375,7 @@ export function LiveMap({
       mapRef.current?.map.remove();
       mapRef.current = null;
     };
-  }, [initial.docks, embedded, inModal]);
+  }, [embedded, inModal]);
 
   // 3) Mantener marcadores de muelles y animar suavemente los de embarcaciones.
   useEffect(() => {
@@ -454,7 +467,7 @@ export function LiveMap({
         mapStore.delete(id);
       }
     }
-  }, [data]);
+  }, [data, mapReady]);
 
   const isSidebar = layout === "sidebar";
   const overdueVessels = showOccupancy ? data.vessels.filter((v) => v.overdue) : [];
@@ -777,7 +790,15 @@ export function LiveMap({
             </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col p-3">
-            {expanded ? <LiveMap initial={data} showOccupancy={showOccupancy} inModal /> : null}
+            {expanded ? (
+              <LiveMap
+                initial={data}
+                externalData={data}
+                externalOffline={offline}
+                showOccupancy={showOccupancy}
+                inModal
+              />
+            ) : null}
           </div>
         </dialog>
       )}

@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 
 import type { DockOption } from "@/application/staff/ports";
 import { FieldError, FormAlert } from "@/components/form-fields";
+import { DEVICE_NAME_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import {
   approveDeviceAction,
@@ -71,9 +72,9 @@ export function ApproveDeviceForm({
           <input
             id={nameId}
             name="name"
+            {...DEVICE_NAME_INPUT_PROPS}
             defaultValue={name}
             required
-            maxLength={60}
             aria-invalid={!!errors.name}
             aria-describedby={`${nameId}-error`}
             className={`${amberInputClass} w-48`}
@@ -176,9 +177,9 @@ export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name
           <input
             id={nameId}
             name="name"
+            {...DEVICE_NAME_INPUT_PROPS}
             defaultValue={name}
             required
-            maxLength={60}
             aria-invalid={!!renameState.fieldErrors?.name}
             aria-describedby={`${nameId}-error`}
             className={`${inlineInputClass} w-44`}

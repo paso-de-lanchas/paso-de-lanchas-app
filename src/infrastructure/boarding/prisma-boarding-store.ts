@@ -106,19 +106,36 @@ export class PrismaBoardingStore
     }
   }
 
-  async lockBoardingDeparture(tx: Tx, dockId: string): Promise<LockedDeparture | null> {
+  async lockBoardingDeparture(
+    tx: Tx,
+    dockId: string,
+    vesselKind?: VesselKind,
+  ): Promise<LockedDeparture | null> {
     // Primero el muelle y luego la salida: el mismo orden que usa la fila (#43) al formar o
     // cerrar abordaje, para que escanear y mover la fila a la vez nunca se bloqueen entre sí.
     // Dos escaneos del mismo muelle quedan en fila y el segundo ve el cupo que dejó el primero.
     await tx.$executeRaw`SELECT id FROM docks WHERE id = ${dockId}::uuid FOR UPDATE`;
-    const rows = await tx.$queryRaw<LockedRow[]>`
-      SELECT d.id, d.status::text AS status, d.passenger_capacity, d.occupied_seats,
-             v.kind::text AS vessel_kind, v.name AS vessel_name, dd.name AS destination_dock_name
-      FROM departures d
-      JOIN vessels v ON v.id = d.vessel_id
-      JOIN docks dd ON dd.id = d.destination_dock_id
-      WHERE d.origin_dock_id = ${dockId}::uuid AND d.status = 'BOARDING'
-      FOR UPDATE OF d`;
+    const rows = vesselKind
+      ? await tx.$queryRaw<LockedRow[]>`
+          SELECT d.id, d.status::text AS status, d.passenger_capacity, d.occupied_seats,
+                 d.vessel_kind::text AS vessel_kind, v.name AS vessel_name, dd.name AS destination_dock_name
+          FROM departures d
+          JOIN vessels v ON v.id = d.vessel_id
+          JOIN docks dd ON dd.id = d.destination_dock_id
+          WHERE d.origin_dock_id = ${dockId}::uuid
+            AND d.vessel_kind = ${vesselKind}::vessel_kind
+            AND d.status = 'BOARDING'
+          FOR UPDATE OF d`
+      : await tx.$queryRaw<LockedRow[]>`
+          SELECT d.id, d.status::text AS status, d.passenger_capacity, d.occupied_seats,
+                 d.vessel_kind::text AS vessel_kind, v.name AS vessel_name, dd.name AS destination_dock_name
+          FROM departures d
+          JOIN vessels v ON v.id = d.vessel_id
+          JOIN docks dd ON dd.id = d.destination_dock_id
+          WHERE d.origin_dock_id = ${dockId}::uuid AND d.status = 'BOARDING'
+          ORDER BY d.boarding_started_at ASC NULLS LAST
+          LIMIT 1
+          FOR UPDATE OF d`;
     const row = rows[0];
     if (!row) return null;
 
@@ -569,7 +586,7 @@ export class PrismaBoardingStore
         version: { increment: 1 },
         ...(input.closeWhenFull ? { status: "BOARDING_CLOSED", boardingClosedAt: input.at } : {}),
       },
-      select: { originDockId: true },
+      select: { originDockId: true, vesselKind: true },
     });
 
     if (input.vehicleTypeId !== null) {
@@ -586,14 +603,18 @@ export class PrismaBoardingStore
 
     if (!input.closeWhenFull) return { departureClosed: false, nextDepartureId: null };
 
-    // Se llenó: pasa a abordar la siguiente de la fila del mismo muelle, con las MISMAS reglas
-    // de la fila (#43): la de menor posición, y las demás se renumeran 1, 2, 3…
+    // Se llenó: pasa a abordar la siguiente confirmada de la fila del mismo muelle y tipo,
+    // con las MISMAS reglas de la fila: la de menor posición, y las demás se renumeran 1, 2, 3…
     const queued = await tx.departure.findMany({
-      where: { originDockId: departure.originDockId, status: "QUEUED" },
+      where: {
+        originDockId: departure.originDockId,
+        vesselKind: departure.vesselKind,
+        status: "QUEUED",
+      },
       orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
-      select: { id: true, queuePosition: true },
+      select: { id: true, queuePosition: true, vesselKind: true, arrivalConfirmedAt: true },
     });
-    const next = pickNextInQueue(queued);
+    const next = pickNextInQueue(queued, departure.vesselKind);
     if (!next) return { departureClosed: true, nextDepartureId: null };
 
     await tx.departure.update({

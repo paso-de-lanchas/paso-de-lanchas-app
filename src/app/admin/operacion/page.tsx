@@ -15,7 +15,11 @@ import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/pris
 import { requireRole } from "@/lib/auth/require-role";
 
 import { DockTrips } from "./dock-trips";
-import { OperationClient } from "./operation-client";
+import {
+  OperationClient,
+  type PendingArrivalItem,
+  type PendingStartItem,
+} from "./operation-client";
 
 interface OperacionPageProps {
   searchParams: Promise<{ dockId?: string }>;
@@ -54,8 +58,69 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
       ])
     : [[], [], [], [], [], 20];
 
-  const boarding = departures.find((d) => d.status === "BOARDING") ?? null;
-  const queued = departures.filter((d) => d.status === "QUEUED");
+  // Nombres de choferes para las tarjetas "Por confirmar".
+  const driverIds = Array.from(
+    new Set(
+      departures
+        .flatMap((d) => [d.driverId, d.startRequestedById])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const drivers =
+    driverIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: driverIds } },
+          select: { id: true, fullName: true },
+        })
+      : [];
+  const driverNameMap = new Map(drivers.map((d) => [d.id, d.fullName]));
+  const vesselMap = new Map(vessels.map((v) => [v.id, v]));
+  const dockNameMap = new Map(docks.map((d) => [d.id, d.name]));
+
+  const boatBoarding =
+    departures.find((d) => d.status === "BOARDING" && d.vesselKind === "BOAT") ?? null;
+  const ferryBoarding =
+    departures.find((d) => d.status === "BOARDING" && d.vesselKind === "FERRY") ?? null;
+
+  const boatQueued = departures.filter((d) => d.status === "QUEUED" && d.vesselKind === "BOAT");
+  const ferryQueued = departures.filter((d) => d.status === "QUEUED" && d.vesselKind === "FERRY");
+
+  const pendingArrivals: PendingArrivalItem[] = departures
+    .filter((d) => d.status === "QUEUED" && d.arrivalConfirmedAt === null)
+    .map((d) => {
+      const v = vesselMap.get(d.vesselId);
+      return {
+        departureId: d.id,
+        vesselCode: v?.code ?? "—",
+        vesselName: v?.name ?? "Embarcación",
+        vesselKind: d.vesselKind,
+        driverName: (d.driverId && driverNameMap.get(d.driverId)) || "Chofer asignado",
+        createdAtIso: d.createdAt.toISOString(),
+        isReturn: Boolean(d.returnOfId),
+      };
+    });
+
+  const pendingStarts: PendingStartItem[] = departures
+    .filter(
+      (d) =>
+        (d.status === "BOARDING" || d.status === "BOARDING_CLOSED") && d.startRequestedAt !== null,
+    )
+    .map((d) => {
+      const v = vesselMap.get(d.vesselId);
+      const requesterId = d.startRequestedById ?? d.driverId;
+      return {
+        departureId: d.id,
+        vesselCode: v?.code ?? "—",
+        vesselName: v?.name ?? "Embarcación",
+        vesselKind: d.vesselKind,
+        driverName: (requesterId && driverNameMap.get(requesterId)) || "Chofer asignado",
+        destinationDockName: dockNameMap.get(d.destinationDockId) ?? "Destino",
+        occupiedSeats: d.occupiedSeats,
+        passengerCapacity: d.passengerCapacity,
+        requestedAtIso: d.startRequestedAt!.toISOString(),
+      };
+    });
+
   const activeDeparturesForIncident = departures.filter(
     (d) =>
       d.status === "QUEUED" ||
@@ -66,13 +131,14 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
 
   const serviceStatus = evaluateServiceOpen(hours, overrides, now);
   const extraServiceActive = overrides.some((o) => o.type === "EXTRA_SERVICE");
-  const boardingTimeout = boarding
-    ? evaluateBoardingTimeout(boarding.boardingStartedAt, now, maxBoardingMinutes)
-    : {
-        overdue: false,
-        elapsedMinutes: 0,
-        maxMinutes: maxBoardingMinutes,
-      };
+
+  const emptyTimeout = { overdue: false, elapsedMinutes: 0, maxMinutes: maxBoardingMinutes };
+  const boatBoardingTimeout = boatBoarding
+    ? evaluateBoardingTimeout(boatBoarding.boardingStartedAt, now, maxBoardingMinutes)
+    : emptyTimeout;
+  const ferryBoardingTimeout = ferryBoarding
+    ? evaluateBoardingTimeout(ferryBoarding.boardingStartedAt, now, maxBoardingMinutes)
+    : emptyTimeout;
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
@@ -81,8 +147,8 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
           Operación del muelle
         </h1>
         <p className="text-ink-muted mt-0.5 text-sm">
-          Fila de embarcaciones, apertura y cierre de abordaje, viajes en tránsito, lista de espera
-          e incidentes.
+          Confirmaciones del chofer, filas separadas de Lanchas y Transbordador, viajes en tránsito,
+          lista de espera e incidentes.
         </p>
       </header>
 
@@ -92,14 +158,19 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
           selectedDockId={selectedDockId}
           lockDock={lockDock}
           vessels={vessels}
-          boarding={boarding}
-          queued={queued}
+          boatBoarding={boatBoarding}
+          ferryBoarding={ferryBoarding}
+          boatQueued={boatQueued}
+          ferryQueued={ferryQueued}
+          pendingArrivals={pendingArrivals}
+          pendingStarts={pendingStarts}
           waitlist={waitlist}
           activeDepartures={activeDeparturesForIncident}
           serviceOpen={serviceStatus.open}
           serviceReason={serviceStatus.reason ?? null}
           extraServiceActive={extraServiceActive}
-          boardingTimeout={boardingTimeout}
+          boatBoardingTimeout={boatBoardingTimeout}
+          ferryBoardingTimeout={ferryBoardingTimeout}
           tripsSlot={
             lockDock ? (
               <Suspense

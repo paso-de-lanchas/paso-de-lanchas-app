@@ -10,7 +10,6 @@ import {
   inputClass,
   labelClass,
   linkClass,
-  MEXICAN_PHONE_PATTERN,
   NEW_PASSWORD_HELP,
   NEW_PASSWORD_PATTERN,
   PasswordField,
@@ -18,7 +17,9 @@ import {
   SubmitButton,
   SuccessBox,
 } from "@/components/form-fields";
+import { PhoneInput } from "@/components/forms/phone-input";
 import { useFormValidity } from "@/components/forms/use-form-validity";
+import { EMAIL_INPUT_PROPS, PERSON_NAME_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { registerAction, type RegisterState } from "./actions";
 
@@ -55,10 +56,8 @@ export function RegisterForm() {
         <input
           id="fullName"
           name="fullName"
-          autoComplete="name"
+          {...PERSON_NAME_INPUT_PROPS}
           required
-          minLength={2}
-          maxLength={80}
           defaultValue={state.values?.fullName}
           placeholder="Tu nombre y apellidos"
           aria-invalid={!!errors.fullName}
@@ -75,13 +74,8 @@ export function RegisterForm() {
         <input
           id="email"
           name="email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
+          {...EMAIL_INPUT_PROPS}
           required
-          maxLength={254}
           defaultValue={state.values?.email}
           placeholder="tucorreo@ejemplo.com"
           aria-invalid={!!errors.email}
@@ -95,15 +89,10 @@ export function RegisterForm() {
         <label htmlFor="phone" className={labelClass}>
           Celular
         </label>
-        <input
+        <PhoneInput
           id="phone"
           name="phone"
-          type="tel"
-          autoComplete="tel-national"
-          inputMode="tel"
           required
-          maxLength={20}
-          pattern={MEXICAN_PHONE_PATTERN}
           title="Escribe tu celular a 10 dígitos."
           placeholder="10 dígitos"
           defaultValue={state.values?.phone}

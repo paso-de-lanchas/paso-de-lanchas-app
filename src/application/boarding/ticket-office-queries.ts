@@ -29,11 +29,16 @@ export interface CancellableBoardingView {
   amountCents: number;
   departureStatus: string;
   vesselName: string;
+  vesselKind: VesselKind;
   destinationDockName: string;
   paymentMethod: "BALANCE" | "CASH";
 }
 
 export interface TicketOfficeQueries {
-  findTicketOfficeDeparture(dockId: string, at: Date): Promise<TicketOfficeDepartureView | null>;
+  findTicketOfficeDeparture(
+    dockId: string,
+    at: Date,
+    vesselKind?: VesselKind,
+  ): Promise<TicketOfficeDepartureView | null>;
   listCancellableBoardings(dockId: string): Promise<CancellableBoardingView[]>;
 }

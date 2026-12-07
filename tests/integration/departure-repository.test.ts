@@ -82,12 +82,14 @@ describe.skipIf(!prisma)("repositorio de salidas y concurrencia", () => {
   it("encola una salida en transacción y detecta embarcación activa", async () => {
     const created = await repo.enqueueDepartureInTx({
       vesselId,
+      vesselKind: "BOAT",
       driverId,
       originDockId,
       destinationDockId,
       passengerCapacity: 20,
       vehicleCapacities: [],
       startedAt: new Date("2026-11-24T18:00:00.000Z"),
+      confirmedById: driverId,
     });
 
     expect(created.vesselId).toBe(vesselId);

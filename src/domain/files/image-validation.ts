@@ -6,9 +6,9 @@ export const ALLOWED_IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"
 export type AllowedImageMime = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 
 export type ImageExtension = ".jpg" | ".png" | ".webp";
-export type FileFolder = "credentials" | "vehicles" | "profiles";
+export type FileFolder = "credentials" | "vehicles" | "profiles" | "vessels";
 
-const SAFE_PATHNAME_PATTERN = /^(credentials|vehicles|profiles)\/[a-zA-Z0-9._-]+$/;
+const SAFE_PATHNAME_PATTERN = /^(credentials|vehicles|profiles|vessels)\/[a-zA-Z0-9._-]+$/;
 
 const MIME_TO_EXTENSION: Record<AllowedImageMime, ImageExtension> = {
   "image/jpeg": ".jpg",
@@ -101,4 +101,22 @@ export function mimeFromExtension(pathname: string): string {
   if (dot === -1) return "application/octet-stream";
   const ext = pathname.slice(dot).toLowerCase();
   return EXTENSION_TO_MIME[ext] ?? "application/octet-stream";
+}
+
+/**
+ * Resuelve el `src` visible para una foto guardada en BD:
+ * - Si es una clave segura del almacenamiento privado (`vessels/...`, `profiles/...`), usa la ruta API.
+ * - Si es una URL antigua (`http://` o `https://`), la conserva tal cual sin romper filas existentes.
+ * - Cualquier otro valor se ignora devolviendo `null`.
+ */
+export function resolveDisplayPhotoSrc(
+  photoUrl: string | null | undefined,
+  apiEndpoint: string,
+): string | null {
+  if (!photoUrl) return null;
+  const trimmed = photoUrl.trim();
+  if (!trimmed) return null;
+  if (isSafeStoragePathname(trimmed)) return apiEndpoint;
+  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) return trimmed;
+  return null;
 }

@@ -66,10 +66,14 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   await form
     .locator("select")
     .first()
-    .selectOption({ label: "FLUJO-01 — Lancha de punta a punta (12 pax)" });
+    .selectOption({ label: "FLUJO-01 — Lancha de punta a punta (Lancha · 12 pax)" });
   await form.locator("select").nth(1).selectOption({ label: "VAL — Villa Allende" });
   await admin.getByRole("button", { name: /agregar a la fila/i }).click();
-  await expect(admin.getByRole("button", { name: /cerrar abordaje/i })).toBeVisible();
+  await expect(
+    admin
+      .getByRole("region", { name: "Operación de Lanchas" })
+      .getByRole("button", { name: /cerrar abordaje/i }),
+  ).toBeVisible();
 
   // 4. El pasajero entra y abre su QR (se genera en el celular).
   await passenger.goto("/login");
@@ -101,19 +105,29 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   });
   await expect(passenger.getByText("Tu lugar", { exact: true })).toBeVisible();
 
-  // 6. El chofer ve su embarcación abordando, inicia, ve "Viaje en tránsito" y termina; queda la salida de regreso.
+  // 6. El chofer solicita salida, el admin la confirma en Operación y el chofer termina el viaje.
   const driverContext = await browser.newContext();
   const driver = await driverContext.newPage();
   await driver.goto("/login");
   await login(driver, DRIVER.email, DRIVER.password);
   await expect(driver).toHaveURL(/\/chofer/);
   await expect(driver.getByRole("heading", { name: "Mis embarcaciones" })).toBeVisible();
-  await expect(driver.getByText("Lancha de punta a punta")).toBeVisible();
+  await expect(driver.getByRole("heading", { name: "Lancha de punta a punta" })).toBeVisible();
   await expect(driver.getByText("Abordando")).toBeVisible();
-  // Acepta la confirmación al iniciar con lugares libres y al terminar antes del cruce típico.
+  // Acepta la confirmación al solicitar salida con lugares libres y al terminar antes del cruce típico.
   driver.on("dialog", (dialog) => dialog.accept());
-  await driver.getByRole("button", { name: "Iniciar viaje" }).click();
-  await expect(driver.getByRole("heading", { name: "Viaje en tránsito" })).toBeVisible();
+  await driver.getByRole("button", { name: "Solicitar salida" }).click();
+  await expect(driver.getByText("Esperando confirmación del admin…")).toBeVisible();
+
+  // 6a. El admin confirma la salida en /admin/operacion.
+  await admin.goto("/admin/operacion");
+  await expect(admin.getByRole("heading", { name: "Por confirmar" })).toBeVisible();
+  await admin.getByRole("button", { name: "Confirmar salida" }).first().click();
+
+  // 6b. El chofer pasa a "Viaje en tránsito" y termina el cruce.
+  await expect(driver.getByRole("heading", { name: "Viaje en tránsito" })).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(driver.getByRole("button", { name: "Terminar viaje" })).toBeVisible();
   await driver.getByRole("button", { name: "Terminar viaje" }).click();
   await expect(driver.getByRole("button", { name: "Terminar viaje" })).toHaveCount(0);
@@ -121,7 +135,14 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   await expect(driver.getByText("Villa Allende → Coatzacoalcos")).toBeVisible();
   await driver.getByRole("button", { name: "Ir a mis embarcaciones" }).click();
   await expect(driver.getByRole("heading", { name: "Mis embarcaciones" })).toBeVisible();
+  await expect(driver.getByText("Por confirmar llegada")).toBeVisible();
   await expect(driver.getByText("Mis viajes de hoy")).toBeVisible();
+
+  // 6b. Sin recargar, el pasajero ve que su viaje terminó ("¡Llegaste a Villa Allende!") y puede cerrarlo.
+  await expect(passenger.getByRole("heading", { name: /¡Llegaste a Villa Allende!/ })).toBeVisible({
+    timeout: 15_000,
+  });
+  await passenger.getByRole("button", { name: "Listo" }).click();
 
   // 7. El pasajero ve su viaje y su saldo descontado.
   await passenger.goto("/pasajero/viajes");

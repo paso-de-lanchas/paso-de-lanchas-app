@@ -240,6 +240,31 @@ repositorio:
   leídos de IndexedDB (`src/lib/offline-storage.ts`, claves `snap:*`); al volver la conexión se recarga sola. Los datos se
   borran al cerrar sesión y también al llegar a `/login` (sesión vencida). Para probarlo: `npm run build && npm run start`
   en Chrome (el navegador integrado de la app de Claude no registra service workers).
+- **Validaciones, fotos y pasajero — ronda 1 (2026-12-06):** constantes HTML derivadas de `validators.ts` en
+  `src/domain/shared/input-limits.ts` + `PhoneInput` (solo dígitos al escribir y normalización al pegar) aplicadas en
+  todos los formularios (placas 3–10, celulares 10 dígitos, nombres 2–80, capacidades 1–500 / 0–200, montos, motivos);
+  subida de fotografías por archivo privado (magic bytes JPEG/PNG/WebP ≤ 5 MB, sin URL externa) para embarcaciones
+  (`/api/superadmin/flota/[id]/foto`) y choferes (`/api/superadmin/choferes/[id]/foto`) con bitácora transaccional;
+  en `/pasajero/descuento`, el pasajero puede cambiar foto o retirar su solicitud `PENDING` (con `ConfirmDialog`,
+  protección de concurrencia `status: "PENDING"` y bitácora); mapa ampliado (`live-map.tsx`) ya no se reinicia ni duplica
+  el polling cada 7 s; transbordadores prellenan 40 pasajeros y Automóvil 15 / Camioneta 15 / Motocicleta 10 / Bicicleta
+  10 (`src/domain/fleet/default-capacities.ts` y `prisma/seed.ts`); y el pasajero ve `"En camino a {destino}"` y la
+  pantalla/tarjeta `"¡Llegaste a {destino}!"` al terminar el viaje (durante 30 min o hasta presionar `"Listo"`, dejando
+  de consultar al finalizar).
+- **Filas por tipo y confirmaciones del chofer — ronda 2 (2026-12-06):** ADR `docs/adr/0003-filas-por-tipo-y-confirmaciones.md`
+  y migración `20261206120000_filas_por_tipo_y_confirmaciones` (`departures.vessel_kind`, `arrival_confirmed_at/by`,
+  `start_requested_at/by`, índice único parcial `departures_one_boarding_per_dock_kind` y `CHECK`
+  `departures_confirmed_before_boarding`). Cada muelle opera filas y abordajes separados para **Lancha** y
+  **Transbordador** simultáneamente. El chofer declara su muelle (`declareDriverDock`, incluso fuera de horario o en
+  vuelta vacía cancelando su turno anterior), y el regreso de `createReturnDeparture` nace `QUEUED` sin confirmar; el
+  admin del muelle de origen confirma (`confirmArrival`) o rechaza (`rejectArrival`) la llegada antes de poder abordar.
+  Iniciar viaje requiere solicitud del chofer (`requestTripStart` / `cancelTripStartRequest`) y confirmación del admin
+  (`startTrip`, con rechazo motivado `rejectTripStart` visible al chofer); confirmar llegada, abrir abordaje, solicitar
+  salida y confirmar salida se bloquean con `SERVICE_CLOSED` si el muelle está cerrado según `evaluateServiceOpen`.
+  En `/admin/taquilla`, selector segmentado **Lancha | Transbordador** (`?tipo=lancha|transbordador`) y rechazo sin
+  cobro (`VEHICLE_NOT_ALLOWED_ON_BOAT`) al escanear QR con vehículo en modo Lancha. En `/admin/operacion`, sección
+  destacada **"Por confirmar"** con auto-actualización cada 7 s, dos paneles (Lanchas / Transbordador) y aviso de
+  pendientes en `/admin`.
 
 ## Stack (versiones instaladas)
 
@@ -402,6 +427,8 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-06 | Omar (con Claude) | Alerta Dependabot #4 (GHSA-mrhx-c7xc-m3w5, Zod < 4.6.6 agota memoria con arreglos grandes): la versión vulnerable 4.1.11 llegaba por `@vercel/blob` → `@vercel/oidc` → `@vercel/cli-config`; `overrides` en `package.json` (`"@vercel/cli-config": { "zod": "$zod" }`) la sustituye por el Zod del proyecto (4.6.7). `npm audit` aún reporta `effect` (ReDoS) dentro de `@prisma/config`: solo lee la configuración local de Prisma y su "arreglo" bajaría Prisma a 6.12, así que se deja con Prisma 7.10.1 fijado |
 | 2026-12-06 | Omar (con Claude) | Mercado Pago en modo prueba con credenciales nuevas: `MP_MODE="sandbox"` acepta `APP_USR-` (prefijo actual de las credenciales de prueba) además de `TEST-`; con `APP_USR-` redirige al `init_point`, con `TEST-` al `sandbox_init_point`; en prueba no se prellena el correo del pasajero; guía en `docs/ENTORNO_DESARROLLO.md` (4.5 bis) |
 | 2026-12-06 | Omar (con Claude) | Vercel Blob con OIDC: `resolveFileStorage` usa `VercelBlobStorage` sin token cuando solo existe `BLOB_STORE_ID` (`@vercel/blob` se autentica con `VERCEL_OIDC_TOKEN`); `BLOB_READ_WRITE_TOKEN` sigue funcionando; `env.ts`, `.env.example` y guía actualizados |
+| 2026-12-06 | Omar (con Claude y Antigravity) | Validaciones, fotos y pasajero — ronda 1: `input-limits.ts` + `PhoneInput` en todos los formularios (placas 3–10, celulares 10 dígitos, capacidades máx. 500/200 y validación de servidor); subida de fotos por archivo privado con magic bytes y bitácora en flota (`/api/superadmin/flota/[id]/foto`) y choferes (`/api/superadmin/choferes/[id]/foto`); cambiar foto y retirar solicitud `PENDING` en `/pasajero/descuento` con `ConfirmDialog` y control de concurrencia; corrección del reinicio del mapa ampliado cada 7 s (`initialDocksRef` + datos compartidos sin polling duplicado); capacidades predeterminadas de transbordador (`default-capacities.ts` y `seed.ts`); y pantalla `"¡Llegaste a {destino}!"` + estado `"En camino"` en `/pasajero` y `/pasajero/qr` |
+| 2026-12-06 | Omar (con Claude y Antigravity) | Filas por tipo y confirmaciones del chofer — ronda 2: migración `20261206120000_filas_por_tipo_y_confirmaciones` (`vessel_kind`, `arrival_confirmed_at/by`, `start_requested_at/by`, índice `departures_one_boarding_per_dock_kind` y check `departures_confirmed_before_boarding`); filas y abordaje independientes para Lancha y Transbordador; nuevos casos de uso `declareDriverDock`, `confirmArrival`, `rejectArrival`, `requestTripStart`, `cancelTripStartRequest`, `rejectTripStart` y `startTrip` exclusivo de confirmación del admin con validación de horario (`SERVICE_CLOSED`); selector `Lancha | Transbordador` en `/admin/taquilla` y rechazo `VEHICLE_NOT_ALLOWED_ON_BOAT` sin cobro; paneles separados + sección «Por confirmar» con auto-refresco en `/admin/operacion` y alerta en `/admin`; flujo completo del chofer en `/chofer` con estados sin muelle / por confirmar llegada / en fila / vuelta vacía / solicitar salida / rechazos; pruebas Vitest, integración y Playwright (`chofer-confirmaciones.spec.ts`) y ADR 0003 |
 
 ## Registro de errores y soluciones
 
@@ -453,6 +480,12 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-03 | `Property 'url' does not exist on type 'HandlerDidErrorCallbackParam'` en `sw.ts` | El `matcher` de `fallbacks` recibe `{ request, error, event, state }`; solo el de `runtimeCaching` trae `url` | En `fallbacks`, usar `new URL(request.url).pathname` |
 | 2026-12-03 | Los cambios no se reflejan en `npm run dev` después de probar la PWA | El service worker registrado con `npm run start` en el mismo origen (`localhost:3000`) sigue sirviendo archivos de su caché | DevTools → Application → Service Workers → Unregister y Clear site data |
 | 2026-12-03 | `zsh: no matches found` con `src/app/serwist/[path]` | zsh interpreta `[...]` como patrón de archivos | Poner la ruta entre comillas |
+| 2026-12-06 | El mapa ampliado volvía al encuadre inicial cada 7 s | El modal montaba `<LiveMap initial={data}>` y el efecto que crea MapLibre dependía de `initial.docks`: cada consulta lo destruía y lo volvía a crear | Muelles iniciales en una `ref`, efecto solo con `[embedded, inModal]` y el modal recibe los datos del mapa de fondo (`externalData`) sin otro `setInterval` |
+| 2026-12-06 | Tras aplicar una migración y `prisma generate` con `npm run dev` encendido, `/login` se recargaba sola sin fin (Playwright: "element was detached from the DOM") | Caché de Turbopack en `.next` desactualizada: cada carga disparaba Fast Refresh y una recarga completa | Detener el servidor, `rm -rf .next` y volver a levantar `npm run dev` después de regenerar Prisma |
+| 2026-12-06 | El botón de registro/alta seguía gris con el celular "921 123 4567" (autocompletado o tecleado con espacios) | `maxLength={10}` nativo contaba los espacios antes de limpiarlos y cortaba dígitos; además el formulario revisaba la validez antes de que `PhoneInput` limpiara el valor | `PhoneInput` sin `maxLength` nativo (recorta `sanitizeMexicanPhoneInput`; `pattern` y Zod exigen 10) y vuelve a emitir `input` tras limpiar |
+| 2026-12-06 | E2E del chofer y recorrido completo fallaban a veces en la suite completa | `chofer-confirmaciones.spec.ts` usaba el abordaje de Coatzacoalcos y el mismo chofer de prueba que `flujo-completo` en paralelo con taquilla y fila | Proyectos de Playwright encadenados: `celular` → `flujo` → `flujo-chofer` (corren solos al final) |
+| 2026-12-06 | `computadoras.spec.ts` fallaba 1 de cada 3 veces en "Confirmar revocación" | El clic en "Revocar" llegaba antes de hidratar la página y se perdía | Reintentar el clic hasta ver la confirmación (`expect(...).toPass()`) |
+| 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 
 ## Datos pendientes de confirmar en campo
 
@@ -460,8 +493,8 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
   y Terminal Villa Allende `18.149288, -94.406965` (actualizadas en `prisma/seed.ts` y `src/domain/map/crossing-route.ts`).
 - **Capacidad de lanchas (CONFIRMADO por PO, 2026-12-02):** todas las lanchas = **40 pasajeros** (hoy operan 2; el resto
   está embargado por el SAT).
-- **Capacidad del transbordador (CONFIRMADO por PO, 2026-12-02):** **12 automóviles y 10 motocicletas** (demás tipos de
-  vehículo y pasajeros por confirmar en campo; hoy opera 1, el otro está descompuesto).
+- **Capacidad del transbordador (CONFIRMADO por PO, 2026-12-06):** **40 pasajeros; 15 automóviles, 15 camionetas, 10 motocicletas y 10 bicicletas** (valores predeterminados en `src/domain/fleet/default-capacities.ts` y `prisma/seed.ts`).
+- **Operación simultánea y control de salidas (RESUELTO por PO, 2026-12-06):** Lancha y Transbordador tienen filas y abordajes separados por muelle; el chofer declara muelle y solicita salida, y el administrador del muelle de origen confirma tanto la llegada como la salida respetando el horario de servicio (ADR 0003).
 - **PENDIENTE:** si una lancha no se llena, ¿sale tras un tiempo máximo o espera siempre? (mientras, el admin puede cerrar el abordaje).
 - **PENDIENTE:** ¿el transbordador sale al llenarse o tiene horario fijo?
 - Horario de servicio por muelle, duración del cruce, ritmo de llegada de pasajeros.

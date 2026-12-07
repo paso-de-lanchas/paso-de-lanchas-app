@@ -6,9 +6,13 @@ import { prisma } from "@/infrastructure/db/prisma";
 
 export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): TicketOfficeQueries {
   return {
-    async findTicketOfficeDeparture(dockId, at) {
+    async findTicketOfficeDeparture(dockId, at, vesselKind) {
       const departure = await db.departure.findFirst({
-        where: { originDockId: dockId, status: "BOARDING" },
+        where: {
+          originDockId: dockId,
+          status: "BOARDING",
+          ...(vesselKind ? { vesselKind } : {}),
+        },
         orderBy: { createdAt: "asc" },
         select: {
           id: true,
@@ -24,6 +28,7 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
         db.fare.findMany({
           where: {
             vesselKind: departure.vessel.kind,
+            ...(departure.vessel.kind === "BOAT" ? { category: { not: "VEHICLE" } } : {}),
             validFrom: { lte: at },
             OR: [{ validTo: null }, { validTo: { gt: at } }],
           },
@@ -87,6 +92,7 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
           departure: {
             select: {
               status: true,
+              vesselKind: true,
               vessel: { select: { name: true } },
               destinationDock: { select: { name: true } },
             },
@@ -103,6 +109,7 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
         amountCents: Money.fromPesos(row.amountCharged).cents,
         departureStatus: row.departure.status,
         vesselName: row.departure.vessel.name,
+        vesselKind: row.departure.vesselKind,
         destinationDockName: row.departure.destinationDock.name,
         paymentMethod: row.sale.paymentMethod,
       }));

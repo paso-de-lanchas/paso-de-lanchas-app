@@ -14,6 +14,12 @@ import {
 import { CatalogCombobox } from "@/components/forms/catalog-combobox";
 import { useFormValidity } from "@/components/forms/use-form-validity";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+import {
+  PLATE_INPUT_PROPS,
+  VEHICLE_BRAND_INPUT_PROPS,
+  VEHICLE_COLOR_INPUT_PROPS,
+  VEHICLE_MODEL_INPUT_PROPS,
+} from "@/domain/shared/input-limits";
 import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
 import { bodyStyleFor, listBrands, listModels } from "@/domain/vehicles/vehicle-catalog";
 
@@ -171,7 +177,7 @@ export function VehicleForm({
             options={brandOptions}
             otherLabel="Otra marca"
             placeholder={brandPlaceholder}
-            maxLength={40}
+            maxLength={VEHICLE_BRAND_INPUT_PROPS.maxLength}
             required
             invalid={!!errors.brand}
             describedBy={errors.brand ? "brand-error" : undefined}
@@ -191,7 +197,7 @@ export function VehicleForm({
             options={modelOptions}
             otherLabel="Otro modelo"
             placeholder={modelPlaceholder}
-            maxLength={40}
+            maxLength={VEHICLE_MODEL_INPUT_PROPS.maxLength}
             required
             invalid={!!errors.model}
             describedBy={errors.model ? "model-error" : undefined}
@@ -206,11 +212,10 @@ export function VehicleForm({
           <input
             id="color"
             name="color"
-            type="text"
+            {...VEHICLE_COLOR_INPUT_PROPS}
             value={color}
             onChange={(event) => setColor(event.target.value)}
             placeholder="Ej. Blanco"
-            maxLength={30}
             required
             aria-invalid={!!errors.color}
             aria-describedby={errors.color ? "color-error" : undefined}
@@ -226,14 +231,11 @@ export function VehicleForm({
           <input
             id="plate"
             name="plate"
-            type="text"
+            {...PLATE_INPUT_PROPS}
             value={plate}
             onChange={(event) => setPlate(event.target.value)}
             placeholder="Ej. YXZ123A"
-            minLength={3}
-            maxLength={15}
-            pattern="^[A-Za-z0-9\s-]{3,15}$"
-            title="Solo letras, números y guiones (entre 3 y 15 caracteres)."
+            title="Solo letras, números y guiones (entre 3 y 10 caracteres)."
             required
             aria-invalid={!!errors.plate}
             aria-describedby="plate-help plate-error"

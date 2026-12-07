@@ -65,6 +65,8 @@ describe.skipIf(!prisma)("venta y cancelación de boletos en PostgreSQL", () => 
     });
     const departure = await db.departure.create({
       data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
         vesselId: vessel.id,
         originDockId: dock.id,
         destinationDockId: destinationDock.id,

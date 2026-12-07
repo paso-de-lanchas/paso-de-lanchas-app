@@ -158,10 +158,11 @@ async function seedAnnouncementsAndNotifications(adminId: string, passengerId: s
 }
 
 async function ensureDemoScenario() {
-  const [coa, val, adminCoa, passenger, device, generalFare] = await Promise.all([
+  const [coa, val, adminCoa, adminVal, passenger, device, generalFare] = await Promise.all([
     prisma.dock.findUniqueOrThrow({ where: { code: "COA" } }),
     prisma.dock.findUniqueOrThrow({ where: { code: "VAL" } }),
     prisma.user.findUniqueOrThrow({ where: { email: "admin.coa@pasolanchas.test" } }),
+    prisma.user.findUniqueOrThrow({ where: { email: "admin.val@pasolanchas.test" } }),
     prisma.user.findUniqueOrThrow({ where: { email: "pasajero@pasolanchas.test" } }),
     prisma.authorizedDevice.findFirstOrThrow({ where: { status: "APPROVED" } }),
     prisma.fare.findFirst({
@@ -304,12 +305,15 @@ async function ensureDemoScenario() {
   const depL01 = await prisma.departure.create({
     data: {
       vesselId: l01.id,
+      vesselKind: "BOAT",
       driverId: l01Driver,
       originDockId: coa.id,
       destinationDockId: val.id,
       status: "BOARDING",
       passengerCapacity: l01.passengerCapacity,
       occupiedSeats: 28,
+      arrivalConfirmedAt: new Date(now.getTime() - 5 * 60_000),
+      arrivalConfirmedById: adminCoa.id,
       boardingStartedAt: new Date(now.getTime() - 4 * 60_000),
     },
   });
@@ -384,12 +388,17 @@ async function ensureDemoScenario() {
       const histDep = await prisma.departure.create({
         data: {
           vesselId: l01.id,
+          vesselKind: "BOAT",
           driverId: l01Driver,
           originDockId: coa.id,
           destinationDockId: val.id,
           status: "FINISHED",
           passengerCapacity: l01.passengerCapacity,
           occupiedSeats: h.seats,
+          arrivalConfirmedAt: new Date(baseTime.getTime() - 15 * 60_000),
+          arrivalConfirmedById: adminCoa.id,
+          startRequestedAt: new Date(baseTime.getTime() - 60_000),
+          startRequestedById: l01Driver,
           boardingStartedAt: new Date(baseTime.getTime() - 12 * 60_000),
           boardingClosedAt: new Date(baseTime.getTime() - 2 * 60_000),
           departedAt: baseTime,
@@ -453,12 +462,17 @@ async function ensureDemoScenario() {
   const depL02 = await prisma.departure.create({
     data: {
       vesselId: l02.id,
+      vesselKind: "BOAT",
       driverId: l02Driver,
       originDockId: coa.id,
       destinationDockId: val.id,
       status: "BOARDING_CLOSED",
       passengerCapacity: l02.passengerCapacity,
       occupiedSeats: 34,
+      arrivalConfirmedAt: new Date(now.getTime() - 10 * 60_000),
+      arrivalConfirmedById: adminCoa.id,
+      startRequestedAt: new Date(now.getTime() - 5_000),
+      startRequestedById: l02Driver,
       boardingStartedAt: new Date(now.getTime() - 9 * 60_000),
       boardingClosedAt: new Date(now.getTime() - 10_000),
     },
@@ -468,12 +482,15 @@ async function ensureDemoScenario() {
   const depT01 = await prisma.departure.create({
     data: {
       vesselId: t01.id,
+      vesselKind: "FERRY",
       driverId: t01Driver,
       originDockId: val.id,
       destinationDockId: coa.id,
       status: "BOARDING",
       passengerCapacity: t01.passengerCapacity,
       occupiedSeats: 24,
+      arrivalConfirmedAt: new Date(now.getTime() - 6 * 60_000),
+      arrivalConfirmedById: adminVal.id,
       boardingStartedAt: new Date(now.getTime() - 5 * 60_000),
       vehicleCapacity: {
         create: t01.vehicleCapacity.map((vc) => ({
@@ -507,36 +524,44 @@ async function ensureDemoScenario() {
   const todayDemoTrips = [
     {
       vesselId: l01.id,
+      vesselKind: "BOAT" as const,
       driverId: l01Driver,
       originDockId: coa.id,
       destinationDockId: val.id,
+      adminId: adminCoa.id,
       capacity: l01.passengerCapacity,
       seats: 34,
       ...clampToday(55, 10),
     },
     {
       vesselId: l01.id,
+      vesselKind: "BOAT" as const,
       driverId: l01Driver,
       originDockId: val.id,
       destinationDockId: coa.id,
+      adminId: adminVal.id,
       capacity: l01.passengerCapacity,
       seats: 29,
       ...clampToday(25, 11),
     },
     {
       vesselId: l02.id,
+      vesselKind: "BOAT" as const,
       driverId: l02Driver,
       originDockId: val.id,
       destinationDockId: coa.id,
+      adminId: adminVal.id,
       capacity: l02.passengerCapacity,
       seats: 31,
       ...clampToday(40, 9),
     },
     {
       vesselId: t01.id,
+      vesselKind: "FERRY" as const,
       driverId: t01Driver,
       originDockId: coa.id,
       destinationDockId: val.id,
+      adminId: adminCoa.id,
       capacity: t01.passengerCapacity,
       seats: 26,
       ...clampToday(35, 14),
@@ -546,8 +571,13 @@ async function ensureDemoScenario() {
   await prisma.departure.createMany({
     data: todayDemoTrips.map((t) => ({
       vesselId: t.vesselId,
+      vesselKind: t.vesselKind,
       driverId: t.driverId,
-      startedById: t.driverId,
+      arrivalConfirmedAt: new Date(t.departed.getTime() - 12 * 60_000),
+      arrivalConfirmedById: t.adminId,
+      startRequestedAt: new Date(t.departed.getTime() - 30_000),
+      startRequestedById: t.driverId,
+      startedById: t.adminId,
       finishedById: t.driverId,
       originDockId: t.originDockId,
       destinationDockId: t.destinationDockId,
@@ -565,6 +595,10 @@ async function ensureDemoScenario() {
   return {
     coa,
     val,
+    adminByDockId: new Map<string, string>([
+      [coa.id, adminCoa.id],
+      [val.id, adminVal.id],
+    ]),
     trips: [
       {
         vesselId: l02.id,
@@ -601,7 +635,7 @@ async function main() {
   await cleanDemoData();
 
   console.log("Cargando escenario realista (lanchas, transbordador, avisos y notificaciones)…");
-  const { coa, trips } = await ensureDemoScenario();
+  const { coa, adminByDockId, trips } = await ensureDemoScenario();
 
   const tripRepo = new PrismaTripRepository(prisma);
   const locationStore = new PrismaLocationStore(prisma);
@@ -611,10 +645,14 @@ async function main() {
   const queueReturn = createReturnDeparture(departureRepo, systemClock);
   const finishTrip = createFinishTrip(tripRepo, queueReturn);
 
-  // Inicia el primer cruce real (L-02) usando el caso de uso startTrip.
+  // Inicia el primer cruce real (L-02) usando el caso de uso startTrip (confirmación del admin).
   await startTrip({
     departureId: trips[0].departureId,
-    actor: { userId: trips[0].driverId, role: "DRIVER" },
+    actor: {
+      userId: adminByDockId.get(trips[0].originDockId)!,
+      role: "ADMIN",
+      dockId: trips[0].originDockId,
+    },
   });
   trips[0].phaseStartedAt = Date.now();
   console.log(`En tránsito: ${trips[0].vesselName} (${trips[0].vesselCode})`);
@@ -639,13 +677,18 @@ async function main() {
       if (sim.phase === "BOARDING_WAIT") {
         if (nowMs - sim.phaseStartedAt >= BOARDING_WAIT_MS) {
           try {
+            const adminId = adminByDockId.get(sim.originDockId)!;
             const current = await prisma.departure.findUnique({
               where: { id: sim.departureId },
               select: { status: true },
             });
             if (current?.status === "QUEUED") {
               const otherBoarding = await prisma.departure.findFirst({
-                where: { originDockId: sim.originDockId, status: "BOARDING" },
+                where: {
+                  originDockId: sim.originDockId,
+                  vesselKind: sim.vesselKind,
+                  status: "BOARDING",
+                },
                 select: { id: true },
               });
               await prisma.departure.update({
@@ -654,13 +697,22 @@ async function main() {
                   status: otherBoarding ? "BOARDING_CLOSED" : "BOARDING",
                   queuePosition: null,
                   occupiedSeats: sim.vesselKind === "FERRY" ? 26 : 30,
+                  arrivalConfirmedAt: new Date(),
+                  arrivalConfirmedById: adminId,
                   boardingStartedAt: new Date(),
                 },
               });
             }
+            await prisma.departure.update({
+              where: { id: sim.departureId },
+              data: {
+                startRequestedAt: new Date(),
+                startRequestedById: sim.driverId,
+              },
+            });
             await startTrip({
               departureId: sim.departureId,
-              actor: { userId: sim.driverId, role: "DRIVER" },
+              actor: { userId: adminId, role: "ADMIN", dockId: sim.originDockId },
             });
             sim.phase = "IN_TRANSIT";
             sim.phaseStartedAt = Date.now();
@@ -713,9 +765,14 @@ async function main() {
           sim.phase = "BOARDING_WAIT";
           sim.phaseStartedAt = Date.now();
 
-          // Si no hay nadie abordando en el muelle de regreso, promueve esta salida a BOARDING.
+          // Si no hay nadie abordando de ese tipo en el muelle de regreso, confirma llegada y abre abordaje.
+          const returnAdminId = adminByDockId.get(nextOrigin)!;
           const otherBoarding = await prisma.departure.findFirst({
-            where: { originDockId: nextOrigin, status: "BOARDING" },
+            where: {
+              originDockId: nextOrigin,
+              vesselKind: sim.vesselKind,
+              status: "BOARDING",
+            },
             select: { id: true },
           });
           if (!otherBoarding) {
@@ -726,13 +783,19 @@ async function main() {
                 queuePosition: null,
                 driverId: sim.driverId,
                 occupiedSeats: sim.vesselKind === "FERRY" ? 18 : 22,
+                arrivalConfirmedAt: new Date(),
+                arrivalConfirmedById: returnAdminId,
                 boardingStartedAt: new Date(),
               },
             });
           } else {
             await prisma.departure.update({
               where: { id: sim.departureId },
-              data: { driverId: sim.driverId },
+              data: {
+                driverId: sim.driverId,
+                arrivalConfirmedAt: new Date(),
+                arrivalConfirmedById: returnAdminId,
+              },
             });
           }
         } catch (error) {

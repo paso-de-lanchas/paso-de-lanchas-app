@@ -4,6 +4,7 @@ import type {
   ListAdminDiscountsOptions,
   PendingDiscountItem,
 } from "@/application/account/discount-repository";
+import type { ManagePendingDiscountRepository } from "@/application/account/manage-pending-discount";
 import { uploadValidatedImage } from "@/application/files/file-storage";
 import {
   type DiscountRequest,
@@ -58,7 +59,9 @@ function mapToDomain(row: PrismaDiscountRow): DiscountRequest {
   };
 }
 
-export class PrismaDiscountRepository implements DiscountRepository {
+export class PrismaDiscountRepository
+  implements DiscountRepository, ManagePendingDiscountRepository
+{
   async findLatestByUserId(userId: string): Promise<DiscountRequest | null> {
     const row = await prisma.discountRequest.findFirst({
       where: { userId },
@@ -249,5 +252,106 @@ export class PrismaDiscountRepository implements DiscountRepository {
       },
     });
     return result.count;
+  }
+
+  async findPendingByIdAndOwner(
+    requestId: string,
+    userId: string,
+  ): Promise<DiscountRequest | null> {
+    const row = await prisma.discountRequest.findFirst({
+      where: { id: requestId, userId, status: "PENDING" },
+    });
+    return row ? mapToDomain(row) : null;
+  }
+
+  async replacePendingCredential(params: {
+    requestId: string;
+    userId: string;
+    newCredentialPhotoPath: string;
+  }): Promise<{ previousPhotoPath: string; updated: DiscountRequest }> {
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.discountRequest.findFirst({
+        where: { id: params.requestId, userId: params.userId, status: "PENDING" },
+      });
+
+      if (!existing) {
+        throw new DomainError(
+          "DISCOUNT_NOT_PENDING",
+          "Tu solicitud ya fue revisada o no existe, por lo que no se puede modificar.",
+        );
+      }
+
+      const updated = await tx.discountRequest.updateMany({
+        where: { id: params.requestId, userId: params.userId, status: "PENDING" },
+        data: { credentialPhotoUrl: params.newCredentialPhotoPath },
+      });
+
+      if (updated.count === 0) {
+        throw new DomainError(
+          "DISCOUNT_NOT_PENDING",
+          "Tu solicitud ya fue revisada y no se puede modificar.",
+        );
+      }
+
+      const row = await tx.discountRequest.findUniqueOrThrow({
+        where: { id: params.requestId },
+      });
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.userId,
+          action: "DISCOUNT_CREDENTIAL_UPDATED",
+          entity: "discount_requests",
+          entityId: params.requestId,
+          details: { discountType: row.discountType },
+        }),
+      });
+
+      return {
+        previousPhotoPath: existing.credentialPhotoUrl,
+        updated: mapToDomain(row),
+      };
+    });
+  }
+
+  async withdrawPending(params: {
+    requestId: string;
+    userId: string;
+  }): Promise<{ removedPhotoPath: string }> {
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.discountRequest.findFirst({
+        where: { id: params.requestId, userId: params.userId, status: "PENDING" },
+      });
+
+      if (!existing) {
+        throw new DomainError(
+          "DISCOUNT_NOT_PENDING",
+          "Tu solicitud ya fue revisada o no existe, por lo que no se puede retirar.",
+        );
+      }
+
+      const deleted = await tx.discountRequest.deleteMany({
+        where: { id: params.requestId, userId: params.userId, status: "PENDING" },
+      });
+
+      if (deleted.count === 0) {
+        throw new DomainError(
+          "DISCOUNT_NOT_PENDING",
+          "Tu solicitud ya fue revisada y no se puede retirar.",
+        );
+      }
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.userId,
+          action: "DISCOUNT_REQUEST_WITHDRAWN",
+          entity: "discount_requests",
+          entityId: params.requestId,
+          details: { discountType: existing.discountType },
+        }),
+      });
+
+      return { removedPhotoPath: existing.credentialPhotoUrl };
+    });
   }
 }

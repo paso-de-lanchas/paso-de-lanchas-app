@@ -1,17 +1,22 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { VesselKind } from "@/domain/fleet/vessel";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { TripDeparture, TripRepository } from "@/application/trips/ports";
 
 const tripSelect = {
   id: true,
   vesselId: true,
+  vesselKind: true,
   driverId: true,
   originDockId: true,
   destinationDockId: true,
   status: true,
   occupiedSeats: true,
   passengerCapacity: true,
+  arrivalConfirmedAt: true,
+  startRequestedAt: true,
+  startRequestedById: true,
   departedAt: true,
   arrivedAt: true,
 } as const;
@@ -19,16 +24,24 @@ const tripSelect = {
 function toTripDeparture(row: {
   id: string;
   vesselId: string;
+  vesselKind: string;
   driverId: string | null;
   originDockId: string;
   destinationDockId: string;
   status: string;
   occupiedSeats: number;
   passengerCapacity: number;
+  arrivalConfirmedAt: Date | null;
+  startRequestedAt: Date | null;
+  startRequestedById: string | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
 }): TripDeparture {
-  return { ...row, status: row.status as DepartureStatus };
+  return {
+    ...row,
+    vesselKind: row.vesselKind as VesselKind,
+    status: row.status as DepartureStatus,
+  };
 }
 
 // Mismo candado que usa el repositorio de salidas de Pamela: serializa a quien opera el muelle.
@@ -65,6 +78,148 @@ export class PrismaTripRepository implements TripRepository {
     return row !== null;
   }
 
+  async requestTripStartInTx(params: {
+    departureId: string;
+    requestedAt: Date;
+    requestedById: string;
+    audit: { userId: string | null; action: string; details?: Record<string, unknown> };
+  }): Promise<TripDeparture> {
+    return this.prisma.$transaction(async (tx) => {
+      const first = await tx.departure.findUnique({
+        where: { id: params.departureId },
+        select: { originDockId: true },
+      });
+      if (!first) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      await lockDock(tx, first.originDockId);
+
+      const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.status !== "BOARDING" && current.status !== "BOARDING_CLOSED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "Solo puedes solicitar salida cuando tu embarcación está abordando o con abordaje cerrado.",
+        );
+      }
+      if (current.startRequestedAt !== null) {
+        throw new DomainError(
+          "START_ALREADY_REQUESTED",
+          "Ya enviaste una solicitud de salida para este viaje.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: current.status,
+          startRequestedAt: null,
+          version: current.version,
+        },
+        data: {
+          startRequestedAt: params.requestedAt,
+          startRequestedById: params.requestedById,
+          version: { increment: 1 },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "El estado de la salida cambió de forma concurrente.",
+        );
+      }
+
+      const updated = await tx.departure.findUniqueOrThrow({
+        where: { id: current.id },
+        select: tripSelect,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: params.audit.userId,
+          action: params.audit.action,
+          entity: "departures",
+          entityId: updated.id,
+          details: (params.audit.details ?? {}) as Prisma.InputJsonValue,
+        },
+      });
+
+      return toTripDeparture(updated);
+    });
+  }
+
+  async clearTripStartRequestInTx(params: {
+    departureId: string;
+    audit: { userId: string | null; action: string; details?: Record<string, unknown> };
+  }): Promise<TripDeparture> {
+    return this.prisma.$transaction(async (tx) => {
+      const first = await tx.departure.findUnique({
+        where: { id: params.departureId },
+        select: { originDockId: true },
+      });
+      if (!first) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      await lockDock(tx, first.originDockId);
+
+      const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.status !== "BOARDING" && current.status !== "BOARDING_CLOSED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "La salida ya no está esperando confirmación.",
+        );
+      }
+      if (current.startRequestedAt === null) {
+        throw new DomainError(
+          "START_NOT_REQUESTED",
+          "Esta salida no tiene una solicitud de salida pendiente.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: current.status,
+          startRequestedAt: { not: null },
+          version: current.version,
+        },
+        data: {
+          startRequestedAt: null,
+          startRequestedById: null,
+          version: { increment: 1 },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "Otro usuario ya atendió esta solicitud de salida.",
+        );
+      }
+
+      const updated = await tx.departure.findUniqueOrThrow({
+        where: { id: current.id },
+        select: tripSelect,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: params.audit.userId,
+          action: params.audit.action,
+          entity: "departures",
+          entityId: updated.id,
+          details: (params.audit.details ?? {}) as Prisma.InputJsonValue,
+        },
+      });
+
+      return toTripDeparture(updated);
+    });
+  }
+
   async startTripInTx(params: {
     departureId: string;
     fromStatus: DepartureStatus;
@@ -90,6 +245,12 @@ export class PrismaTripRepository implements TripRepository {
           throw new DomainError(
             "CONCURRENT_DEPARTURE_UPDATE",
             "El estado de la salida cambió de forma concurrente.",
+          );
+        }
+        if (current.startRequestedAt === null) {
+          throw new DomainError(
+            "START_NOT_REQUESTED",
+            "El chofer debe solicitar la salida antes de poder confirmarla.",
           );
         }
 
@@ -122,7 +283,7 @@ export class PrismaTripRepository implements TripRepository {
       if (isUniqueViolation(error)) {
         throw new DomainError(
           "DRIVER_ALREADY_IN_TRANSIT",
-          "Ya tienes un viaje en curso. Termínalo antes de iniciar otro.",
+          "El chofer ya tiene un viaje en curso. Debe terminarlo antes de iniciar otro.",
         );
       }
       throw error;

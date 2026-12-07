@@ -4,6 +4,11 @@ import type {
   PassengerBoardingView,
 } from "@/application/boarding/boarding-queries";
 import { isDiscountActive } from "@/domain/account/discount";
+import {
+  computeTripDurationMinutes,
+  FINISHED_TRIP_VISIBILITY_MS,
+  type PassengerDepartureStatus,
+} from "@/domain/boarding/passenger-trip-status";
 import { estimateDeparture } from "@/domain/passenger-info/eta";
 import { Money } from "@/domain/shared/money";
 import type { PrismaClient } from "@/generated/prisma/client";
@@ -19,9 +24,13 @@ function firstNameOf(fullName: string | null | undefined): string | null {
 
 export function createPrismaBoardingQueries(db: PrismaClient = prisma): BoardingQueries {
   return {
-    async findDockBoarding(dockId): Promise<DockBoardingSummary | null> {
+    async findDockBoarding(dockId, vesselKind): Promise<DockBoardingSummary | null> {
       const departure = await db.departure.findFirst({
-        where: { originDockId: dockId, status: "BOARDING" },
+        where: {
+          originDockId: dockId,
+          status: "BOARDING",
+          ...(vesselKind ? { vesselKind } : {}),
+        },
         select: {
           id: true,
           passengerCapacity: true,
@@ -51,11 +60,31 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
     },
 
     async findCurrentPassengerBoarding(passengerId): Promise<PassengerBoardingView | null> {
+      const now = new Date();
+      const finishedCutoff = new Date(now.getTime() - FINISHED_TRIP_VISIBILITY_MS);
+
       const boarding = await db.boarding.findFirst({
         where: {
           passengerId,
-          status: "BOARDED",
-          departure: { status: { in: [...ACTIVE_DEPARTURE] } },
+          OR: [
+            {
+              status: "BOARDED",
+              departure: { status: { in: [...ACTIVE_DEPARTURE] } },
+            },
+            {
+              status: "BOARDED",
+              departure: {
+                status: "FINISHED",
+                arrivedAt: { gte: finishedCutoff },
+              },
+            },
+            {
+              departure: {
+                status: "CANCELLED",
+                createdAt: { gte: finishedCutoff },
+              },
+            },
+          ],
         },
         orderBy: { createdAt: "desc" },
         select: {
@@ -80,6 +109,8 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
               passengerCapacity: true,
               occupiedSeats: true,
               boardingStartedAt: true,
+              departedAt: true,
+              arrivedAt: true,
               vessel: { select: { name: true, kind: true, color: true } },
               driver: { select: { fullName: true } },
               originDock: { select: { name: true } },
@@ -96,13 +127,17 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
               departure.passengerCapacity,
               departure.occupiedSeats,
               departure.boardingStartedAt,
-              new Date(),
+              now,
             )
           : null;
       const walletBalance = boarding.passenger?.wallet?.balance;
       let discountAlreadyInUse = false;
-      if (boarding.fareCategory === "GENERAL" && departure.vessel.kind === "BOAT") {
-        const now = new Date();
+      if (
+        boarding.fareCategory === "GENERAL" &&
+        departure.vessel.kind === "BOAT" &&
+        departure.status !== "FINISHED" &&
+        departure.status !== "CANCELLED"
+      ) {
         const [approvedDiscount, otherDiscountedCount] = await Promise.all([
           db.discountRequest.findFirst({
             where: { userId: passengerId, status: "APPROVED" },
@@ -140,8 +175,11 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         amountCents: Money.fromPesos(boarding.amountCharged).cents,
         balanceAfterCents:
           walletBalance !== undefined ? Money.fromPesos(walletBalance).cents : null,
-        departureStatus: departure.status as PassengerBoardingView["departureStatus"],
+        departureStatus: departure.status as PassengerDepartureStatus,
         boardedAt: boarding.createdAt.toISOString(),
+        departedAt: departure.departedAt ? departure.departedAt.toISOString() : null,
+        arrivedAt: departure.arrivedAt ? departure.arrivedAt.toISOString() : null,
+        durationMinutes: computeTripDurationMinutes(departure.departedAt, departure.arrivedAt),
         vehiclePlate: boarding.vehicle?.plate ?? null,
         vehicleTypeName: boarding.vehicle?.vehicleType.name ?? null,
         vehicleColor: boarding.vehicle?.color ?? null,

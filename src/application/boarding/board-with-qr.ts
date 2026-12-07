@@ -23,6 +23,7 @@ import type { BoardingStore, BoardingVehicle, QrScanVerifier } from "./ports";
 export const boardWithQrSchema = z
   .object({
     qr: z.string().trim().min(1, "Escanea el QR del pasajero.").max(200, "El QR no es válido."),
+    vesselKind: z.enum(["BOAT", "FERRY"]).optional(),
     mode: z.enum(["PEDESTRIAN", "VEHICLE"]).default("PEDESTRIAN"),
     vehicleId: z.string().uuid("Elige un vehículo válido.").optional(),
   })
@@ -99,7 +100,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
       );
     }
 
-    const input = parseInput<"qr" | "mode" | "vehicleId", typeof boardWithQrSchema>(
+    const input = parseInput<"qr" | "vesselKind" | "mode" | "vehicleId", typeof boardWithQrSchema>(
       boardWithQrSchema,
       rawInput,
     );
@@ -129,11 +130,17 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
       deps.store.run(async (tx) => {
         const at = clock.now();
 
-        const departure = await deps.store.lockBoardingDeparture(tx, dockId);
+        const departure = await deps.store.lockBoardingDeparture(tx, dockId, input.vesselKind);
         if (!departure) {
+          const kindLabel =
+            input.vesselKind === "FERRY"
+              ? "ningún transbordador"
+              : input.vesselKind === "BOAT"
+                ? "ninguna lancha"
+                : "ninguna embarcación";
           throw new BoardingError(
             "NO_DEPARTURE_BOARDING",
-            "No hay ninguna embarcación abordando en este muelle.",
+            `No hay ${kindLabel} abordando en este muelle.`,
           );
         }
         assertSeatAvailable(departure);
@@ -155,8 +162,8 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
         if (effectiveMode === "VEHICLE") {
           if (departure.vesselKind !== "FERRY") {
             throw new BoardingError(
-              "VEHICLE_NOT_ALLOWED",
-              "Esta embarcación es una lancha: solo lleva pasajeros sin vehículo.",
+              "VEHICLE_NOT_ALLOWED_ON_BOAT",
+              "Este QR trae un vehículo. Cambia a Transbordador o pide al pasajero su QR de peatón.",
             );
           }
           const vehicles = await deps.store.listPassengerVehicles(tx, passenger.id);

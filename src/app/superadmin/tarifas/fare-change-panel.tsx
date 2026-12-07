@@ -3,6 +3,8 @@
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { useActionState, useState } from "react";
 
+import { FARE_AMOUNT_INPUT_PROPS } from "@/domain/shared/input-limits";
+
 import { setFareAction, type FareActionState } from "./actions";
 
 export interface FareOptionView {
@@ -114,11 +116,7 @@ export function FareChangePanel({ options }: { options: FareOptionView[] }) {
             <input
               id="fare-amount"
               name="amount"
-              type="number"
-              min="0"
-              max="99999999.99"
-              step="0.01"
-              inputMode="decimal"
+              {...FARE_AMOUNT_INPUT_PROPS}
               required
               value={amountInput}
               onChange={(e) => {
@@ -174,6 +172,8 @@ export function FareChangePanel({ options }: { options: FareOptionView[] }) {
                   id="fare-valid-from"
                   name="validFrom"
                   type="datetime-local"
+                  min="2026-01-01T00:00"
+                  max="2099-12-31T23:59"
                   required
                   value={validFromInput}
                   onChange={(e) => {

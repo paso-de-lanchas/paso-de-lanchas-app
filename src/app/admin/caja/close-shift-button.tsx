@@ -3,6 +3,8 @@
 import { AlertTriangle, CheckCircle2, Lock, Printer } from "lucide-react";
 import { useActionState, useState } from "react";
 
+import { CASH_COUNTED_INPUT_PROPS, LONG_REASON_INPUT_PROPS } from "@/domain/shared/input-limits";
+
 import { closeCashShiftAction, type CloseShiftState } from "./actions";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -51,11 +53,8 @@ export function CloseShiftButton({ hasOpenShift }: { hasOpenShift: boolean }) {
             <input
               id="counted-cash"
               name="countedCash"
-              type="number"
-              min="0"
-              step="0.01"
+              {...CASH_COUNTED_INPUT_PROPS}
               required
-              inputMode="decimal"
               placeholder="0.00"
               value={countedInput}
               onChange={(e) => setCountedInput(e.target.value)}
@@ -108,7 +107,7 @@ export function CloseShiftButton({ hasOpenShift }: { hasOpenShift: boolean }) {
                   name="differenceNote"
                   rows={2}
                   required
-                  maxLength={500}
+                  {...LONG_REASON_INPUT_PROPS}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Ej. Se dio cambio de más a un pasajero o sobró moneda"

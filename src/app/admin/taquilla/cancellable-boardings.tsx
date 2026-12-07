@@ -75,6 +75,9 @@ export function CancellableBoardings({
                     <span className="text-ink font-bold">
                       {item.passengerName ?? "Sin cuenta (boleto)"}
                     </span>
+                    <span className="bg-surface text-ink rounded-full px-2 py-0.5 text-xs font-semibold">
+                      {item.vesselKind === "FERRY" ? "Transbordador" : "Lancha"}
+                    </span>
                     <span className="text-ink-muted text-xs">
                       · {CATEGORY_LABELS[item.fareCategory] ?? item.fareCategory} ·{" "}
                       {item.vesselName} → {item.destinationDockName}

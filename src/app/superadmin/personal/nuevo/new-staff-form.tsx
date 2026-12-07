@@ -6,6 +6,8 @@ import { useActionState, useState } from "react";
 
 import type { DockOption } from "@/application/staff/ports";
 import { FieldError, FormAlert, SuccessBox } from "@/components/form-fields";
+import { PhoneInput } from "@/components/forms/phone-input";
+import { EMAIL_INPUT_PROPS, PERSON_NAME_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { createStaffAction, type CreateStaffState } from "../actions";
 import { TemporaryPasswordBox } from "../temporary-password-box";
@@ -29,19 +31,33 @@ function TextField(props: {
       <label htmlFor={id} className="text-ink text-sm font-bold">
         {props.label}
       </label>
-      <input
-        id={id}
-        name={props.name}
-        type={props.type}
-        placeholder={props.placeholder}
-        autoComplete={props.autoComplete}
-        defaultValue={props.defaultValue}
-        required
-        maxLength={120}
-        aria-invalid={!!props.error}
-        aria-describedby={`${id}-error`}
-        className={compactInputClass}
-      />
+      {props.name === "phone" ? (
+        <PhoneInput
+          id={id}
+          name={props.name}
+          placeholder={props.placeholder}
+          autoComplete={props.autoComplete}
+          defaultValue={props.defaultValue}
+          required
+          aria-invalid={!!props.error}
+          aria-describedby={`${id}-error`}
+          className={compactInputClass}
+        />
+      ) : (
+        <input
+          id={id}
+          name={props.name}
+          {...(props.name === "fullName" ? PERSON_NAME_INPUT_PROPS : EMAIL_INPUT_PROPS)}
+          type={props.type}
+          placeholder={props.placeholder}
+          autoComplete={props.autoComplete}
+          defaultValue={props.defaultValue}
+          required
+          aria-invalid={!!props.error}
+          aria-describedby={`${id}-error`}
+          className={compactInputClass}
+        />
+      )}
       <FieldError id={`${id}-error`} message={props.error} />
     </div>
   );

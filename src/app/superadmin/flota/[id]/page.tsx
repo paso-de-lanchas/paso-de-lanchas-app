@@ -12,6 +12,7 @@ import {
   SkeletonHeader,
   SkeletonRegion,
 } from "@/components/ui/skeleton";
+import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
 import type { VesselStatus } from "@/domain/fleet/vessel-status";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaVesselRepository } from "@/infrastructure/fleet/prisma-vessel-repository";
@@ -76,6 +77,10 @@ async function VesselDetailContent({ params }: EditarEmbarcacionPageProps) {
   }
 
   const boundUpdateAction = updateVesselAction.bind(null, vessel.id);
+  const vesselPhotoSrc = resolveDisplayPhotoSrc(
+    vessel.photoUrl,
+    `/api/superadmin/flota/${vessel.id}/foto`,
+  );
   const plainInitialVessel = {
     id: vessel.id,
     code: vessel.code,
@@ -92,7 +97,16 @@ async function VesselDetailContent({ params }: EditarEmbarcacionPageProps) {
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <VesselIcon kind={vessel.kind} color={vessel.color} size="lg" variant="badge" />
+          {vesselPhotoSrc ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={vesselPhotoSrc}
+              alt={vessel.name}
+              className="border-line size-14 shrink-0 rounded-2xl border object-cover"
+            />
+          ) : (
+            <VesselIcon kind={vessel.kind} color={vessel.color} size="lg" variant="badge" />
+          )}
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="bg-surface text-ink border-line rounded-md border px-2 py-0.5 font-mono text-xs font-bold">

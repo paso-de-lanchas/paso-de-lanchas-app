@@ -130,3 +130,11 @@
 | Pantalla / función | Estado | Detalle y plan en esta ronda |
 |---|---|---|
 | Mapa girado con MapLibre + OSM + ocupación visible para admin + lista lateral de embarcaciones en tránsito con llegada estimada, chofer y alerta de `max_trip_minutes` | Parcial en app (existía `/admin/mapa` con `LiveMap showOccupancy`, pero en columna única y sin alerta de `max_trip_minutes`) | Enriquecer `LiveVessel` con `departedAt` y `maxTripMinutes` (desde `system_settings`) o `exceededMaxTripMinutes` en `get-live-map`, y dar a `/admin/mapa` un layout de escritorio en 2 columnas (mapa principal + panel lateral de embarcaciones en tránsito con ocupación, chofer, ETA y alerta roja si el viaje supera `max_trip_minutes`). |
+
+## 8. Ronda 2: filas separadas por tipo y confirmaciones del chofer (2026-12-06)
+
+| Pantalla / función | Detalle implementado |
+|---|---|
+| Tablero `/admin` | Muestra aviso ámbar destacado con el conteo de llegadas y solicitudes de salida pendientes por confirmar y enlace directo `"Revisar en Operación"`. |
+| Taquilla `/admin/taquilla` | Selector segmentado **Lancha | Transbordador** (`VesselKindTabs`, `aria-pressed`, ≥ 44 px, `?tipo=lancha|transbordador` validado con Zod). `boardWithQr` y `sellTickets` bloquean la salida `BOARDING` de ese muelle y tipo. Escanear QR con vehículo en modo Lancha se rechaza sin cobro con `VEHICLE_NOT_ALLOWED_ON_BOAT` y el aviso del PO. En modo Lancha no se ofrecen tarifas de vehículo. La lista de abordajes cancelables muestra el tipo (`Lancha` / `Transbordador`) de cada salida. |
+| Operación `/admin/operacion` | Sección superior destacada **"Por confirmar"** (ámbar, con hora y chofer) para confirmar o rechazar con motivo obligatorio (`ConfirmDialog`) tanto **Llegadas** como **Solicitudes de salida**; auto-refresco cada 7 s con `router.refresh()` pausado cuando la pestaña no está visible; dos paneles independientes (**Lanchas** y **Transbordador**) cada uno con su salida abordando, botón «Abrir abordaje» si hay fila confirmada, «Cerrar abordaje» y reordenamiento de su fila; se retira el «Iniciar viaje» unilateral en `DockTrips`/`trip-actions.ts` y se conserva «Terminar viaje» de respaldo y alerta de `max_trip_minutes`. |

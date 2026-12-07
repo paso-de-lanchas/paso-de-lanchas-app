@@ -97,12 +97,14 @@ export function createEnqueueDeparture(
 
     const created = await repo.enqueueDepartureInTx({
       vesselId: vessel.id,
+      vesselKind: vessel.kind,
       driverId: vessel.activeDriverId,
       originDockId: parsed.originDockId,
       destinationDockId: parsed.destinationDockId,
       passengerCapacity: vessel.passengerCapacity,
       vehicleCapacities: vessel.kind === "FERRY" ? vessel.vehicleCapacities : [],
       startedAt: now,
+      confirmedById: parsed.actorUserId,
     });
 
     await auditLogger.log({

@@ -68,14 +68,16 @@ export function createCloseBoarding(
       },
     });
 
-    const nextBoarding = await startNextBoarding(departure.originDockId, parsed.actorUserId).catch(
-      async (err: unknown) => {
-        if (err instanceof DomainError && err.code === "SERVICE_CLOSED") {
-          return null;
-        }
-        throw err;
-      },
-    );
+    const nextBoarding = await startNextBoarding(
+      departure.originDockId,
+      departure.vesselKind,
+      parsed.actorUserId,
+    ).catch(async (err: unknown) => {
+      if (err instanceof DomainError && err.code === "SERVICE_CLOSED") {
+        return null;
+      }
+      throw err;
+    });
 
     return { closed, nextBoarding };
   };

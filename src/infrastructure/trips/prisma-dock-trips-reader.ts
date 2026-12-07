@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { VesselKind } from "@/domain/fleet/vessel";
 import type { DockTrip, DockTripsReader } from "@/application/trips/ports";
 
 export class PrismaDockTripsReader implements DockTripsReader {
@@ -16,9 +17,11 @@ export class PrismaDockTripsReader implements DockTripsReader {
       orderBy: [{ departedAt: "asc" }, { createdAt: "asc" }],
       select: {
         id: true,
+        vesselKind: true,
         status: true,
         occupiedSeats: true,
         passengerCapacity: true,
+        startRequestedAt: true,
         departedAt: true,
         vessel: { select: { code: true, name: true } },
         originDock: { select: { name: true } },
@@ -29,11 +32,13 @@ export class PrismaDockTripsReader implements DockTripsReader {
       id: row.id,
       vesselCode: row.vessel.code,
       vesselName: row.vessel.name,
+      vesselKind: row.vesselKind as VesselKind,
       status: row.status as DepartureStatus,
       originDockName: row.originDock.name,
       destinationDockName: row.destinationDock.name,
       occupiedSeats: row.occupiedSeats,
       passengerCapacity: row.passengerCapacity,
+      startRequestedAt: row.startRequestedAt,
       departedAt: row.departedAt,
     }));
   }

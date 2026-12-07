@@ -174,11 +174,11 @@ export default async function PassengerPage() {
       {/* 4. Avisos del servicio y aviso de abordaje */}
       {hasLiveNotices ? (
         <div className="section-enter enter-delay-2 flex flex-col gap-3">
-          <BoardingNotice initial={currentBoarding} />
+          <BoardingNotice initial={currentBoarding} userId={user.id} />
           <ServiceAnnouncements notices={notices} />
         </div>
       ) : (
-        <BoardingNotice initial={currentBoarding} />
+        <BoardingNotice initial={currentBoarding} userId={user.id} />
       )}
 
       {/* 5. Mapa en vivo incrustado */}

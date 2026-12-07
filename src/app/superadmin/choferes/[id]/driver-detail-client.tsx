@@ -1,15 +1,18 @@
 "use client";
 
-import Image from "next/image";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 
 import type { AssignableVessel } from "@/application/drivers/ports";
+import { PhoneInput } from "@/components/forms/phone-input";
+import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
+import { PERSON_NAME_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import {
   assignDriverAction,
+  type DriverActionState,
   unassignDriverAction,
   updateDriverAction,
-  type DriverActionState,
+  updateDriverPhotoAction,
 } from "../actions";
 
 export interface DriverDetailView {
@@ -60,12 +63,45 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
     updateDriverAction.bind(null, driver.id),
     INITIAL_STATE,
   );
+  const [photoState, photoAction, isSavingPhoto] = useActionState(
+    updateDriverPhotoAction.bind(null, driver.id),
+    INITIAL_STATE,
+  );
   const [assignState, assignAction, isAssigning] = useActionState(
     assignDriverAction.bind(null, driver.id),
     INITIAL_STATE,
   );
   const [unassignState, setUnassignState] = useState<DriverActionState>(INITIAL_STATE);
   const [isUnassigning, startUnassignTransition] = useTransition();
+  const [selectedPreviewUrl, setSelectedPreviewUrl] = useState<string | null>(null);
+  const [photoLoadFailed, setPhotoLoadFailed] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (selectedPreviewUrl) {
+        URL.revokeObjectURL(selectedPreviewUrl);
+      }
+    };
+  }, [selectedPreviewUrl]);
+
+  const savedPhotoSrc = resolveDisplayPhotoSrc(
+    driver.photoUrl,
+    `/api/superadmin/choferes/${driver.id}/foto`,
+  );
+  const displayPhotoSrc = selectedPreviewUrl ?? savedPhotoSrc;
+
+  function handlePhotoFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (selectedPreviewUrl) {
+      URL.revokeObjectURL(selectedPreviewUrl);
+    }
+    if (file) {
+      setSelectedPreviewUrl(URL.createObjectURL(file));
+      setPhotoLoadFailed(false);
+    } else {
+      setSelectedPreviewUrl(null);
+    }
+  }
 
   const activeVesselIds = new Set(driver.activeAssignments.map((a) => a.vesselId));
   const availableVessels = vessels.filter(
@@ -86,13 +122,12 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
       <div className="space-y-6 lg:col-span-6">
         <section className="border-line space-y-4 rounded-2xl border bg-white p-5 shadow-xs">
           <div className="flex items-center gap-3.5">
-            {driver.photoUrl ? (
-              <Image
-                src={driver.photoUrl}
+            {displayPhotoSrc && !photoLoadFailed ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={displayPhotoSrc}
                 alt={driver.fullName}
-                width={56}
-                height={56}
-                unoptimized
+                onError={() => setPhotoLoadFailed(true)}
                 className="border-line size-14 shrink-0 rounded-full border object-cover"
               />
             ) : (
@@ -106,6 +141,62 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
             </div>
           </div>
 
+          <form action={photoAction} className="border-line space-y-2.5 border-b pb-4">
+            <label htmlFor="driver-photo" className="text-ink block text-xs font-bold">
+              Fotografía del chofer (opcional)
+            </label>
+            {photoState.error ? (
+              <p
+                role="alert"
+                className="bg-danger-bg text-danger-ink rounded-xl px-3 py-2 text-xs font-semibold"
+              >
+                {photoState.error}
+              </p>
+            ) : null}
+            {photoState.success ? (
+              <p
+                role="status"
+                className="bg-success-bg text-success-ink rounded-xl px-3 py-2 text-xs font-semibold"
+              >
+                {photoState.success}
+              </p>
+            ) : null}
+            <input
+              id="driver-photo"
+              name="photo"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handlePhotoFileChange}
+              aria-describedby="driver-photo-hint"
+              className="border-line-strong text-ink file:bg-brand/10 file:text-brand hover:file:bg-brand/20 block w-full cursor-pointer rounded-xl border bg-white px-3 py-2 text-xs file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:px-2.5 file:py-1 file:text-xs file:font-semibold"
+            />
+            <p id="driver-photo-hint" className="text-ink-muted text-[11px]">
+              JPEG, PNG o WebP (máximo 5 MB). Se guarda de forma privada.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                name="intent"
+                value="upload"
+                disabled={isSavingPhoto}
+                className="pressable bg-brand hover:bg-brand-hover min-h-10 cursor-pointer rounded-xl px-4 text-xs font-bold text-white disabled:opacity-60"
+              >
+                {isSavingPhoto ? "Guardando foto…" : "Guardar foto"}
+              </button>
+              {driver.photoUrl ? (
+                <button
+                  type="submit"
+                  name="intent"
+                  value="remove"
+                  disabled={isSavingPhoto}
+                  className="border-line-strong text-ink hover:bg-surface min-h-10 cursor-pointer rounded-xl border bg-white px-3.5 text-xs font-bold disabled:opacity-60"
+                >
+                  Quitar foto
+                </button>
+              ) : null}
+            </div>
+          </form>
+
           <form action={profileAction} className="space-y-4">
             <div>
               <label htmlFor="fullName" className="text-ink mb-1 block text-xs font-bold">
@@ -114,41 +205,24 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
               <input
                 id="fullName"
                 name="fullName"
-                type="text"
+                {...PERSON_NAME_INPUT_PROPS}
                 required
                 defaultValue={driver.fullName}
                 className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:ring-3"
               />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="phone" className="text-ink mb-1 block text-xs font-bold">
-                  Teléfono
-                </label>
-                <input
-                  id="phone"
-                  name="phone"
-                  type="text"
-                  defaultValue={driver.phone ?? ""}
-                  placeholder="Ej. 9211234567"
-                  className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:ring-3"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="photoUrl" className="text-ink mb-1 block text-xs font-bold">
-                  URL de fotografía
-                </label>
-                <input
-                  id="photoUrl"
-                  name="photoUrl"
-                  type="text"
-                  defaultValue={driver.photoUrl ?? ""}
-                  placeholder="https://… o /images/chofer.jpg"
-                  className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:ring-3"
-                />
-              </div>
+            <div>
+              <label htmlFor="phone" className="text-ink mb-1 block text-xs font-bold">
+                Celular (10 dígitos, opcional)
+              </label>
+              <PhoneInput
+                id="phone"
+                name="phone"
+                defaultValue={driver.phone ?? ""}
+                placeholder="Ej. 9211234567"
+                className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:ring-3"
+              />
             </div>
 
             {profileState.error ? (

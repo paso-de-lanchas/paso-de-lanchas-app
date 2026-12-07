@@ -12,6 +12,7 @@ import {
   SkeletonRegion,
   SkeletonTable,
 } from "@/components/ui/skeleton";
+import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
 import {
   VESSEL_KINDS,
   VESSEL_STATUSES,
@@ -226,17 +227,30 @@ async function FlotaContent({ searchParams }: FlotaPageProps) {
                   ? OPERATION_BADGE[vessel.activeDepartureStatus]
                   : null;
                 const drivers = vessel.assignedDrivers ?? [];
+                const photoSrc = resolveDisplayPhotoSrc(
+                  vessel.photoUrl,
+                  `/api/superadmin/flota/${vessel.id}/foto`,
+                );
 
                 return (
                   <tr key={vessel.id} className="hover:bg-surface/40">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <VesselIcon
-                          kind={vessel.kind}
-                          color={vessel.color}
-                          size="sm"
-                          variant="badge"
-                        />
+                        {photoSrc ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={photoSrc}
+                            alt={vessel.name}
+                            className="border-line size-10 shrink-0 rounded-xl border object-cover"
+                          />
+                        ) : (
+                          <VesselIcon
+                            kind={vessel.kind}
+                            color={vessel.color}
+                            size="sm"
+                            variant="badge"
+                          />
+                        )}
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="bg-surface text-ink border-line rounded-md border px-1.5 py-0.5 font-mono text-xs font-bold">

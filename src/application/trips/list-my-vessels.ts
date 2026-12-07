@@ -6,6 +6,11 @@ import type { DriverVessel, DriverVesselsReader } from "./ports";
 
 export interface MyVessel extends DriverVessel {
   availableSeats: number | null;
+  /** Puede solicitar salida (abordando o cerrada, embarcación activa, sin solicitud pendiente). */
+  canRequestStart: boolean;
+  /** Tiene una solicitud de salida esperando confirmación del admin. */
+  hasPendingStartRequest: boolean;
+  /** Alias conservado por compatibilidad; equivale a `canRequestStart`. */
   canStart: boolean;
   canFinish: boolean;
 }
@@ -18,13 +23,20 @@ export function createListMyVessels(reader: DriverVesselsReader) {
     const vessels = await reader.listVesselsOfDriver(driverId);
     return vessels.map((vessel) => {
       const status = vessel.departure?.status;
+      const startRequested = vessel.departure?.startRequestedAt != null;
+      const canRequest =
+        vessel.status === "ACTIVE" &&
+        status !== undefined &&
+        canStartTrip(status) &&
+        !startRequested;
       return {
         ...vessel,
         availableSeats: vessel.departure
           ? Math.max(0, vessel.departure.passengerCapacity - vessel.departure.occupiedSeats)
           : null,
-        // Solo una embarcación activa puede iniciar viaje; un viaje en tránsito siempre puede terminarse.
-        canStart: vessel.status === "ACTIVE" && status !== undefined && canStartTrip(status),
+        canRequestStart: canRequest,
+        hasPendingStartRequest: status !== undefined && canStartTrip(status) && startRequested,
+        canStart: canRequest,
         canFinish: status !== undefined && canFinishTrip(status),
       };
     });

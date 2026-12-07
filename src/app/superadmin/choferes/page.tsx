@@ -10,6 +10,7 @@ import {
   SkeletonRegion,
   SkeletonTable,
 } from "@/components/ui/skeleton";
+import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
 import { PrismaDriverRepository } from "@/infrastructure/drivers/prisma-driver.repository";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -163,16 +164,29 @@ async function DriversListContent({ searchParams }: ChoferesPageProps) {
             <tbody className="divide-line divide-y">
               {drivers.map((driver) => {
                 const tripsToday = driver.tripsToday ?? 0;
+                const photoSrc = resolveDisplayPhotoSrc(
+                  driver.photoUrl,
+                  `/api/superadmin/choferes/${driver.id}/foto`,
+                );
                 return (
                   <tr key={driver.id} className="hover:bg-surface/40">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <span
-                          aria-hidden="true"
-                          className="bg-brand flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                        >
-                          {getInitials(driver.fullName)}
-                        </span>
+                        {photoSrc ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={photoSrc}
+                            alt={driver.fullName}
+                            className="border-line size-10 shrink-0 rounded-full border object-cover"
+                          />
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="bg-brand flex size-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                          >
+                            {getInitials(driver.fullName)}
+                          </span>
+                        )}
                         <div className="min-w-0">
                           <p className="text-ink truncate font-bold">{driver.fullName}</p>
                           <p className="text-ink-muted truncate text-xs">

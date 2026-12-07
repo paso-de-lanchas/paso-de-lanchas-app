@@ -1,5 +1,5 @@
-import type { VesselKind } from "@/domain/fares/fare";
-import type { FareCategory } from "@/domain/fares/fare";
+import type { PassengerDepartureStatus } from "@/domain/boarding/passenger-trip-status";
+import type { FareCategory, VesselKind } from "@/domain/fares/fare";
 
 /** Lo que el admin ve arriba del escáner: la embarcación que aborda en su muelle. */
 export interface DockBoardingSummary {
@@ -28,8 +28,11 @@ export interface PassengerBoardingView {
   discountAlreadyInUse?: boolean;
   amountCents: number;
   balanceAfterCents: number | null;
-  departureStatus: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
+  departureStatus: PassengerDepartureStatus;
   boardedAt: string;
+  departedAt: string | null;
+  arrivedAt: string | null;
+  durationMinutes: number | null;
   vehiclePlate: string | null;
   vehicleTypeName: string | null;
   vehicleColor: string | null;
@@ -40,7 +43,7 @@ export interface PassengerBoardingView {
 }
 
 export interface BoardingQueries {
-  findDockBoarding(dockId: string): Promise<DockBoardingSummary | null>;
+  findDockBoarding(dockId: string, vesselKind?: VesselKind): Promise<DockBoardingSummary | null>;
   /** Abordaje vigente del pasajero (salida que aún no termina), o null. */
   findCurrentPassengerBoarding(passengerId: string): Promise<PassengerBoardingView | null>;
 }

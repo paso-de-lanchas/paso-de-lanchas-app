@@ -44,6 +44,9 @@ describe.skipIf(!prisma)("repositorio de viajes", () => {
   async function createDeparture(status: "BOARDING" | "BOARDING_CLOSED", withDriver = true) {
     const departure = await db.departure.create({
       data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
+        startRequestedAt: new Date(),
         vesselId: await createVessel(),
         driverId: withDriver ? driverId : null,
         originDockId,

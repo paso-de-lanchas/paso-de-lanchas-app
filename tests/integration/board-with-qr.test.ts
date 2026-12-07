@@ -81,6 +81,8 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
     });
     const departure = await db.departure.create({
       data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
         vesselId: vessel.id,
         originDockId: dock.id,
         destinationDockId,
@@ -276,6 +278,8 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
     });
     const next = await db.departure.create({
       data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
         vesselId: nextVessel.id,
         originDockId: dock.id,
         destinationDockId,
@@ -295,6 +299,8 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
     });
     const third = await db.departure.create({
       data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
         vesselId: thirdVessel.id,
         originDockId: dock.id,
         destinationDockId,
@@ -342,6 +348,8 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
     });
     const departure = await db.departure.create({
       data: {
+        vesselKind: "FERRY",
+        arrivalConfirmedAt: new Date(),
         vesselId: ferry.id,
         originDockId: dock.id,
         destinationDockId,

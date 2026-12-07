@@ -8,6 +8,7 @@ import { useState, useTransition } from "react";
 import type { DepartureBoardingItem } from "@/application/departures/ports";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import { SHORT_REASON_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { cancelDepartureAction } from "./actions";
 
@@ -212,6 +213,8 @@ export function DepartureDetailClient({ departure, boardings }: DepartureDetailP
             <input
               id="cancel-reason"
               type="text"
+              {...SHORT_REASON_INPUT_PROPS}
+              required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Ej. Condiciones climáticas adversas en el río"

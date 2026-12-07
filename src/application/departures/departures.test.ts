@@ -27,6 +27,7 @@ function makeDeparture(overrides: Partial<DepartureRecord> & { id: string }): De
   return {
     id: overrides.id,
     vesselId: overrides.vesselId ?? "vessel-1",
+    vesselKind: overrides.vesselKind ?? "BOAT",
     driverId: overrides.driverId ?? "driver-1",
     originDockId: overrides.originDockId ?? "dock-coa",
     destinationDockId: overrides.destinationDockId ?? "dock-val",
@@ -34,6 +35,14 @@ function makeDeparture(overrides: Partial<DepartureRecord> & { id: string }): De
     queuePosition: overrides.queuePosition ?? 1,
     passengerCapacity: overrides.passengerCapacity ?? 40,
     occupiedSeats: overrides.occupiedSeats ?? 0,
+    arrivalConfirmedAt:
+      overrides.arrivalConfirmedAt !== undefined
+        ? overrides.arrivalConfirmedAt
+        : new Date("2026-11-23T17:00:00.000Z"),
+    arrivalConfirmedById:
+      overrides.arrivalConfirmedById !== undefined ? overrides.arrivalConfirmedById : "admin-1",
+    startRequestedAt: overrides.startRequestedAt ?? null,
+    startRequestedById: overrides.startRequestedById ?? null,
     boardingStartedAt: overrides.boardingStartedAt ?? null,
     boardingClosedAt: overrides.boardingClosedAt ?? null,
     createdAt: overrides.createdAt ?? new Date("2026-11-23T17:00:00.000Z"),
@@ -114,21 +123,30 @@ function createFakeRepo(params?: {
     }),
     enqueueDepartureInTx: vi.fn(async (data) => {
       const hasBoarding = departures.some(
-        (d) => d.originDockId === data.originDockId && d.status === "BOARDING",
+        (d) =>
+          d.originDockId === data.originDockId &&
+          d.vesselKind === data.vesselKind &&
+          d.status === "BOARDING",
       );
       const queuedCount = departures.filter(
-        (d) => d.originDockId === data.originDockId && d.status === "QUEUED",
+        (d) =>
+          d.originDockId === data.originDockId &&
+          d.vesselKind === data.vesselKind &&
+          d.status === "QUEUED",
       ).length;
       const promoteToBoarding = !hasBoarding && queuedCount === 0;
       const rec = makeDeparture({
         id: `dep-${departures.length + 1}`,
         vesselId: data.vesselId,
+        vesselKind: data.vesselKind,
         driverId: data.driverId,
         originDockId: data.originDockId,
         destinationDockId: data.destinationDockId,
         status: promoteToBoarding ? "BOARDING" : "QUEUED",
         queuePosition: promoteToBoarding ? null : queuedCount + 1,
         passengerCapacity: data.passengerCapacity,
+        arrivalConfirmedAt: data.startedAt,
+        arrivalConfirmedById: data.confirmedById,
         boardingStartedAt: promoteToBoarding ? data.startedAt : null,
         vehicleCapacities: data.vehicleCapacities.map(
           (vc: { vehicleTypeId: number; capacity: number }) => ({
@@ -141,31 +159,36 @@ function createFakeRepo(params?: {
       departures.push(rec);
       return rec;
     }),
-    startNextBoardingInTx: vi.fn(async ({ dockId, startedAt, pickNext, reorderRemaining }) => {
-      const hasBoarding = departures.some(
-        (d) => d.originDockId === dockId && d.status === "BOARDING",
-      );
-      if (hasBoarding) return null;
-      const queued = departures.filter((d) => d.originDockId === dockId && d.status === "QUEUED");
-      const next = pickNext(queued);
-      if (!next) return null;
-      const idx = departures.findIndex((d) => d.id === next.id);
-      const updated = makeDeparture({
-        ...departures[idx],
-        status: "BOARDING",
-        queuePosition: null,
-        boardingStartedAt: startedAt,
-      });
-      departures[idx] = updated;
-      const remaining = queued.filter((d) => d.id !== next.id);
-      for (const pos of reorderRemaining(remaining)) {
-        const rIdx = departures.findIndex((d) => d.id === pos.id);
-        if (rIdx >= 0) {
-          departures[rIdx] = { ...departures[rIdx], queuePosition: pos.queuePosition };
+    startNextBoardingInTx: vi.fn(
+      async ({ dockId, vesselKind, startedAt, pickNext, reorderRemaining }) => {
+        const hasBoarding = departures.some(
+          (d) =>
+            d.originDockId === dockId && d.vesselKind === vesselKind && d.status === "BOARDING",
+        );
+        if (hasBoarding) return null;
+        const queued = departures.filter(
+          (d) => d.originDockId === dockId && d.vesselKind === vesselKind && d.status === "QUEUED",
+        );
+        const next = pickNext(queued);
+        if (!next) return null;
+        const idx = departures.findIndex((d) => d.id === next.id);
+        const updated = makeDeparture({
+          ...departures[idx],
+          status: "BOARDING",
+          queuePosition: null,
+          boardingStartedAt: startedAt,
+        });
+        departures[idx] = updated;
+        const remaining = queued.filter((d) => d.id !== next.id);
+        for (const pos of reorderRemaining(remaining)) {
+          const rIdx = departures.findIndex((d) => d.id === pos.id);
+          if (rIdx >= 0) {
+            departures[rIdx] = { ...departures[rIdx], queuePosition: pos.queuePosition };
+          }
         }
-      }
-      return updated;
-    }),
+        return updated;
+      },
+    ),
     updateDepartureStatus: vi.fn(async (upd) => {
       const idx = departures.findIndex((d) => d.id === upd.departureId);
       const updated = makeDeparture({

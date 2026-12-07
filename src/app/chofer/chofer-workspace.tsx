@@ -1,26 +1,40 @@
 "use client";
 
 import {
+  AlertCircle,
+  ArrowLeftRight,
   Car,
   Check,
   ChevronDown,
   Clock,
   History,
+  Hourglass,
   LoaderCircle,
   MapPin,
   Play,
   Ship,
+  X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 
-import type { DriverTodayTripsView, DriverVesselView } from "@/application/trips/driver-views";
+import type {
+  DriverDockStatusView,
+  DriverTodayTripsView,
+  DriverVesselView,
+} from "@/application/trips/driver-views";
 import { VesselIcon } from "@/components/fleet/vessel-icon";
 import { LogoutButton } from "@/components/logout-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { VesselStatus } from "@/domain/fleet/vessel";
 import { formatTripTimer } from "@/domain/trips/trip-rules";
 
-import { startTripAction, type FinishedTripSummary } from "./actions";
+import {
+  cancelTripStartRequestAction,
+  declareDockAction,
+  requestTripStartAction,
+  type FinishedTripSummary,
+} from "./actions";
 import { ActiveTripView } from "./active-trip-view";
 
 const POLL_MS = 10_000;
@@ -38,7 +52,20 @@ function resolveBadge(vessel: DriverVesselView): { label: string; cls: string } 
   if (vessel.status !== "ACTIVE") {
     return VESSEL_STATUS_BADGE[vessel.status];
   }
-  switch (vessel.departure?.status) {
+  const dep = vessel.departure;
+  if (!dep) {
+    return { label: "Sin muelle", cls: "bg-surface text-ink-muted" };
+  }
+  if (dep.status === "QUEUED" && dep.arrivalConfirmedAtIso === null) {
+    return { label: "Por confirmar llegada", cls: "bg-warning-bg text-warning-ink" };
+  }
+  if (
+    (dep.status === "BOARDING" || dep.status === "BOARDING_CLOSED") &&
+    dep.startRequestedAtIso !== null
+  ) {
+    return { label: "Salida solicitada", cls: "bg-warning-bg text-warning-ink" };
+  }
+  switch (dep.status) {
     case "BOARDING":
       return { label: "Abordando", cls: "bg-success-bg text-success-ink" };
     case "BOARDING_CLOSED":
@@ -48,7 +75,7 @@ function resolveBadge(vessel: DriverVesselView): { label: string; cls: string } 
     case "QUEUED":
       return { label: "En fila", cls: "bg-sky-100 text-brand" };
     default:
-      return { label: "Sin salida", cls: "bg-surface text-ink-muted" };
+      return { label: "Sin muelle", cls: "bg-surface text-ink-muted" };
   }
 }
 
@@ -56,6 +83,7 @@ interface ChoferWorkspaceProps {
   driverName: string;
   initialVessels: DriverVesselView[];
   initialTodayTrips: DriverTodayTripsView;
+  initialDocks: DriverDockStatusView[];
   crossingMinutes: number;
   maxTripMinutes: number;
   serverNowIso: string;
@@ -65,6 +93,7 @@ export function ChoferWorkspace({
   driverName,
   initialVessels,
   initialTodayTrips,
+  initialDocks,
   crossingMinutes,
   maxTripMinutes,
   serverNowIso,
@@ -72,10 +101,21 @@ export function ChoferWorkspace({
   const router = useRouter();
   const [vessels, setVessels] = useState<DriverVesselView[]>(initialVessels);
   const [todayTrips, setTodayTrips] = useState<DriverTodayTripsView>(initialTodayTrips);
+  const [docks, setDocks] = useState<DriverDockStatusView[]>(initialDocks);
   const [finishedSummary, setFinishedSummary] = useState<FinishedTripSummary | null>(null);
-  const [startingId, setStartingId] = useState<string | null>(null);
-  const [startError, setStartError] = useState<{ vesselId: string; message: string } | null>(null);
-  const [pendingStart, startStartTransition] = useTransition();
+  const [busyVesselId, setBusyVesselId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ vesselId: string; message: string } | null>(
+    null,
+  );
+  const [pendingAction, startActionTransition] = useTransition();
+
+  // ConfirmDialog para "Cambiar de muelle" (vuelta vacía desde fila confirmada).
+  const [changeDockConfirm, setChangeDockConfirm] = useState<{
+    vesselId: string;
+    currentDockName: string;
+    targetDockId: string;
+    targetDockName: string;
+  } | null>(null);
 
   const inTransitVessel = vessels.find((v) => v.canFinish && v.departure !== null) ?? null;
 
@@ -86,9 +126,11 @@ export function ChoferWorkspace({
       const body = (await response.json()) as {
         vessels: DriverVesselView[];
         todayTrips: DriverTodayTripsView;
+        docks?: DriverDockStatusView[];
       };
       setVessels(body.vessels);
       setTodayTrips(body.todayTrips);
+      if (body.docks) setDocks(body.docks);
     } catch {
       // Sin red: se conserva el último estado conocido sin interrumpir al chofer.
     }
@@ -113,7 +155,22 @@ export function ChoferWorkspace({
     };
   }, [inTransitVessel, finishedSummary, refreshFromServer]);
 
-  function handleStartTrip(vessel: DriverVesselView) {
+  function handleDeclareDock(vesselId: string, dockId: string) {
+    setActionError(null);
+    setBusyVesselId(vesselId);
+    startActionTransition(async () => {
+      const result = await declareDockAction(vesselId, dockId);
+      setBusyVesselId(null);
+      if (!result.ok) {
+        setActionError({ vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function handleRequestStart(vessel: DriverVesselView) {
     const dep = vessel.departure;
     if (!dep) return;
 
@@ -121,18 +178,36 @@ export function ChoferWorkspace({
       const seatsText =
         vessel.availableSeats === 1 ? "1 lugar libre" : `${vessel.availableSeats} lugares libres`;
       const confirmed = window.confirm(
-        `Todavía queda${vessel.availableSeats === 1 ? "" : "n"} ${seatsText} (${dep.occupiedSeats} de ${dep.passengerCapacity} a bordo). ¿Iniciar viaje ahora? Se cerrará el abordaje y se compartirá tu ubicación.`,
+        `Todavía queda${vessel.availableSeats === 1 ? "" : "n"} ${seatsText} (${dep.occupiedSeats} de ${dep.passengerCapacity} a bordo). ¿Solicitar salida al administrador?`,
       );
       if (!confirmed) return;
     }
 
-    setStartError(null);
-    setStartingId(vessel.vesselId);
-    startStartTransition(async () => {
-      const result = await startTripAction(dep.id);
-      setStartingId(null);
+    setActionError(null);
+    setBusyVesselId(vessel.vesselId);
+    startActionTransition(async () => {
+      const result = await requestTripStartAction(dep.id);
+      setBusyVesselId(null);
       if (!result.ok) {
-        setStartError({ vesselId: vessel.vesselId, message: result.message });
+        setActionError({ vesselId: vessel.vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function handleCancelStartRequest(vessel: DriverVesselView) {
+    const dep = vessel.departure;
+    if (!dep) return;
+
+    setActionError(null);
+    setBusyVesselId(vessel.vesselId);
+    startActionTransition(async () => {
+      const result = await cancelTripStartRequestAction(dep.id);
+      setBusyVesselId(null);
+      if (!result.ok) {
+        setActionError({ vesselId: vessel.vesselId, message: result.message });
         return;
       }
       await refreshFromServer();
@@ -155,14 +230,7 @@ export function ChoferWorkspace({
   // 1) Vista "Viaje terminado"
   if (finishedSummary) {
     const returnRoute = `${finishedSummary.returnOriginDockName} → ${finishedSummary.returnDestinationDockName}`;
-    const returnDetail =
-      finishedSummary.returnStatus === "BOARDING"
-        ? `${finishedSummary.vesselName} quedó abordando de inmediato en el Muelle ${finishedSummary.returnOriginDockName}.`
-        : `${finishedSummary.vesselName} quedó en la fila del Muelle ${finishedSummary.returnOriginDockName}${
-            finishedSummary.returnQueuePosition !== null
-              ? `, posición ${finishedSummary.returnQueuePosition}`
-              : ""
-          }. El administrador de ese muelle empezará a abordar.`;
+    const returnDetail = `${finishedSummary.vesselName} quedó «Por confirmar llegada» en el Muelle ${finishedSummary.returnOriginDockName}. El administrador de ese muelle confirmará tu llegada para pasar a la fila o abrir abordaje.`;
 
     return (
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-5 px-4 pt-[max(env(safe-area-inset-top),1.5rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]">
@@ -186,7 +254,7 @@ export function ChoferWorkspace({
           className="border-brand-accent rounded-[18px] border-2 bg-white p-5 shadow-xs"
         >
           <p className="font-heading text-ink text-[17px] font-bold">
-            Se abrió tu salida de regreso
+            Por confirmar llegada en {finishedSummary.returnOriginDockName}
           </p>
           <p className="bg-surface text-brand mt-2 inline-flex rounded-lg px-2.5 py-1 text-sm font-bold">
             {returnRoute}
@@ -198,7 +266,7 @@ export function ChoferWorkspace({
           <button
             type="button"
             onClick={handleBackToVessels}
-            className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex min-h-[60px] w-full cursor-pointer touch-manipulation items-center justify-center rounded-2xl px-5 text-lg font-bold text-white shadow-xs outline-none focus-visible:ring-4"
+            className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center rounded-2xl px-5 text-lg font-bold text-white shadow-xs outline-none focus-visible:ring-4"
           >
             Ir a mis embarcaciones
           </button>
@@ -223,6 +291,8 @@ export function ChoferWorkspace({
   }
 
   // 3) Vista "Mis embarcaciones"
+  const dockById = new Map(docks.map((d) => [d.id, d]));
+
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-4 px-4 pt-[max(env(safe-area-inset-top),1.25rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)]">
       <header className="flex items-center justify-between gap-3">
@@ -245,7 +315,7 @@ export function ChoferWorkspace({
             No tienes embarcaciones asignadas
           </p>
           <p className="text-ink-muted text-sm">
-            Pide al administrador del muelle que te asigne una embarcación activa.
+            Pide al superadministrador que te asigne una embarcación activa.
           </p>
         </section>
       ) : (
@@ -253,14 +323,22 @@ export function ChoferWorkspace({
           {vessels.map((vessel) => {
             const badge = resolveBadge(vessel);
             const dep = vessel.departure;
-            const isHighlighted = vessel.canStart;
+            const originDockStatus = dep?.originDockId
+              ? (dockById.get(dep.originDockId) ?? null)
+              : null;
+            const originClosed = originDockStatus !== null && !originDockStatus.open;
+            const otherDock = dep?.originDockId
+              ? (docks.find((d) => d.id !== dep.originDockId) ?? null)
+              : null;
+            const isHighlighted = vessel.canRequestStart || vessel.hasPendingStartRequest;
             const occupancyPct =
               dep && dep.passengerCapacity > 0
                 ? Math.min(100, Math.round((dep.occupiedSeats / dep.passengerCapacity) * 100))
                 : 0;
-            const isStartingThis = pendingStart && startingId === vessel.vesselId;
+            const isBusy = pendingAction && busyVesselId === vessel.vesselId;
             const vesselError =
-              startError && startError.vesselId === vessel.vesselId ? startError.message : null;
+              actionError && actionError.vesselId === vessel.vesselId ? actionError.message : null;
+            const kindPlural = vessel.kind === "FERRY" ? "transbordadores" : "lanchas";
 
             return (
               <section
@@ -291,12 +369,121 @@ export function ChoferWorkspace({
                   </span>
                 </div>
 
-                {/* Embarcación inactiva */}
+                {/* Aviso de muelle cerrado cuando aplica */}
+                {originClosed && dep && dep.status !== "IN_TRANSIT" && (
+                  <p
+                    role="status"
+                    className="bg-warning-bg text-warning-ink flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-bold"
+                  >
+                    <Clock className="size-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      Muelle cerrado
+                      {originDockStatus.opensAtLabel
+                        ? ` · abre ${originDockStatus.opensAtLabel}`
+                        : ""}
+                    </span>
+                  </p>
+                )}
+
+                {/* 1) Embarcación inactiva */}
                 {vessel.status !== "ACTIVE" ? (
                   <p className="text-ink-muted text-sm leading-relaxed">
-                    No puede iniciar viajes hasta que el administrador la marque como Activa.
+                    No puede operar hasta que el superadministrador la marque como Activa.
                   </p>
-                ) : dep && (dep.status === "BOARDING" || dep.status === "BOARDING_CLOSED") ? (
+                ) : !dep ? (
+                  /* 2) Sin muelle: declarar en qué muelle está */
+                  <div className="space-y-3">
+                    <p className="font-heading text-ink text-base font-bold">
+                      ¿En qué muelle estás?
+                    </p>
+                    <div className="grid gap-2.5">
+                      {docks.map((dock) => (
+                        <button
+                          key={dock.id}
+                          type="button"
+                          disabled={pendingAction}
+                          aria-busy={isBusy}
+                          onClick={() => handleDeclareDock(vessel.vesselId, dock.id)}
+                          className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2.5 rounded-2xl px-5 text-lg font-bold text-white shadow-xs outline-none focus-visible:ring-4 disabled:opacity-60"
+                        >
+                          {isBusy ? (
+                            <LoaderCircle
+                              className="size-5 shrink-0 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <MapPin className="size-5 shrink-0" aria-hidden="true" />
+                          )}
+                          Estoy en {dock.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : dep.status === "QUEUED" && dep.arrivalConfirmedAtIso === null ? (
+                  /* 3) Por confirmar llegada */
+                  <div className="space-y-3">
+                    <div className="bg-warning-bg/70 text-warning-ink flex items-start gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-semibold">
+                      <Hourglass className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                      <p>
+                        Esperando que el admin de <strong>{dep.originDockName}</strong> confirme que
+                        estás aquí.
+                      </p>
+                    </div>
+                    {otherDock && (
+                      <div className="text-center">
+                        <button
+                          type="button"
+                          disabled={pendingAction}
+                          onClick={() => handleDeclareDock(vessel.vesselId, otherDock.id)}
+                          className="text-brand-accent hover:text-brand inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-bold underline disabled:opacity-50"
+                        >
+                          <ArrowLeftRight className="size-4" aria-hidden="true" />
+                          Me equivoqué de muelle (estoy en {otherDock.name})
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : dep.status === "QUEUED" ? (
+                  /* 4) En fila confirmada */
+                  <div className="space-y-3">
+                    <div className="bg-surface flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-sm">
+                      <div className="min-w-0">
+                        <p className="text-ink font-bold">
+                          Muelle {dep.originDockName} → {dep.destinationDockName}
+                        </p>
+                        <p className="text-ink-muted text-xs">
+                          {dep.queuePosition !== null && dep.queueTotal !== null
+                            ? `En fila (${dep.queuePosition} de ${dep.queueTotal} ${kindPlural})`
+                            : "Esperando turno para comenzar abordaje"}
+                        </p>
+                      </div>
+                      {dep.queuePosition !== null && (
+                        <span className="bg-brand shrink-0 rounded-xl px-3 py-1.5 text-sm font-bold text-white tabular-nums">
+                          Fila #{dep.queuePosition}
+                        </span>
+                      )}
+                    </div>
+                    {otherDock && (
+                      <button
+                        type="button"
+                        disabled={pendingAction}
+                        onClick={() =>
+                          setChangeDockConfirm({
+                            vesselId: vessel.vesselId,
+                            currentDockName: dep.originDockName,
+                            targetDockId: otherDock.id,
+                            targetDockName: otherDock.name,
+                          })
+                        }
+                        className="border-line-strong text-ink hover:bg-surface inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                      >
+                        <ArrowLeftRight className="size-4" aria-hidden="true" />
+                        Cambiar de muelle ({otherDock.name})
+                      </button>
+                    )}
+                  </div>
+                ) : dep.status === "BOARDING" || dep.status === "BOARDING_CLOSED" ? (
+                  /* 5) Abordando o Salida solicitada */
                   <>
                     {/* Muelle y Destino */}
                     <div className="grid grid-cols-2 gap-2.5">
@@ -355,60 +542,73 @@ export function ChoferWorkspace({
                       </div>
                     )}
 
-                    {/* Botón grande "Iniciar viaje" (≥ 60 px) */}
-                    {vessel.canStart && (
-                      <div className="space-y-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleStartTrip(vessel)}
-                          disabled={pendingStart}
-                          aria-busy={isStartingThis}
-                          className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2.5 rounded-2xl px-5 text-[19px] font-bold text-white shadow-[0_4px_14px_rgb(11_60_93/0.22)] outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {isStartingThis ? (
-                            <LoaderCircle
-                              className="size-6 shrink-0 animate-spin"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <Play className="size-5 shrink-0 fill-current" aria-hidden="true" />
-                          )}
-                          {isStartingThis ? "Iniciando…" : "Iniciar viaje"}
-                        </button>
-                        <p className="text-ink-muted text-center text-[13px] leading-snug">
-                          Al iniciar se cierra el abordaje y se comparte tu ubicación con los
-                          pasajeros.
-                        </p>
+                    {/* Motivo de rechazo previo del admin, si existió */}
+                    {dep.lastStartRejectionReason && !vessel.hasPendingStartRequest && (
+                      <div
+                        role="alert"
+                        className="bg-danger-bg text-danger-ink flex items-start gap-2.5 rounded-xl border border-[#a32020]/30 px-3.5 py-3 text-sm font-semibold"
+                      >
+                        <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                        <p>Solicitud rechazada por el admin: {dep.lastStartRejectionReason}</p>
                       </div>
                     )}
 
-                    {vesselError && (
-                      <p
-                        role="alert"
-                        className="bg-danger-bg text-danger-ink rounded-xl p-3 text-sm font-bold"
-                      >
-                        {vesselError}
-                      </p>
+                    {vessel.hasPendingStartRequest ? (
+                      <div className="space-y-3 pt-0.5">
+                        <div
+                          role="status"
+                          className="bg-warning-bg text-warning-ink flex items-center gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-bold"
+                        >
+                          <Hourglass className="size-5 shrink-0" aria-hidden="true" />
+                          <span>Esperando confirmación del admin…</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={pendingAction}
+                          onClick={() => handleCancelStartRequest(vessel)}
+                          className="border-line-strong text-ink hover:bg-surface inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                        >
+                          <X className="size-4" aria-hidden="true" />
+                          Cancelar solicitud
+                        </button>
+                      </div>
+                    ) : (
+                      vessel.canRequestStart && (
+                        <div className="space-y-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleRequestStart(vessel)}
+                            disabled={pendingAction || originClosed}
+                            aria-busy={isBusy}
+                            className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2.5 rounded-2xl px-5 text-[19px] font-bold text-white shadow-[0_4px_14px_rgb(11_60_93/0.22)] outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {isBusy ? (
+                              <LoaderCircle
+                                className="size-6 shrink-0 animate-spin"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Play className="size-5 shrink-0 fill-current" aria-hidden="true" />
+                            )}
+                            {isBusy ? "Enviando…" : "Solicitar salida"}
+                          </button>
+                          <p className="text-ink-muted text-center text-[13px] leading-snug">
+                            Cuando el administrador confirme tu salida comenzará el viaje y se
+                            compartirá tu ubicación.
+                          </p>
+                        </div>
+                      )
                     )}
                   </>
-                ) : dep && dep.status === "QUEUED" ? (
-                  <div className="bg-surface flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-sm">
-                    <div className="min-w-0">
-                      <p className="text-ink font-bold">
-                        Muelle {dep.originDockName} → {dep.destinationDockName}
-                      </p>
-                      <p className="text-ink-muted text-xs">
-                        Esperando turno para comenzar abordaje
-                      </p>
-                    </div>
-                    {dep.queuePosition !== null && (
-                      <span className="bg-brand shrink-0 rounded-xl px-3 py-1.5 text-sm font-bold text-white tabular-nums">
-                        Fila #{dep.queuePosition}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-ink-muted text-sm">Sin salida programada en este momento.</p>
+                ) : null}
+
+                {vesselError && (
+                  <p
+                    role="alert"
+                    className="bg-danger-bg text-danger-ink rounded-xl p-3 text-sm font-bold"
+                  >
+                    {vesselError}
+                  </p>
                 )}
               </section>
             );
@@ -490,6 +690,26 @@ export function ChoferWorkspace({
           ubicación cuando la app lo pida.
         </p>
       </aside>
+
+      <ConfirmDialog
+        open={changeDockConfirm !== null}
+        title="¿Cambiar de muelle?"
+        description={
+          changeDockConfirm
+            ? `Perderás tu lugar en la fila de ${changeDockConfirm.currentDockName} y quedarás «Por confirmar llegada» en ${changeDockConfirm.targetDockName}.`
+            : ""
+        }
+        confirmLabel="Sí, cambiar de muelle"
+        tone="danger"
+        pending={pendingAction}
+        onConfirm={() => {
+          if (!changeDockConfirm) return;
+          const { vesselId, targetDockId } = changeDockConfirm;
+          setChangeDockConfirm(null);
+          handleDeclareDock(vesselId, targetDockId);
+        }}
+        onCancel={() => setChangeDockConfirm(null)}
+      />
     </main>
   );
 }

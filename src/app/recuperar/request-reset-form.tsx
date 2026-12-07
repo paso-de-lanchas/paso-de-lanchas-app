@@ -12,6 +12,7 @@ import {
   SuccessBox,
 } from "@/components/form-fields";
 import { useFormValidity } from "@/components/forms/use-form-validity";
+import { EMAIL_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { requestResetAction, type RequestResetState } from "./actions";
 
@@ -50,13 +51,8 @@ export function RequestResetForm() {
         <input
           id="email"
           name="email"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          autoCapitalize="none"
-          spellCheck={false}
+          {...EMAIL_INPUT_PROPS}
           required
-          maxLength={254}
           defaultValue={state.email}
           placeholder="tucorreo@ejemplo.com"
           className={inputClass}

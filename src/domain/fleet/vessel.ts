@@ -1,4 +1,10 @@
 import { DomainError } from "@/domain/shared/domain-error";
+import {
+  VESSEL_PASSENGER_CAPACITY_MAX,
+  VESSEL_PASSENGER_CAPACITY_MIN,
+  VESSEL_VEHICLE_CAPACITY_MAX,
+  VESSEL_VEHICLE_CAPACITY_MIN,
+} from "@/domain/shared/input-limits";
 
 export const VESSEL_KINDS = ["BOAT", "FERRY"] as const;
 export type VesselKind = (typeof VESSEL_KINDS)[number];
@@ -44,10 +50,14 @@ export function validateVesselRules(input: ValidateVesselRulesInput): {
       "La matrícula de la embarcación es obligatoria.",
     );
   }
-  if (!Number.isInteger(input.passengerCapacity) || input.passengerCapacity <= 0) {
+  if (
+    !Number.isInteger(input.passengerCapacity) ||
+    input.passengerCapacity < VESSEL_PASSENGER_CAPACITY_MIN ||
+    input.passengerCapacity > VESSEL_PASSENGER_CAPACITY_MAX
+  ) {
     throw new DomainError(
       "INVALID_PASSENGER_CAPACITY",
-      "La capacidad de pasajeros debe ser un entero mayor a 0.",
+      `La capacidad de pasajeros debe ser un entero entre ${VESSEL_PASSENGER_CAPACITY_MIN} y ${VESSEL_PASSENGER_CAPACITY_MAX}.`,
     );
   }
 
@@ -62,10 +72,14 @@ export function validateVesselRules(input: ValidateVesselRulesInput): {
   const seen = new Set<number>();
   const vehicleCapacities: VehicleCapacityInput[] = [];
   for (const item of rawCapacities) {
-    if (!Number.isInteger(item.capacity) || item.capacity < 0) {
+    if (
+      !Number.isInteger(item.capacity) ||
+      item.capacity < VESSEL_VEHICLE_CAPACITY_MIN ||
+      item.capacity > VESSEL_VEHICLE_CAPACITY_MAX
+    ) {
       throw new DomainError(
         "INVALID_VEHICLE_CAPACITY",
-        "La capacidad por tipo de vehículo debe ser mayor o igual a 0.",
+        `La capacidad por tipo de vehículo debe estar entre ${VESSEL_VEHICLE_CAPACITY_MIN} y ${VESSEL_VEHICLE_CAPACITY_MAX}.`,
       );
     }
     if (seen.has(item.vehicleTypeId)) {

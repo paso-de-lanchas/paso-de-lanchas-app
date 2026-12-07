@@ -31,6 +31,8 @@ test("el admin escanea el QR: cobra, asigna lugar y el pasajero lo ve", async ({
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/taquilla");
 
+  await expect(page.getByRole("button", { name: "Lancha", pressed: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Transbordador", pressed: false })).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Embarcación abordando" }).getByText("Lancha de pruebas"),
   ).toBeVisible();

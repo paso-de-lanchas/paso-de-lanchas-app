@@ -11,10 +11,14 @@ import type {
 import { CancellableBoardings } from "./cancellable-boardings";
 import { TicketSalePanel } from "./ticket-sale-panel";
 
+import type { VesselKind } from "@/domain/fares/fare";
+
 export function TicketOfficePanels({
+  vesselKind,
   departure,
   boardings,
 }: {
+  vesselKind: VesselKind;
   departure: TicketOfficeDepartureView | null;
   boardings: CancellableBoardingView[];
 }) {
@@ -39,7 +43,11 @@ export function TicketOfficePanels({
 
   return (
     <>
-      <TicketSalePanel departure={departure} cancelledBoardingIds={cancelledBoardingIds} />
+      <TicketSalePanel
+        vesselKind={vesselKind}
+        departure={departure}
+        cancelledBoardingIds={cancelledBoardingIds}
+      />
       <CancellableBoardings
         items={activeBoardings}
         cancellationMessage={cancellationMessage}

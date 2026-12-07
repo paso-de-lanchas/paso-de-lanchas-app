@@ -83,11 +83,43 @@ export async function loadLastUserId(): Promise<string | null> {
   }
 }
 
+const DISMISSED_FINISHED_PREFIX = "pl:dismissed-finished:";
+
+export function getDismissedFinishedBoardingId(userId: string): string | null {
+  try {
+    return window.localStorage.getItem(`${DISMISSED_FINISHED_PREFIX}${userId}`);
+  } catch {
+    return null;
+  }
+}
+
+export function dismissFinishedBoardingId(userId: string, boardingId: string): void {
+  try {
+    window.localStorage.setItem(`${DISMISSED_FINISHED_PREFIX}${userId}`, boardingId);
+  } catch {
+    // Almacenamiento local deshabilitado o lleno: no debe romper la pantalla.
+  }
+}
+
 /** Borra del celular todo lo guardado para uso sin conexión. Nunca lanza errores. */
 export async function clearOfflineData(): Promise<void> {
   try {
     await delMany((await keys()).filter(isOfflineKey));
   } catch {
     // Cerrar sesión no debe quedar bloqueado por un fallo de IndexedDB.
+  }
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith(DISMISSED_FINISHED_PREFIX)) {
+        toRemove.push(key);
+      }
+    }
+    for (const key of toRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Sin localStorage disponible.
   }
 }

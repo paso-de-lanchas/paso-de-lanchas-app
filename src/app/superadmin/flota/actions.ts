@@ -2,14 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { DomainError } from "@/domain/shared/domain-error";
-import { VESSEL_KINDS, type VesselKind } from "@/domain/fleet/vessel";
-import { VESSEL_STATUSES, type VesselStatus } from "@/domain/fleet/vessel-status";
+
+import { uploadValidatedImage } from "@/application/files/file-storage";
 import { createChangeVesselStatus } from "@/application/fleet/change-vessel-status";
 import { createCreateVessel } from "@/application/fleet/create-vessel";
 import { createUpdateVessel } from "@/application/fleet/update-vessel";
+import { isSafeStoragePathname } from "@/domain/files/image-validation";
+import { VESSEL_KINDS, type VesselKind } from "@/domain/fleet/vessel";
+import { VESSEL_STATUSES, type VesselStatus } from "@/domain/fleet/vessel-status";
+import { DomainError } from "@/domain/shared/domain-error";
 import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
+import { getFileStorage } from "@/infrastructure/files/file-storage-factory";
 import { PrismaVesselRepository } from "@/infrastructure/fleet/prisma-vessel-repository";
 import { PrismaVesselStatusRepository } from "@/infrastructure/fleet/prisma-vessel-status.repository";
 import { assertRole } from "@/lib/auth/require-role";
@@ -21,6 +25,12 @@ export interface VesselActionState {
 export interface VesselStatusActionState {
   error: string | null;
   success: string | null;
+}
+
+function readUploadedPhoto(formData: FormData): File | null {
+  const entry = formData.get("photo");
+  if (entry instanceof File && entry.size > 0) return entry;
+  return null;
 }
 
 function parseVehicleCapacities(
@@ -51,7 +61,7 @@ function parseVehicleCapacities(
   return capacities;
 }
 
-function parseFormPayload(formData: FormData) {
+function parseFormPayload(formData: FormData, photoUrl: string | null) {
   const rawKind = String(formData.get("kind") ?? "BOAT");
   const kind: VesselKind = VESSEL_KINDS.includes(rawKind as VesselKind)
     ? (rawKind as VesselKind)
@@ -65,7 +75,7 @@ function parseFormPayload(formData: FormData) {
     kind,
     registration: String(formData.get("registration") ?? ""),
     color: String(formData.get("color") ?? ""),
-    photoUrl: String(formData.get("photoUrl") ?? ""),
+    photoUrl,
     passengerCapacity: rawPassengerCapacity === "" ? NaN : Number(rawPassengerCapacity),
     vehicleCapacities: parseVehicleCapacities(formData, kind),
   };
@@ -76,15 +86,34 @@ export async function createVesselAction(
   formData: FormData,
 ): Promise<VesselActionState> {
   const user = await assertRole("SUPERADMIN");
+  const photoFile = readUploadedPhoto(formData);
+  let uploadedPathname: string | null = null;
 
   try {
+    if (photoFile) {
+      uploadedPathname = await uploadValidatedImage(getFileStorage(), "vessels", photoFile);
+    }
+
     const repo = new PrismaVesselRepository(prisma);
     const auditLogger = prismaAuditLogger(prisma);
     const createVessel = createCreateVessel(repo, auditLogger);
-    const payload = parseFormPayload(formData);
+    const payload = parseFormPayload(formData, uploadedPathname);
 
-    await createVessel(payload, user.id);
+    const created = await createVessel(payload, user.id);
+
+    if (uploadedPathname) {
+      await auditLogger.log({
+        userId: user.id,
+        action: "VESSEL_PHOTO_UPDATED",
+        entity: "vessels",
+        entityId: created.id,
+        details: { code: created.code, name: created.name, hadPreviousPhoto: false },
+      });
+    }
   } catch (error) {
+    if (uploadedPathname) {
+      await getFileStorage().delete(uploadedPathname);
+    }
     if (error instanceof DomainError) {
       return { error: error.message };
     }
@@ -103,15 +132,73 @@ export async function updateVesselAction(
   formData: FormData,
 ): Promise<VesselActionState> {
   const user = await assertRole("SUPERADMIN");
+  const photoFile = readUploadedPhoto(formData);
+  const removePhoto = formData.get("removePhoto") === "on";
+  const repo = new PrismaVesselRepository(prisma);
+  const existing = await repo.findById(vesselId);
+  const previousPhoto = existing?.photoUrl ?? null;
+
+  let uploadedPathname: string | null = null;
 
   try {
-    const repo = new PrismaVesselRepository(prisma);
+    let nextPhotoUrl: string | null =
+      previousPhoto && isSafeStoragePathname(previousPhoto) ? previousPhoto : null;
+
+    if (photoFile) {
+      uploadedPathname = await uploadValidatedImage(getFileStorage(), "vessels", photoFile);
+      nextPhotoUrl = uploadedPathname;
+    } else if (removePhoto) {
+      nextPhotoUrl = null;
+    } else if (previousPhoto) {
+      // Conserva URL externa antigua si no se subió ni se pidió quitar foto.
+      nextPhotoUrl = previousPhoto;
+    }
+
     const auditLogger = prismaAuditLogger(prisma);
     const updateVessel = createUpdateVessel(repo, auditLogger);
-    const payload = parseFormPayload(formData);
+    // Si previousPhoto es URL externa antigua y no cambió, la preservamos sin fallar el validador de storage.
+    const preservedLegacyUrl =
+      !photoFile && !removePhoto && previousPhoto && !isSafeStoragePathname(previousPhoto);
 
-    await updateVessel(vesselId, payload, user.id);
+    const payload = parseFormPayload(formData, preservedLegacyUrl ? null : nextPhotoUrl);
+    const updated = await updateVessel(vesselId, payload, user.id);
+
+    if (preservedLegacyUrl && previousPhoto) {
+      await prisma.vessel.update({
+        where: { id: updated.id },
+        data: { photoUrl: previousPhoto },
+      });
+    }
+
+    if (photoFile) {
+      await auditLogger.log({
+        userId: user.id,
+        action: "VESSEL_PHOTO_UPDATED",
+        entity: "vessels",
+        entityId: updated.id,
+        details: {
+          code: updated.code,
+          name: updated.name,
+          hadPreviousPhoto: Boolean(previousPhoto),
+        },
+      });
+    } else if (removePhoto && previousPhoto) {
+      await auditLogger.log({
+        userId: user.id,
+        action: "VESSEL_PHOTO_REMOVED",
+        entity: "vessels",
+        entityId: updated.id,
+        details: { code: updated.code, name: updated.name },
+      });
+    }
+
+    if (previousPhoto && previousPhoto !== nextPhotoUrl && isSafeStoragePathname(previousPhoto)) {
+      await getFileStorage().delete(previousPhoto);
+    }
   } catch (error) {
+    if (uploadedPathname) {
+      await getFileStorage().delete(uploadedPathname);
+    }
     if (error instanceof DomainError) {
       return { error: error.message };
     }

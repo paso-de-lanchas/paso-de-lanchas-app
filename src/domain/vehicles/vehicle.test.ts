@@ -10,9 +10,9 @@ describe("vehicle domain rules", () => {
 
   it("valida formato y longitud de placas normalizadas", () => {
     expect(isValidPlate("ABC1234")).toBe(true);
-    expect(isValidPlate("A1B2")).toBe(true);
-    expect(isValidPlate("AB1")).toBe(false);
-    expect(isValidPlate("A".repeat(16))).toBe(false);
+    expect(isValidPlate("AB1")).toBe(true);
+    expect(isValidPlate("AB")).toBe(false);
+    expect(isValidPlate("A".repeat(11))).toBe(false);
     expect(isValidPlate("ABC$123")).toBe(false);
   });
 
@@ -66,6 +66,6 @@ describe("vehicle domain rules", () => {
         plate: "12",
         photoUrl: null,
       }),
-    ).toThrow("Las placas deben tener entre 4 y 15 caracteres alfanuméricos.");
+    ).toThrow("Las placas deben tener entre 3 y 10 caracteres alfanuméricos.");
   });
 });

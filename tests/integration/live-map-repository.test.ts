@@ -42,6 +42,8 @@ describe.skipIf(!prisma)("repositorio del mapa en vivo", () => {
     const departure = async (name: string, status: "IN_TRANSIT" | "BOARDING") =>
       db.departure.create({
         data: {
+          vesselKind: "BOAT",
+          arrivalConfirmedAt: new Date(),
           vesselId: (await vessel(name)).id,
           originDockId: origin!.id,
           destinationDockId: destination!.id,

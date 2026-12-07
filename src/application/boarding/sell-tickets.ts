@@ -16,6 +16,7 @@ const ticketSelectionSchema = z.object({
 });
 
 export const sellTicketsSchema = z.object({
+  vesselKind: z.enum(["BOAT", "FERRY"]).optional(),
   tickets: z.array(ticketSelectionSchema).min(1, "Agrega al menos un boleto."),
 });
 
@@ -49,12 +50,15 @@ export function createSellTickets<Tx>(deps: {
       );
     }
 
-    const input = parseInput<"tickets", typeof sellTicketsSchema>(sellTicketsSchema, rawInput);
+    const input = parseInput<"vesselKind" | "tickets", typeof sellTicketsSchema>(
+      sellTicketsSchema,
+      rawInput,
+    );
     const at = clock.now();
 
     return retryConcurrentUpdate(() =>
       deps.store.run(async (tx) => {
-        const departure = await deps.store.lockBoardingDeparture(tx, dockId);
+        const departure = await deps.store.lockBoardingDeparture(tx, dockId, input.vesselKind);
         const maxTickets = await deps.store.getMaxTicketsPerSale(tx);
         if (!Number.isSafeInteger(maxTickets) || maxTickets < 1) {
           throw new DomainError(

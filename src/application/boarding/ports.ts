@@ -166,8 +166,12 @@ export interface BoardingCancellationStore<Tx = unknown> {
 export interface BoardingStore<Tx = unknown> {
   /** Corre `work` en una transacción: si algo falla, no se aplica nada. */
   run<T>(work: (tx: Tx) => Promise<T>): Promise<T>;
-  /** `SELECT … FOR UPDATE` de la salida en estado BOARDING del muelle. */
-  lockBoardingDeparture(tx: Tx, dockId: string): Promise<LockedDeparture | null>;
+  /** `SELECT … FOR UPDATE` de la salida en estado BOARDING del muelle (y tipo, si se indica). */
+  lockBoardingDeparture(
+    tx: Tx,
+    dockId: string,
+    vesselKind?: VesselKind,
+  ): Promise<LockedDeparture | null>;
   findPassenger(tx: Tx, userId: string): Promise<BoardingPassenger | null>;
   hasActiveBoarding(tx: Tx, departureId: string, passengerId: string): Promise<boolean>;
   /** True si el pasajero ya tiene un abordaje con descuento (Estudiante/INAPAM) en un viaje en curso. */
