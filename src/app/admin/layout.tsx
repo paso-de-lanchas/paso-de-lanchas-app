@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { LogoutButton } from "@/components/logout-button";
 import { SectionLoading } from "@/components/section-loading";
+import { areaLabel } from "@/domain/auth/staff-area";
 import { prisma } from "@/infrastructure/db/prisma";
 import { getCurrentStaffPost, getCurrentUser } from "@/lib/auth/auth";
 
@@ -33,11 +34,18 @@ async function AdminTopBarInfo() {
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-      {dock && (
-        <span className="bg-brand-accent rounded-full px-3 py-1 text-xs font-bold text-white sm:text-sm">
-          Muelle {dock.name}
-        </span>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {dock && (
+          <span className="bg-brand-accent rounded-full px-3 py-1 text-xs font-bold text-white sm:text-sm">
+            Muelle {dock.name}
+          </span>
+        )}
+        {post.area && (
+          <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white sm:text-sm">
+            {areaLabel(post.area)}
+          </span>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-white/85 sm:gap-3 sm:text-sm">
         {device && (
           <span className="hidden md:inline">

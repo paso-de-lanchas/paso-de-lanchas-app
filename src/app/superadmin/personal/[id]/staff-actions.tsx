@@ -4,9 +4,11 @@ import { useActionState, useRef, useState } from "react";
 
 import { FormAlert, SuccessBox } from "@/components/form-fields";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import type { AccountStatusCode } from "@/domain/staff/staff-rules";
+import type { StaffArea } from "@/domain/auth/staff-area";
+import type { AccountStatusCode, StaffRole } from "@/domain/staff/staff-rules";
 
 import {
+  changeStaffAreaAction,
   changeStaffStatusAction,
   resetStaffPasswordAction,
   type StaffActionState,
@@ -33,12 +35,25 @@ function Result({ state }: { state: StaffActionState }) {
 interface StaffActionsProps {
   staffId: string;
   email: string;
+  role: StaffRole;
+  vesselScope: StaffArea;
   status: AccountStatusCode;
   canUnlock: boolean;
 }
 
-/** Desactivar/reactivar, desbloquear y restablecer acceso (RF-118, RF-119). */
-export function StaffActions({ staffId, email, status, canUnlock }: StaffActionsProps) {
+/** Desactivar/reactivar, cambiar área, desbloquear y restablecer acceso (RF-118, RF-119). */
+export function StaffActions({
+  staffId,
+  email,
+  role,
+  vesselScope,
+  status,
+  canUnlock,
+}: StaffActionsProps) {
+  const [areaState, areaAction, areaPending] = useActionState<StaffActionState, FormData>(
+    changeStaffAreaAction.bind(null, staffId),
+    {},
+  );
   const [statusState, statusAction, statusPending] = useActionState<StaffActionState, FormData>(
     changeStaffStatusAction.bind(null, staffId),
     {},
@@ -57,6 +72,37 @@ export function StaffActions({ staffId, email, status, canUnlock }: StaffActions
 
   return (
     <section className="flex flex-col gap-5" aria-label="Acciones de la cuenta">
+      {role === "ADMIN" && (
+        <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs">
+          <h2 className="font-heading text-ink text-base font-bold">Área de operación</h2>
+          <p className="text-ink-muted text-sm">
+            Define si este administrador opera ambas filas o solo Lanchas o Transbordador. Al cambiar
+            el área se cierran sus sesiones activas.
+          </p>
+          <form action={areaAction} className="flex flex-wrap items-end gap-3">
+            <div className="flex min-w-[220px] flex-1 flex-col gap-1">
+              <label htmlFor={`area-${staffId}`} className="text-ink text-sm font-bold">
+                Área
+              </label>
+              <select
+                id={`area-${staffId}`}
+                name="vesselScope"
+                defaultValue={vesselScope ?? ""}
+                className="border-line-strong text-ink focus:border-super min-h-11 rounded-xl border bg-white px-3 text-sm outline-none"
+              >
+                <option value="">General (Lanchas y Transbordador)</option>
+                <option value="BOAT">Lanchas</option>
+                <option value="FERRY">Transbordador</option>
+              </select>
+            </div>
+            <button type="submit" disabled={areaPending} className={`${buttonClass} min-h-11`}>
+              {areaPending ? "Guardando…" : "Guardar área"}
+            </button>
+          </form>
+          <Result state={areaState} />
+        </div>
+      )}
+
       <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs">
         <h2 className="font-heading text-ink text-base font-bold">
           {active ? "Desactivar la cuenta" : "Reactivar la cuenta"}

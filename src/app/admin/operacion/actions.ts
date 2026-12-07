@@ -18,6 +18,7 @@ import { createSetExtraService } from "@/application/schedule/set-extra-service"
 import { systemClock } from "@/application/shared/ports";
 import { createRejectTripStart } from "@/application/trips/reject-trip-start";
 import { createStartTrip } from "@/application/trips/start-trip";
+import { assertCanOperateKind } from "@/domain/auth/staff-area";
 import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
 import { DomainError } from "@/domain/shared/domain-error";
 import { longTextSchema, shortTextSchema, uuidSchema } from "@/domain/shared/validators";
@@ -26,7 +27,10 @@ import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
 import { PrismaTripRepository } from "@/infrastructure/trips/prisma-trip-repository";
+import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
+
+import { assertDepartureInArea, assertVesselInArea } from "./area-guard";
 
 export interface OperationActionState {
   ok: boolean;
@@ -136,13 +140,14 @@ export async function confirmArrivalAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = confirmActionSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
     const repo = new PrismaDepartureRepository(prisma);
-    const scheduleChecker = actorDockId ? createDockScheduleChecker(actorDockId) : undefined;
+    const scheduleChecker = post.dockId ? createDockScheduleChecker(post.dockId) : undefined;
     const confirmArrival = createConfirmArrival(repo, systemClock, scheduleChecker);
     const result = await confirmArrival({
       departureId: parsed.departureId,
-      actor: { userId: user.id, dockId: actorDockId },
+      actor: { userId: user.id, dockId: post.dockId },
     });
     revalidateOperationViews();
     return {
@@ -162,13 +167,14 @@ export async function rejectArrivalAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = rejectActionSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
     const repo = new PrismaDepartureRepository(prisma);
     const rejectArrival = createRejectArrival(repo, systemClock);
     await rejectArrival({
       departureId: parsed.departureId,
       reason: parsed.reason,
-      actor: { userId: user.id, dockId: actorDockId },
+      actor: { userId: user.id, dockId: post.dockId },
     });
     revalidateOperationViews();
     return { ok: true, message: "Llegada rechazada y retirada de la fila." };
@@ -183,8 +189,9 @@ export async function confirmTripStartAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = confirmActionSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
-    const scheduleChecker = actorDockId ? createDockScheduleChecker(actorDockId) : undefined;
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
+    const scheduleChecker = post.dockId ? createDockScheduleChecker(post.dockId) : undefined;
     const startTrip = createStartTrip(
       new PrismaTripRepository(prisma),
       systemClock,
@@ -192,7 +199,7 @@ export async function confirmTripStartAction(
     );
     await startTrip({
       departureId: parsed.departureId,
-      actor: { userId: user.id, role: "ADMIN", dockId: actorDockId },
+      actor: { userId: user.id, role: "ADMIN", dockId: post.dockId },
     });
     revalidateOperationViews();
     return { ok: true, message: "Salida confirmada. El viaje está en tránsito." };
@@ -207,12 +214,13 @@ export async function rejectTripStartAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = rejectActionSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
     const rejectTripStart = createRejectTripStart(new PrismaTripRepository(prisma));
     await rejectTripStart({
       departureId: parsed.departureId,
       reason: parsed.reason,
-      actor: { userId: user.id, dockId: actorDockId },
+      actor: { userId: user.id, dockId: post.dockId },
     });
     revalidateOperationViews();
     return { ok: true, message: "Solicitud de salida rechazada; se avisó al chofer." };
@@ -227,8 +235,9 @@ export async function startNextBoardingAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = startNextBoardingSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
-    if (!actorDockId || actorDockId !== parsed.dockId) {
+    const post = await getCurrentStaffPost(user.id);
+    assertCanOperateKind(post.area, parsed.vesselKind);
+    if (!post.dockId || post.dockId !== parsed.dockId) {
       return { ok: false, message: "Solo puedes abrir abordaje en tu muelle asignado." };
     }
     const repo = new PrismaDepartureRepository(prisma);
@@ -254,7 +263,8 @@ export async function enqueueDepartureAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = enqueueSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
+    const post = await getCurrentStaffPost(user.id);
+    await assertVesselInArea(parsed.vesselId, post.area);
     const repo = new PrismaDepartureRepository(prisma);
     const enqueue = createEnqueueDeparture(
       repo,
@@ -267,7 +277,7 @@ export async function enqueueDepartureAction(
       originDockId: parsed.originDockId,
       destinationDockId: parsed.destinationDockId,
       actorUserId: user.id,
-      actorDockId,
+      actorDockId: post.dockId,
     });
     revalidateOperationViews();
     return { ok: true, message: "Embarcación agregada a la operación." };
@@ -282,15 +292,19 @@ export async function reorderQueueAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = reorderSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
+    const post = await getCurrentStaffPost(user.id);
+    if (parsed.vesselKind) {
+      assertCanOperateKind(post.area, parsed.vesselKind);
+    }
+    const effectiveVesselKind = parsed.vesselKind ?? post.area ?? undefined;
     const repo = new PrismaDepartureRepository(prisma);
     const reorder = createReorderQueue(repo, auditLogger);
     await reorder({
       dockId: parsed.dockId,
-      vesselKind: parsed.vesselKind,
+      vesselKind: effectiveVesselKind,
       orderedDepartureIds: parsed.orderedDepartureIds,
       actorUserId: user.id,
-      actorDockId,
+      actorDockId: post.dockId,
     });
     revalidateOperationViews();
     return { ok: true, message: "Orden de la fila actualizado." };
@@ -305,14 +319,15 @@ export async function closeBoardingAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = closeBoardingSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
     const repo = new PrismaDepartureRepository(prisma);
-    const scheduleChecker = actorDockId ? createDockScheduleChecker(actorDockId) : undefined;
+    const scheduleChecker = post.dockId ? createDockScheduleChecker(post.dockId) : undefined;
     const closeBoarding = createCloseBoarding(repo, systemClock, auditLogger, scheduleChecker);
     const result = await closeBoarding({
       departureId: parsed.departureId,
       actorUserId: user.id,
-      actorDockId,
+      actorDockId: post.dockId,
     });
     revalidateOperationViews();
     return {
@@ -384,7 +399,11 @@ export async function reportIncidentAction(
   const user = await assertRole("ADMIN");
   try {
     const parsed = incidentSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
+    const post = await getCurrentStaffPost(user.id);
+    await assertVesselInArea(parsed.vesselId, post.area);
+    if (parsed.departureId) {
+      await assertDepartureInArea(parsed.departureId, post.area);
+    }
     const repo = new PrismaScheduleIncidentRepository(prisma);
     const report = createReportIncident(repo, systemClock);
     const res = await report({
@@ -394,7 +413,7 @@ export async function reportIncidentAction(
       description: parsed.description,
       action: parsed.action,
       actorUserId: user.id,
-      actorDockId,
+      actorDockId: post.dockId,
     });
     revalidateOperationViews();
     return {

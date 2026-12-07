@@ -8,12 +8,14 @@ import {
   type DeviceStatus,
   isValidDeviceDock,
 } from "@/domain/auth/authorized-device";
+import { areaLabel, areasCompatible, type StaffArea } from "@/domain/auth/staff-area";
 import { DomainError } from "@/domain/shared/domain-error";
 import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 
 import { InputError, parseInput } from "../shared/input-error";
 import type { Clock } from "../shared/ports";
 import type { DockOption } from "../staff/ports";
+import { vesselScopeInputSchema } from "../staff/staff-input";
 import type { DeviceAdminRepository, DeviceView } from "./ports";
 
 /**
@@ -47,11 +49,13 @@ export const approveDeviceSchema = z.object({
     .optional()
     .transform((value) => value || null)
     .pipe(uuidSchema("Elige un muelle.").nullable()),
+  vesselScope: vesselScopeInputSchema,
 });
 
 export interface ApproveDeviceInput {
   name: string;
   dockId?: string;
+  vesselScope?: string;
 }
 export type ApproveDeviceField = keyof ApproveDeviceInput;
 
@@ -128,13 +132,29 @@ export function createApproveDevice(deps: DeviceDeps) {
       throw new InputError<ApproveDeviceField>({ dockId: "Elige un muelle de la lista." });
     }
 
+    const vesselScope: StaffArea = data.dockId === null ? null : data.vesselScope;
+    if (
+      device.requestedBy.role === "ADMIN" &&
+      !areasCompatible(device.requestedBy.vesselScope, vesselScope)
+    ) {
+      throw new InputError<ApproveDeviceField>({
+        vesselScope:
+          "El área de la computadora no es compatible con el área del administrador que la solicitó.",
+      });
+    }
+
     const approved = await deps.devices.approve(
       device.id,
-      { ...data, approvedById: actor.id, at: deps.clock.now() },
+      { name: data.name, dockId: data.dockId, vesselScope, approvedById: actor.id, at: deps.clock.now() },
       {
         userId: actor.id,
         action: "DEVICE_APPROVED",
-        details: { dockId: data.dockId, name: data.name, requestedBy: device.requestedBy.email },
+        details: {
+          dockId: data.dockId,
+          vesselScope,
+          name: data.name,
+          requestedBy: device.requestedBy.email,
+        },
       },
     );
     if (!approved) throw DEVICE_CHANGED;
@@ -177,5 +197,54 @@ export function createRenameDevice(deps: DeviceDeps) {
     if (!renamed) {
       throw new DomainError("DEVICE_REVOKED", "No se puede renombrar una computadora revocada.");
     }
+  };
+}
+
+/**
+ * Cambiar el área de operación de una computadora aprobada (General / Lanchas / Transbordador).
+ * Cierra las sesiones ligadas a esa computadora y registra el cambio en la bitácora.
+ */
+export function createSetDeviceArea(deps: Pick<DeviceDeps, "devices">) {
+  return async function setDeviceArea(
+    actor: DeviceActor,
+    deviceId: unknown,
+    rawArea: unknown,
+  ): Promise<StaffArea> {
+    const device = await findOrFail(deps.devices, deviceId);
+    if (device.status !== "APPROVED") {
+      throw new DomainError(
+        "DEVICE_NOT_APPROVED",
+        "Solo se puede cambiar el área de una computadora autorizada.",
+      );
+    }
+    const parsedArea = vesselScopeInputSchema.safeParse(rawArea ?? "");
+    if (!parsedArea.success) {
+      throw new DomainError(
+        "INVALID_AREA",
+        "Elige un área válida (General, Lanchas o Transbordador).",
+      );
+    }
+    const nextArea = parsedArea.data;
+    if (device.dockId === null && nextArea !== null) {
+      throw new DomainError(
+        "OFFICE_DEVICE_GENERAL_ONLY",
+        "Una computadora de oficina solo puede operar en área General.",
+      );
+    }
+    if (device.vesselScope === nextArea) {
+      throw new DomainError("AREA_UNCHANGED", "La computadora ya tiene esa área.");
+    }
+
+    const updated = await deps.devices.setArea(device.id, nextArea, {
+      userId: actor.id,
+      action: "DEVICE_AREA_CHANGED",
+      details: {
+        from: areaLabel(device.vesselScope),
+        to: areaLabel(nextArea),
+        name: device.name,
+      },
+    });
+    if (!updated) throw DEVICE_CHANGED;
+    return nextArea;
   };
 }

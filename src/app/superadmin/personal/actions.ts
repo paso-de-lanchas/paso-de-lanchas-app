@@ -4,12 +4,14 @@ import { revalidatePath } from "next/cache";
 
 import { InputError } from "@/application/shared/input-error";
 import type { NewStaffField } from "@/application/staff/staff-input";
+import { areaLabel, type StaffArea } from "@/domain/auth/staff-area";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { StaffStatusChange } from "@/domain/staff/staff-rules";
 import { assertRole } from "@/lib/auth/require-role";
 import {
   createStaffAccount,
   resetStaffPassword,
+  setStaffArea,
   setStaffStatus,
   unlockStaffAccount,
 } from "@/lib/superadmin/staff";
@@ -45,6 +47,7 @@ export async function createStaffAction(
     phone: String(formData.get("phone") ?? ""),
     role: String(formData.get("role") ?? ""),
     dockId: String(formData.get("dockId") ?? ""),
+    vesselScope: String(formData.get("vesselScope") ?? ""),
   };
   try {
     const result = await createStaffAccount(actor, values);
@@ -103,6 +106,27 @@ export async function changeStaffStatusAction(
       change === "DEACTIVATE"
         ? "Cuenta desactivada. Se cerraron sus sesiones."
         : "Cuenta reactivada.",
+  };
+}
+
+/** Cambiar el área de operación de un administrador; cierra sus sesiones activas. */
+export async function changeStaffAreaAction(
+  staffId: string,
+  _prev: StaffActionState,
+  formData: FormData,
+): Promise<StaffActionState> {
+  const actor = await assertRole("SUPERADMIN");
+  let nextArea: StaffArea;
+  try {
+    nextArea = await setStaffArea(actor, staffId, formData.get("vesselScope"));
+  } catch (error) {
+    return failure(error);
+  }
+  revalidatePath(LIST_PATH);
+  revalidatePath(`${LIST_PATH}/${staffId}`);
+  revalidatePath("/superadmin");
+  return {
+    done: `Área actualizada a ${areaLabel(nextArea)}. Se cerraron sus sesiones.`,
   };
 }
 

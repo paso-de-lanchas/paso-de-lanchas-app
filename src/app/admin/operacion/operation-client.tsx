@@ -24,6 +24,7 @@ import type {
   WaitlistEntryRecord,
 } from "@/application/departures/ports";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { canOperateKind, type StaffArea } from "@/domain/auth/staff-area";
 import type { VesselKind } from "@/domain/fleet/vessel";
 import {
   INCIDENT_DESCRIPTION_INPUT_PROPS,
@@ -78,6 +79,7 @@ interface OperationClientProps {
   docks: DockSummary[];
   selectedDockId: string;
   lockDock: boolean;
+  area?: StaffArea;
   vessels: EligibleVessel[];
   boatBoarding: DepartureRecord | null;
   ferryBoarding: DepartureRecord | null;
@@ -112,6 +114,7 @@ export function OperationClient({
   docks,
   selectedDockId,
   lockDock,
+  area = null,
   vessels,
   boatBoarding,
   ferryBoarding,
@@ -615,34 +618,38 @@ export function OperationClient({
         </div>
       )}
 
-      {/* Dos paneles separados por tipo: Lanchas y Transbordador */}
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <KindOperationPanel
-          title="Lanchas"
-          vesselKind="BOAT"
-          boarding={boatBoarding}
-          queued={boatQueued}
-          vesselMap={vesselMap}
-          dockNameMap={dockNameMap}
-          isPending={isPending}
-          serviceOpen={serviceOpen}
-          onCloseBoarding={handleCloseBoarding}
-          onOpenNextBoarding={() => handleOpenNextBoarding("BOAT")}
-          onMove={(idx, delta) => handleMove("BOAT", boatQueued, idx, delta)}
-        />
-        <KindOperationPanel
-          title="Transbordador"
-          vesselKind="FERRY"
-          boarding={ferryBoarding}
-          queued={ferryQueued}
-          vesselMap={vesselMap}
-          dockNameMap={dockNameMap}
-          isPending={isPending}
-          serviceOpen={serviceOpen}
-          onCloseBoarding={handleCloseBoarding}
-          onOpenNextBoarding={() => handleOpenNextBoarding("FERRY")}
-          onMove={(idx, delta) => handleMove("FERRY", ferryQueued, idx, delta)}
-        />
+      {/* Paneles separados por tipo: Lanchas y/o Transbordador según el área */}
+      <div className={`grid items-start gap-6 ${area === null ? "lg:grid-cols-2" : ""}`}>
+        {canOperateKind(area, "BOAT") && (
+          <KindOperationPanel
+            title="Lanchas"
+            vesselKind="BOAT"
+            boarding={boatBoarding}
+            queued={boatQueued}
+            vesselMap={vesselMap}
+            dockNameMap={dockNameMap}
+            isPending={isPending}
+            serviceOpen={serviceOpen}
+            onCloseBoarding={handleCloseBoarding}
+            onOpenNextBoarding={() => handleOpenNextBoarding("BOAT")}
+            onMove={(idx, delta) => handleMove("BOAT", boatQueued, idx, delta)}
+          />
+        )}
+        {canOperateKind(area, "FERRY") && (
+          <KindOperationPanel
+            title="Transbordador"
+            vesselKind="FERRY"
+            boarding={ferryBoarding}
+            queued={ferryQueued}
+            vesselMap={vesselMap}
+            dockNameMap={dockNameMap}
+            isPending={isPending}
+            serviceOpen={serviceOpen}
+            onCloseBoarding={handleCloseBoarding}
+            onOpenNextBoarding={() => handleOpenNextBoarding("FERRY")}
+            onMove={(idx, delta) => handleMove("FERRY", ferryQueued, idx, delta)}
+          />
+        )}
       </div>
 
       {/* Formar embarcación a mano + Viajes en tránsito + Lista de espera */}

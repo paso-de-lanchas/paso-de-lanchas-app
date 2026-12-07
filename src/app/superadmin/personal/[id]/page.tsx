@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { SkeletonCard, SkeletonHeader, SkeletonRegion } from "@/components/ui/skeleton";
+import { areaLabel } from "@/domain/auth/staff-area";
 import { DomainError } from "@/domain/shared/domain-error";
 import { effectiveStaffStatus, hasLoginLockout } from "@/domain/staff/staff-rules";
 import { requireRole } from "@/lib/auth/require-role";
@@ -55,6 +56,9 @@ async function StaffDetail({ params }: Pick<PageProps<"/superadmin/personal/[id]
     ["Celular", account.phone ?? "—"],
     ["Rol", ROLE_LABEL[account.role]],
     ["Muelle", account.dockName ?? "—"],
+    ...(account.role === "ADMIN"
+      ? ([["Área", areaLabel(account.vesselScope)]] as [string, string][])
+      : []),
     ["Último acceso", account.lastLoginAt ? formatDateTime(account.lastLoginAt) : "—"],
     ["Alta", formatDateTime(account.createdAt)],
     ["Intentos fallidos", String(account.failedLoginAttempts)],
@@ -93,6 +97,8 @@ async function StaffDetail({ params }: Pick<PageProps<"/superadmin/personal/[id]
       <StaffActions
         staffId={account.id}
         email={account.email}
+        role={account.role}
+        vesselScope={account.vesselScope}
         status={account.status}
         canUnlock={hasLoginLockout(account, now)}
       />

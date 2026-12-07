@@ -97,7 +97,7 @@ describe.skipIf(!prisma)("repositorio de computadoras", () => {
     await expect(
       repo.approve(
         deviceId,
-        { name: "Sin bitácora", dockId, approvedById: superadminId, at },
+        { name: "Sin bitácora", dockId, vesselScope: null, approvedById: superadminId, at },
         broken,
       ),
     ).rejects.toThrow();
@@ -109,14 +109,14 @@ describe.skipIf(!prisma)("repositorio de computadoras", () => {
     expect(
       await repo.approve(
         deviceId,
-        { name: "Taquilla 1", dockId, approvedById: superadminId, at },
+        { name: "Taquilla 1", dockId, vesselScope: null, approvedById: superadminId, at },
         audit("APPROVED"),
       ),
     ).toBe(true);
     expect(
       await repo.approve(
         deviceId,
-        { name: "Otra", dockId: null, approvedById: superadminId, at },
+        { name: "Otra", dockId: null, vesselScope: null, approvedById: superadminId, at },
         audit("APPROVED"),
       ),
     ).toBe(false);

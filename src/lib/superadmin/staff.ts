@@ -8,6 +8,7 @@ import {
   createListStaff,
 } from "@/application/staff/list-staff";
 import { createResetStaffPassword } from "@/application/staff/reset-staff-password";
+import { createSetStaffArea } from "@/application/staff/set-staff-area";
 import { createSetStaffStatus } from "@/application/staff/set-staff-status";
 import { createUnlockStaffAccount } from "@/application/staff/unlock-staff-account";
 import { generateTemporaryPassword } from "@/domain/staff/temporary-password";
@@ -37,6 +38,7 @@ const deps = {
 
 export const createStaffAccount = createCreateStaffAccount(deps);
 export const setStaffStatus = createSetStaffStatus(deps);
+export const setStaffArea = createSetStaffArea(deps);
 export const unlockStaffAccount = createUnlockStaffAccount(deps);
 export const resetStaffPassword = createResetStaffPassword(deps);
 export const listStaff = createListStaff(deps);

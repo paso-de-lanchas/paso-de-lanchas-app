@@ -1,5 +1,6 @@
 import type { ChangeAudit } from "@/application/shared/ports";
 import type { StaffAccount, StaffRepository } from "@/application/staff/ports";
+import type { StaffArea } from "@/domain/auth/staff-area";
 import { effectiveStaffStatus, STAFF_ROLES, type StaffRole } from "@/domain/staff/staff-rules";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
@@ -13,6 +14,7 @@ const staffFields = {
   role: true,
   status: true,
   dockId: true,
+  vesselScope: true,
   mustChangePassword: true,
   failedLoginAttempts: true,
   lockedUntil: true,
@@ -32,6 +34,7 @@ function toAccount(
     role: string;
     status: StaffAccount["status"];
     dockId: string | null;
+    vesselScope: StaffArea;
     mustChangePassword: boolean;
     failedLoginAttempts: number;
     lockedUntil: Date | null;
@@ -135,7 +138,17 @@ export function prismaStaffRepository(db: PrismaClient): StaffRepository {
       return (await db.dock.count({ where: { id: dockId } })) > 0;
     },
     async create(
-      { email, fullName, phone, role, dockId, passwordHash, createdAt, invitationToken },
+      {
+        email,
+        fullName,
+        phone,
+        role,
+        dockId,
+        vesselScope,
+        passwordHash,
+        createdAt,
+        invitationToken,
+      },
       audit,
     ) {
       try {
@@ -147,6 +160,7 @@ export function prismaStaffRepository(db: PrismaClient): StaffRepository {
               phone,
               role,
               dockId,
+              vesselScope,
               passwordHash,
               status: "ACTIVE",
               mustChangePassword: true,
@@ -192,6 +206,18 @@ export function prismaStaffRepository(db: PrismaClient): StaffRepository {
           data: { failedLoginAttempts: 0, lockedUntil: null },
         });
         if (count === 0) return false;
+        await tx.auditLog.create(auditFor(id, audit));
+        return true;
+      }),
+    setArea: (id, vesselScope, audit) =>
+      db.$transaction(async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: { id, role: "ADMIN", deletedAt: null },
+          data: { vesselScope },
+        });
+        if (count === 0) return false;
+        // Cambiar el área cierra las sesiones activas al instante.
+        await tx.session.deleteMany({ where: { userId: id } });
         await tx.auditLog.create(auditFor(id, audit));
         return true;
       }),

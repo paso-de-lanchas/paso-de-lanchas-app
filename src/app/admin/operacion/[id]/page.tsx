@@ -4,8 +4,10 @@ import { z } from "zod";
 
 import { createListDepartureBoardings } from "@/application/departures/list-departure-boardings";
 import { SkeletonHeader, SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
+import { canOperateKind } from "@/domain/auth/staff-area";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
+import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { requireRole } from "@/lib/auth/require-role";
 
 import { DepartureDetailClient } from "./detail-client";
@@ -20,11 +22,8 @@ async function DepartureDetailContent({ params }: { params: Promise<{ id: string
     notFound();
   }
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: { dockId: true },
-  });
-  const actorDockId = dbUser?.dockId ?? null;
+  const post = await getCurrentStaffPost(user.id);
+  const actorDockId = post.dockId;
 
   const repo = new PrismaDepartureRepository(prisma);
   const departure = await repo.findDepartureById(parsedId.data);
@@ -32,7 +31,10 @@ async function DepartureDetailContent({ params }: { params: Promise<{ id: string
     notFound();
   }
 
-  if (actorDockId && actorDockId !== departure.originDockId) {
+  if (
+    (actorDockId && actorDockId !== departure.originDockId) ||
+    !canOperateKind(post.area, departure.vesselKind)
+  ) {
     notFound();
   }
 

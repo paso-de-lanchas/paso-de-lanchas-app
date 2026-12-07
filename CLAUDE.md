@@ -265,6 +265,14 @@ repositorio:
   cobro (`VEHICLE_NOT_ALLOWED_ON_BOAT`) al escanear QR con vehículo en modo Lancha. En `/admin/operacion`, sección
   destacada **"Por confirmar"** con auto-actualización cada 7 s, dos paneles (Lanchas / Transbordador) y aviso de
   pendientes en `/admin`.
+- **Área del administrador (ADR 0004, 2026-12-07):** el rol `ADMIN` tiene un área opcional `vessel_scope` en `users`
+  y en `authorized_devices` (migración `20261207120000_area_del_administrador`; `NULL` = General, opera ambos tipos).
+  Un admin de **Lanchas** o de **Transbordador** solo entra en una computadora compatible (`WRONG_AREA`), y
+  `getCurrentStaffPost` da el área efectiva (`src/domain/auth/staff-area.ts`). Taquilla sin selector de tipo, un solo
+  panel en `/admin/operacion` y conteos filtrados en `/admin`; cada acción verifica el área en servidor (`OUT_OF_AREA`,
+  `src/app/admin/operacion/area-guard.ts`). El superadmin asigna el área al crear o editar administradores y al aprobar
+  o editar computadoras (cierra sesiones y deja bitácora). Recargas y corte de caja sin cambios (el turno ya es por
+  computadora). Cuentas de ejemplo: `admin.coa.lanchas` y `admin.coa.transbordador`.
 
 ## Stack (versiones instaladas)
 
@@ -429,6 +437,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-06 | Omar (con Claude) | Vercel Blob con OIDC: `resolveFileStorage` usa `VercelBlobStorage` sin token cuando solo existe `BLOB_STORE_ID` (`@vercel/blob` se autentica con `VERCEL_OIDC_TOKEN`); `BLOB_READ_WRITE_TOKEN` sigue funcionando; `env.ts`, `.env.example` y guía actualizados |
 | 2026-12-06 | Omar (con Claude y Antigravity) | Validaciones, fotos y pasajero — ronda 1: `input-limits.ts` + `PhoneInput` en todos los formularios (placas 3–10, celulares 10 dígitos, capacidades máx. 500/200 y validación de servidor); subida de fotos por archivo privado con magic bytes y bitácora en flota (`/api/superadmin/flota/[id]/foto`) y choferes (`/api/superadmin/choferes/[id]/foto`); cambiar foto y retirar solicitud `PENDING` en `/pasajero/descuento` con `ConfirmDialog` y control de concurrencia; corrección del reinicio del mapa ampliado cada 7 s (`initialDocksRef` + datos compartidos sin polling duplicado); capacidades predeterminadas de transbordador (`default-capacities.ts` y `seed.ts`); y pantalla `"¡Llegaste a {destino}!"` + estado `"En camino"` en `/pasajero` y `/pasajero/qr` |
 | 2026-12-06 | Omar (con Claude y Antigravity) | Filas por tipo y confirmaciones del chofer — ronda 2: migración `20261206120000_filas_por_tipo_y_confirmaciones` (`vessel_kind`, `arrival_confirmed_at/by`, `start_requested_at/by`, índice `departures_one_boarding_per_dock_kind` y check `departures_confirmed_before_boarding`); filas y abordaje independientes para Lancha y Transbordador; nuevos casos de uso `declareDriverDock`, `confirmArrival`, `rejectArrival`, `requestTripStart`, `cancelTripStartRequest`, `rejectTripStart` y `startTrip` exclusivo de confirmación del admin con validación de horario (`SERVICE_CLOSED`); selector `Lancha | Transbordador` en `/admin/taquilla` y rechazo `VEHICLE_NOT_ALLOWED_ON_BOAT` sin cobro; paneles separados + sección «Por confirmar» con auto-refresco en `/admin/operacion` y alerta en `/admin`; flujo completo del chofer en `/chofer` con estados sin muelle / por confirmar llegada / en fila / vuelta vacía / solicitar salida / rechazos; pruebas Vitest, integración y Playwright (`chofer-confirmaciones.spec.ts`) y ADR 0003 |
+| 2026-12-07 | Omar (con Claude y Antigravity) | Área del administrador (ADR 0004): `vessel_scope` en `users` y `authorized_devices` (migración `20261207120000_area_del_administrador`), reglas `staff-area.ts`, rechazo `WRONG_AREA` al iniciar sesión, área efectiva en `getCurrentStaffPost`, taquilla/operación/tablero filtrados y verificados en servidor (`OUT_OF_AREA`), selector de área en cuentas del personal y computadoras con bitácora (`STAFF_AREA_CHANGED`, `DEVICE_AREA_CHANGED`), cuentas `admin.coa.lanchas`/`admin.coa.transbordador` en el seed y E2E `area-admin.spec.ts` |
 
 ## Registro de errores y soluciones
 

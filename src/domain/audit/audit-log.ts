@@ -93,6 +93,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   DEVICE_APPROVAL_REQUESTED: "Solicitud de computadora",
   DEVICE_APPROVED: "Computadora aprobada",
   DEVICE_RENAMED: "Computadora renombrada",
+  DEVICE_AREA_CHANGED: "Área de computadora cambiada",
   DEVICE_REVOKED: "Computadora revocada",
   PROD_BOOTSTRAP_DEVICE_APPROVED: "Computadora inicial aprobada",
 
@@ -134,6 +135,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 
   // Configuración y gestión
   STAFF_ACCOUNT_CREATED: "Cuenta de personal creada",
+  STAFF_AREA_CHANGED: "Área de administrador cambiada",
   STAFF_ACCOUNT_DEACTIVATED: "Cuenta de personal desactivada",
   STAFF_ACCOUNT_REACTIVATED: "Cuenta de personal reactivada",
   STAFF_ACCOUNT_UNLOCKED: "Cuenta de personal desbloqueada",
@@ -191,6 +193,7 @@ const ACTION_CATEGORY_MAP: Record<string, AuditCategory> = {
   DEVICE_APPROVAL_REQUESTED: "ACCESS",
   DEVICE_APPROVED: "ACCESS",
   DEVICE_RENAMED: "ACCESS",
+  DEVICE_AREA_CHANGED: "ACCESS",
   DEVICE_REVOKED: "ACCESS",
   PROD_BOOTSTRAP_DEVICE_APPROVED: "ACCESS",
 
@@ -232,6 +235,7 @@ const ACTION_CATEGORY_MAP: Record<string, AuditCategory> = {
 
   // Configuración
   STAFF_ACCOUNT_CREATED: "CONFIG",
+  STAFF_AREA_CHANGED: "CONFIG",
   STAFF_ACCOUNT_DEACTIVATED: "CONFIG",
   STAFF_ACCOUNT_REACTIVATED: "CONFIG",
   STAFF_ACCOUNT_UNLOCKED: "CONFIG",
@@ -307,6 +311,10 @@ const REASON_LABELS: Record<string, string> = {
   PENDING: "Pendiente de aprobación",
   REVOKED: "Computadora revocada",
   WRONG_DOCK: "Computadora de otro muelle",
+  WRONG_AREA: "Computadora de otra área",
+  BOAT: "Lanchas",
+  FERRY: "Transbordador",
+  GENERAL: "General",
   ACTIVE: "Activa",
   INACTIVE: "Desactivada",
   BLOCKED: "Bloqueada",

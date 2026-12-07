@@ -1,3 +1,4 @@
+import type { StaffArea } from "@/domain/auth/staff-area";
 import type {
   AccountStatusCode,
   EffectiveStaffStatus,
@@ -18,6 +19,7 @@ export interface StaffAccount {
   status: AccountStatusCode;
   dockId: string | null;
   dockName: string | null;
+  vesselScope: StaffArea;
   mustChangePassword: boolean;
   failedLoginAttempts: number;
   lockedUntil: Date | null;
@@ -48,6 +50,7 @@ export interface NewStaffAccount {
   phone: string;
   role: StaffRole;
   dockId: string | null;
+  vesselScope: StaffArea;
   passwordHash: string;
   createdAt: Date;
   invitationToken: OneTimeTokenData;
@@ -82,6 +85,11 @@ export interface StaffRepository {
   ): Promise<boolean>;
   /** Quita el bloqueo por intentos: contador en 0 y sin `locked_until`. False si no existe. */
   unlock(id: string, audit: ChangeAudit): Promise<boolean>;
+  /**
+   * Cambia el área de un administrador, borra sus sesiones activas y registra bitácora en la
+   * misma transacción. False si la cuenta no existe o no es administrador.
+   */
+  setArea(id: string, vesselScope: StaffArea, audit: ChangeAudit): Promise<boolean>;
   /**
    * En una transacción: guarda la contraseña temporal de respaldo, marca `must_change_password`,
    * quita el bloqueo por intentos, invalida enlaces previos, crea el nuevo enlace de un solo uso

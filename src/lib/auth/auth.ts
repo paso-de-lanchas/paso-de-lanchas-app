@@ -31,6 +31,7 @@ import {
 } from "@/infrastructure/auth/prisma-registration-repositories";
 import { prisma } from "@/infrastructure/db/prisma";
 import { summarizeUserAgent } from "@/domain/auth/authorized-device";
+import { areasCompatible, effectiveArea, type StaffArea } from "@/domain/auth/staff-area";
 import { DomainError } from "@/domain/shared/domain-error";
 import { env } from "@/lib/env";
 import { mailer } from "@/lib/mailer";
@@ -191,15 +192,16 @@ export async function getCurrentSessionDeviceId(userId: string): Promise<string 
 }
 
 /**
- * Puesto de trabajo del administrador en esta petición: su muelle (de la base, nunca del
- * formulario) y la computadora de la sesión, solo si sigue aprobada y es de ese muelle.
+ * Puesto de trabajo del administrador en esta petición: su muelle y área efectiva (de la base,
+ * nunca del formulario ni de la URL) y la computadora de la sesión, solo si sigue aprobada y es
+ * compatible con su muelle y su área.
  */
 export async function getCurrentStaffPost(
   userId: string,
-): Promise<{ dockId: string | null; deviceId: string | null }> {
+): Promise<{ dockId: string | null; deviceId: string | null; area: StaffArea }> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const [user, session] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { dockId: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { dockId: true, vesselScope: true } }),
     token
       ? prisma.session.findFirst({
           where: {
@@ -207,15 +209,22 @@ export async function getCurrentStaffPost(
             userId,
             expiresAt: { gt: systemClock.now() },
           },
-          select: { device: { select: { id: true, status: true, dockId: true } } },
+          select: {
+            device: { select: { id: true, status: true, dockId: true, vesselScope: true } },
+          },
         })
       : null,
   ]);
   const dockId = user?.dockId ?? null;
+  const userScope: StaffArea = user?.vesselScope ?? null;
   const device = session?.device;
-  const deviceId =
-    device && device.status === "APPROVED" && dockId !== null && device.dockId === dockId
-      ? device.id
-      : null;
-  return { dockId, deviceId };
+  const deviceValid =
+    !!device &&
+    device.status === "APPROVED" &&
+    dockId !== null &&
+    device.dockId === dockId &&
+    areasCompatible(userScope, device.vesselScope);
+  const deviceId = deviceValid ? device.id : null;
+  const area: StaffArea = deviceValid ? effectiveArea(userScope, device.vesselScope) : userScope;
+  return { dockId, deviceId, area };
 }

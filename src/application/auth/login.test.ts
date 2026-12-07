@@ -39,6 +39,7 @@ const coaDevice: Device = {
   id: "dev-coa",
   tokenHash: "sha256:pc-coa",
   dockId: "coa",
+  vesselScope: null,
   status: "APPROVED",
 };
 
@@ -192,7 +193,13 @@ describe("computadoras autorizadas (RF-011)", () => {
     expect(error).toBeInstanceOf(DeviceNotAuthorizedError);
     expect(error).toMatchObject({ code: "DEVICE_PENDING", deviceToken: "token-1" });
     expect(devices).toEqual([
-      { id: "d-1", tokenHash: "sha256:token-1", dockId: "coa", status: "PENDING" },
+      {
+        id: "d-1",
+        tokenHash: "sha256:token-1",
+        dockId: "coa",
+        vesselScope: null,
+        status: "PENDING",
+      },
     ]);
     expect(sessions.rows.size).toBe(0);
     expect(audit.entries.at(-1)).toMatchObject({
@@ -228,15 +235,30 @@ describe("computadoras autorizadas (RF-011)", () => {
     expect(sessions.rows.get("sha256:token-1")?.deviceId).toBe("dev-coa");
   });
 
-  it("rechaza computadoras revocadas o de otro muelle y lo registra", async () => {
+  it("rechaza computadoras revocadas, de otro muelle o de otra área y lo registra", async () => {
     const revoked: Device = { ...coaDevice, status: "REVOKED" };
     const otherDock: Device = {
       id: "dev-val",
       tokenHash: "sha256:pc-val",
       dockId: "val",
+      vesselScope: null,
       status: "APPROVED",
     };
-    const { login, audit } = setup([admin()], [revoked, otherDock]);
+    const ferryDevice: Device = {
+      id: "dev-coa-ferry",
+      tokenHash: "sha256:pc-ferry",
+      dockId: "coa",
+      vesselScope: "FERRY",
+      status: "APPROVED",
+    };
+    const boatAdmin = makeUser({
+      id: "a-boat",
+      email: "admin.lanchas@pasolanchas.test",
+      role: "ADMIN",
+      dockId: "coa",
+      vesselScope: "BOAT",
+    });
+    const { login, audit } = setup([admin(), boatAdmin], [revoked, otherDock, ferryDevice]);
 
     await expect(
       login({ email: "admin@pasolanchas.test", password: PASSWORD }, { deviceToken: "pc-coa" }),
@@ -244,9 +266,19 @@ describe("computadoras autorizadas (RF-011)", () => {
     await expect(
       login({ email: "admin@pasolanchas.test", password: PASSWORD }, { deviceToken: "pc-val" }),
     ).rejects.toMatchObject({ code: "DEVICE_WRONG_DOCK" });
+    await expect(
+      login(
+        { email: "admin.lanchas@pasolanchas.test", password: PASSWORD },
+        { deviceToken: "pc-ferry" },
+      ),
+    ).rejects.toMatchObject({
+      code: "DEVICE_WRONG_AREA",
+      message: expect.stringContaining("Transbordador"),
+    });
     expect(audit.entries.map((e) => [e.action, e.details?.reason])).toEqual([
       ["LOGIN_REJECTED_DEVICE", "REVOKED"],
       ["LOGIN_REJECTED_DEVICE", "WRONG_DOCK"],
+      ["LOGIN_REJECTED_DEVICE", "WRONG_AREA"],
     ]);
   });
 
@@ -256,6 +288,7 @@ describe("computadoras autorizadas (RF-011)", () => {
       id: "dev-val",
       tokenHash: "sha256:pc-val",
       dockId: "val",
+      vesselScope: "BOAT",
       status: "APPROVED",
     };
     const { login } = setup([superadmin], [otherDock]);

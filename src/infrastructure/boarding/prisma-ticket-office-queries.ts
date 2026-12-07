@@ -69,13 +69,14 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
       };
     },
 
-    async listCancellableBoardings(dockId) {
+    async listCancellableBoardings(dockId, vesselKind) {
       const rows = await db.boarding.findMany({
         where: {
           status: "BOARDED",
           departure: {
             originDockId: dockId,
             status: { in: ["BOARDING", "BOARDING_CLOSED"] },
+            ...(vesselKind ? { vesselKind } : {}),
           },
         },
         orderBy: [{ departure: { createdAt: "asc" } }, { seatNumber: "asc" }],

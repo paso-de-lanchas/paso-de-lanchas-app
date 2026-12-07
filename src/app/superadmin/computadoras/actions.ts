@@ -4,9 +4,15 @@ import { revalidatePath } from "next/cache";
 
 import type { ApproveDeviceField } from "@/application/devices/device-use-cases";
 import { InputError } from "@/application/shared/input-error";
+import { areaLabel, type StaffArea } from "@/domain/auth/staff-area";
 import { DomainError } from "@/domain/shared/domain-error";
 import { assertRole } from "@/lib/auth/require-role";
-import { approveDevice, renameDevice, revokeDevice } from "@/lib/superadmin/devices";
+import {
+  approveDevice,
+  renameDevice,
+  revokeDevice,
+  setDeviceArea,
+} from "@/lib/superadmin/devices";
 
 const PATH = "/superadmin/computadoras";
 
@@ -33,6 +39,7 @@ export async function approveDeviceAction(
     await approveDevice(actor, deviceId, {
       name: String(formData.get("name") ?? ""),
       dockId: String(formData.get("dockId") ?? ""),
+      vesselScope: String(formData.get("vesselScope") ?? ""),
     });
   } catch (error) {
     return failure(error);
@@ -81,4 +88,21 @@ export async function renameDeviceAction(
   }
   revalidatePath(PATH);
   return { done: "Nombre actualizado." };
+}
+
+/** Cambiar el área de operación de una computadora aprobada; cierra sus sesiones activas. */
+export async function changeDeviceAreaAction(
+  deviceId: string,
+  _prev: DeviceActionState,
+  formData: FormData,
+): Promise<DeviceActionState> {
+  const actor = await assertRole("SUPERADMIN");
+  let nextArea: StaffArea;
+  try {
+    nextArea = await setDeviceArea(actor, deviceId, formData.get("vesselScope"));
+  } catch (error) {
+    return failure(error);
+  }
+  revalidatePath(PATH);
+  return { done: `Área actualizada a ${areaLabel(nextArea)}. Se cerraron sus sesiones.` };
 }

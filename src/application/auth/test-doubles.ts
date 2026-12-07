@@ -249,17 +249,25 @@ export function memoryDevices(devices: (AuthorizedDeviceRecord & { tokenHash: st
   const repo: AuthorizedDeviceRepository = {
     findByTokenHash: async (tokenHash) => {
       const device = devices.find((d) => d.tokenHash === tokenHash);
-      return device ? { id: device.id, dockId: device.dockId, status: device.status } : null;
+      return device
+        ? {
+            id: device.id,
+            dockId: device.dockId,
+            vesselScope: device.vesselScope,
+            status: device.status,
+          }
+        : null;
     },
-    requestApproval: async ({ tokenHash, dockId }) => {
+    requestApproval: async ({ tokenHash, dockId, vesselScope }) => {
       const device = {
         id: `d-${devices.length + 1}`,
         tokenHash,
         dockId,
+        vesselScope: vesselScope ?? null,
         status: "PENDING" as const,
       };
       devices.push(device);
-      return { id: device.id, dockId, status: device.status };
+      return { id: device.id, dockId, vesselScope: device.vesselScope, status: device.status };
     },
     markSeen: async () => {},
   };
@@ -276,6 +284,7 @@ export function makeUser(overrides: Partial<UserCredentials> = {}): UserCredenti
     passwordHash: "hash:secreta-123",
     mustChangePassword: false,
     dockId: null,
+    vesselScope: null,
     failedLoginAttempts: 0,
     lockedUntil: null,
     ...overrides,

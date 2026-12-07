@@ -7,11 +7,13 @@ import {
   SkeletonList,
   SkeletonRegion,
 } from "@/components/ui/skeleton";
+import { canOperateKind } from "@/domain/auth/staff-area";
 import { evaluateBoardingTimeout } from "@/domain/schedule/boarding-timeout";
 import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
+import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { requireRole } from "@/lib/auth/require-role";
 
 import { DockTrips } from "./dock-trips";
@@ -31,11 +33,9 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
   const repo = new PrismaDepartureRepository(prisma);
   const scheduleRepo = new PrismaScheduleIncidentRepository(prisma);
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: { dockId: true },
-  });
-  const userDockId = dbUser?.dockId ?? null;
+  const post = await getCurrentStaffPost(user.id);
+  const userDockId = post.dockId;
+  const area = post.area;
 
   const docks = await repo.listDocks();
   const lockDock = Boolean(userDockId);
@@ -47,7 +47,7 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
 
   const now = new Date();
 
-  const [vessels, departures, waitlist, hours, overrides, maxBoardingMinutes] = selectedDockId
+  const [allVessels, allDepartures, waitlist, hours, overrides, maxBoardingMinutes] = selectedDockId
     ? await Promise.all([
         repo.listEligibleVessels(),
         repo.listDeparturesByDock(selectedDockId),
@@ -57,6 +57,9 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
         scheduleRepo.getMaxBoardingMinutes(),
       ])
     : [[], [], [], [], [], 20];
+
+  const vessels = allVessels.filter((v) => canOperateKind(area, v.kind));
+  const departures = allDepartures.filter((d) => canOperateKind(area, d.vesselKind));
 
   // Nombres de choferes para las tarjetas "Por confirmar".
   const driverIds = Array.from(
@@ -157,6 +160,7 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
           docks={docks}
           selectedDockId={selectedDockId}
           lockDock={lockDock}
+          area={area}
           vessels={vessels}
           boatBoarding={boatBoarding}
           ferryBoarding={ferryBoarding}
@@ -181,7 +185,7 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
                   </SkeletonRegion>
                 }
               >
-                <DockTrips dockId={selectedDockId} />
+                <DockTrips dockId={selectedDockId} area={area} />
               </Suspense>
             ) : null
           }

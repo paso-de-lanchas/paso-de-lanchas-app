@@ -4,6 +4,7 @@ import Link from "next/link";
 import { TripActionButton } from "@/app/chofer/trip-action-button";
 import { systemClock } from "@/application/shared/ports";
 import { createListDockTrips } from "@/application/trips/list-dock-trips";
+import { canOperateKind, type StaffArea } from "@/domain/auth/staff-area";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDockTripsReader } from "@/infrastructure/trips/prisma-dock-trips-reader";
 import { getMaxTripMinutes } from "@/infrastructure/trips/trip-settings";
@@ -22,10 +23,18 @@ const STATUS_BADGE: Record<string, string> = {
   IN_TRANSIT: "bg-sky-100 text-sky-900",
 };
 
-export async function DockTrips({ dockId }: { dockId: string }) {
+export async function DockTrips({
+  dockId,
+  area = null,
+}: {
+  dockId: string;
+  area?: StaffArea;
+}) {
   const maxMinutes = await getMaxTripMinutes();
   const listDockTrips = createListDockTrips(new PrismaDockTripsReader(prisma), systemClock);
-  const trips = await listDockTrips(dockId, maxMinutes);
+  const trips = (await listDockTrips(dockId, maxMinutes)).filter((t) =>
+    canOperateKind(area, t.vesselKind),
+  );
 
   return (
     <section

@@ -10,6 +10,7 @@ import {
   createListDevicesOverview,
   createRenameDevice,
   createRevokeDevice,
+  createSetDeviceArea,
 } from "./device-use-cases";
 import type { DeviceAdminRepository, DeviceView } from "./ports";
 
@@ -25,11 +26,13 @@ function device(overrides: Partial<DeviceView>): DeviceView {
     status: "PENDING",
     dockId: DOCKS[0].id,
     dockName: DOCKS[0].name,
+    vesselScope: null,
     requestedBy: {
       fullName: "Admin",
       email: "admin@pasolanchas.test",
       role: "ADMIN",
       dockId: DOCKS[0].id,
+      vesselScope: null,
     },
     requestedAt: new Date("2026-11-24T10:00:00Z"),
     approvedByName: null,
@@ -52,6 +55,7 @@ function setup() {
           email: "super@pasolanchas.test",
           role: "SUPERADMIN",
           dockId: null,
+          vesselScope: null,
         },
       }),
       sessions: 0,
@@ -79,6 +83,7 @@ function setup() {
         status: "APPROVED",
         name: data.name,
         dockId: data.dockId,
+        vesselScope: data.vesselScope,
         approvedById: data.approvedById,
         approvedAt: data.at,
       });
@@ -99,6 +104,13 @@ function setup() {
       await record(id, entry);
       return true;
     },
+    setArea: async (id, vesselScope, entry) => {
+      const d = byId(id)!;
+      if (d.status !== "APPROVED") return false;
+      Object.assign(d, { vesselScope, sessions: 0 });
+      await record(id, entry);
+      return true;
+    },
   };
   const deps = { devices, clock: fixedClock("2026-11-24T12:00:00Z") };
   return {
@@ -110,6 +122,7 @@ function setup() {
     approve: createApproveDevice(deps),
     revoke: createRevokeDevice(deps),
     rename: createRenameDevice(deps),
+    setArea: createSetDeviceArea(deps),
   };
 }
 
@@ -232,5 +245,46 @@ describe("computadoras del muelle (RF-120, RF-121)", () => {
       code: "DEVICE_REVOKED",
     });
     await expect(s.rename(actor, APPROVED_ID, "x")).rejects.toBeInstanceOf(InputError);
+  });
+
+  it("aprueba con área compatible y rechaza un área distinta a la del administrador", async () => {
+    const s = setup();
+    const ferryAdmin = s.items[0];
+    ferryAdmin.requestedBy = { ...ferryAdmin.requestedBy, vesselScope: "FERRY" };
+
+    const error = await s
+      .approve(actor, ADMIN_ID, {
+        name: "Taquilla COA 2",
+        dockId: DOCKS[0].id,
+        vesselScope: "BOAT",
+      })
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(InputError);
+    expect(s.items[0].status).toBe("PENDING");
+
+    await s.approve(actor, ADMIN_ID, {
+      name: "Taquilla COA 2",
+      dockId: DOCKS[0].id,
+      vesselScope: "FERRY",
+    });
+    expect(s.items[0]).toMatchObject({ status: "APPROVED", vesselScope: "FERRY" });
+  });
+
+  it("cambia el área de una computadora aprobada y corta sus sesiones", async () => {
+    const s = setup();
+
+    await expect(s.setArea(actor, APPROVED_ID, "BOAT")).resolves.toBe("BOAT");
+    expect(s.items[2]).toMatchObject({ vesselScope: "BOAT", sessions: 0 });
+    expect(s.audit.entries.at(-1)).toMatchObject({
+      action: "DEVICE_AREA_CHANGED",
+      details: { from: "General", to: "Lanchas" },
+    });
+
+    await expect(s.setArea(actor, APPROVED_ID, "BOAT")).rejects.toMatchObject({
+      code: "AREA_UNCHANGED",
+    });
+    await expect(s.setArea(actor, ADMIN_ID, "BOAT")).rejects.toMatchObject({
+      code: "DEVICE_NOT_APPROVED",
+    });
   });
 });

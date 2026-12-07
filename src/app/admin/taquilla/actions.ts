@@ -6,8 +6,11 @@ import { createBoardWithQr, type BoardingConfirmation } from "@/application/boar
 import { createCancelBoarding } from "@/application/boarding/cancel-boarding";
 import { createSellTickets } from "@/application/boarding/sell-tickets";
 import { InputError } from "@/application/shared/input-error";
+import { assertCanOperateKind, type StaffArea } from "@/domain/auth/staff-area";
 import { BoardingError } from "@/domain/boarding/boarding";
+import type { VesselKind } from "@/domain/fleet/vessel";
 import { DomainError } from "@/domain/shared/domain-error";
+import { uuidSchema } from "@/domain/shared/validators";
 import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { PrismaBoardingStore } from "@/infrastructure/boarding/prisma-boarding-store";
 import { cryptoTicketCodeGenerator } from "@/infrastructure/boarding/crypto-ticket-code-generator";
@@ -82,19 +85,32 @@ function ticketOfficeActor(adminId: string, dockId: string | null, deviceId: str
   return { adminId, dockId, deviceId };
 }
 
-/** Escaneo del QR (RF-043 a RF-052). El muelle y la computadora salen de la sesión. */
+function resolveActionVesselKind(raw: FormDataEntryValue | null, area: StaffArea): string | undefined {
+  const requested = typeof raw === "string" && raw !== "" ? raw : undefined;
+  if (!area) return requested;
+  if (requested === "BOAT" || requested === "FERRY") {
+    assertCanOperateKind(area, requested);
+  } else if (requested !== undefined) {
+    const other: VesselKind = area === "BOAT" ? "FERRY" : "BOAT";
+    assertCanOperateKind(area, other);
+  }
+  return area;
+}
+
+/** Escaneo del QR (RF-043 a RF-052). El muelle, la computadora y el área salen de la sesión. */
 export async function scanQrAction(_previous: ScanState, formData: FormData): Promise<ScanState> {
   const admin = await assertRole("ADMIN");
   const post = await getCurrentStaffPost(admin.id);
   const qr = formData.get("qr");
   const vehicleId = formData.get("vehicleId");
-  const vesselKind = formData.get("vesselKind");
+  const rawVesselKind = formData.get("vesselKind");
 
   try {
+    const vesselKind = resolveActionVesselKind(rawVesselKind, post.area);
     const confirmation = await boardWithQr(
       {
         qr,
-        vesselKind: typeof vesselKind === "string" && vesselKind !== "" ? vesselKind : undefined,
+        vesselKind,
         mode: formData.get("mode") ?? undefined,
         vehicleId: typeof vehicleId === "string" && vehicleId !== "" ? vehicleId : undefined,
       },
@@ -133,15 +149,16 @@ export async function sellTicketsAction(
 ): Promise<TicketSaleState> {
   const admin = await assertRole("ADMIN");
   const post = await getCurrentStaffPost(admin.id);
-  const vesselKind = formData.get("vesselKind");
+  const rawVesselKind = formData.get("vesselKind");
   const tickets = formData.getAll("ticket").map((value) => {
     return { fareId: typeof value === "string" ? value : null };
   });
 
   try {
+    const vesselKind = resolveActionVesselKind(rawVesselKind, post.area);
     const confirmation = await sellTickets(
       {
-        vesselKind: typeof vesselKind === "string" && vesselKind !== "" ? vesselKind : undefined,
+        vesselKind,
         tickets,
       },
       ticketOfficeActor(admin.id, post.dockId, post.deviceId),
@@ -171,6 +188,18 @@ export async function cancelBoardingAction(
   };
 
   try {
+    if (post.area && typeof input.boardingId === "string") {
+      const parsedId = uuidSchema().safeParse(input.boardingId);
+      if (parsedId.success) {
+        const boarding = await prisma.boarding.findUnique({
+          where: { id: parsedId.data },
+          select: { departure: { select: { vesselKind: true } } },
+        });
+        if (boarding) {
+          assertCanOperateKind(post.area, boarding.departure.vesselKind);
+        }
+      }
+    }
     const result = await cancelBoarding(
       input,
       ticketOfficeActor(admin.id, post.dockId, post.deviceId),

@@ -1,5 +1,6 @@
 import type { DeviceAdminRepository, DeviceView } from "@/application/devices/ports";
 import type { ChangeAudit } from "@/application/shared/ports";
+import type { StaffArea } from "@/domain/auth/staff-area";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 
@@ -14,11 +15,14 @@ const deviceFields = {
   clientInfo: true,
   status: true,
   dockId: true,
+  vesselScope: true,
   requestedAt: true,
   approvedAt: true,
   lastSeenAt: true,
   dock: { select: { name: true } },
-  requestedBy: { select: { fullName: true, email: true, role: true, dockId: true } },
+  requestedBy: {
+    select: { fullName: true, email: true, role: true, dockId: true, vesselScope: true },
+  },
   approvedBy: { select: { fullName: true } },
 } as const;
 
@@ -28,6 +32,7 @@ function toView(row: {
   clientInfo: string | null;
   status: DeviceView["status"];
   dockId: string | null;
+  vesselScope: StaffArea;
   requestedAt: Date;
   approvedAt: Date | null;
   lastSeenAt: Date | null;
@@ -59,12 +64,12 @@ export function prismaDeviceAdminRepository(db: PrismaClient): DeviceAdminReposi
     async dockExists(dockId) {
       return (await db.dock.count({ where: { id: dockId } })) > 0;
     },
-    approve: (id, { name, dockId, approvedById, at }, audit) =>
+    approve: (id, { name, dockId, vesselScope, approvedById, at }, audit) =>
       db.$transaction(async (tx) => {
         // Condición PENDING: si dos superadmins aprueban a la vez, solo cuenta la primera.
         const { count } = await tx.authorizedDevice.updateMany({
           where: { id, status: "PENDING" },
-          data: { status: "APPROVED", name, dockId, approvedById, approvedAt: at },
+          data: { status: "APPROVED", name, dockId, vesselScope, approvedById, approvedAt: at },
         });
         if (count === 0) return false;
         await tx.auditLog.create(auditFor(id, audit));
@@ -89,6 +94,18 @@ export function prismaDeviceAdminRepository(db: PrismaClient): DeviceAdminReposi
           data: { name },
         });
         if (count === 0) return false;
+        await tx.auditLog.create(auditFor(id, audit));
+        return true;
+      }),
+    setArea: (id, vesselScope, audit) =>
+      db.$transaction(async (tx) => {
+        const { count } = await tx.authorizedDevice.updateMany({
+          where: { id, status: "APPROVED" },
+          data: { vesselScope },
+        });
+        if (count === 0) return false;
+        // Cambiar el área cierra las sesiones abiertas desde esa computadora.
+        await tx.session.deleteMany({ where: { deviceId: id } });
         await tx.auditLog.create(auditFor(id, audit));
         return true;
       }),

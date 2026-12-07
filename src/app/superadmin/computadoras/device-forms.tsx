@@ -4,10 +4,12 @@ import { useActionState, useState } from "react";
 
 import type { DockOption } from "@/application/staff/ports";
 import { FieldError, FormAlert } from "@/components/form-fields";
+import type { StaffArea } from "@/domain/auth/staff-area";
 import { DEVICE_NAME_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import {
   approveDeviceAction,
+  changeDeviceAreaAction,
   type DeviceActionState,
   rejectDeviceAction,
   renameDeviceAction,
@@ -37,16 +39,18 @@ interface ApproveFormProps {
   deviceId: string;
   name: string;
   dockId: string | null;
+  vesselScope: StaffArea;
   /** La del superadministrador puede ser de oficina; la de un administrador, no. */
   allowOffice: boolean;
   docks: DockOption[];
 }
 
-/** Aprobar asignando nombre y muelle, o rechazar la solicitud pendiente. */
+/** Aprobar asignando nombre, muelle y área, o rechazar la solicitud pendiente. */
 export function ApproveDeviceForm({
   deviceId,
   name,
   dockId,
+  vesselScope,
   allowOffice,
   docks,
 }: ApproveFormProps) {
@@ -61,6 +65,7 @@ export function ApproveDeviceForm({
   const errors = state.fieldErrors ?? {};
   const nameId = `name-${deviceId}`;
   const dockFieldId = `dock-${deviceId}`;
+  const areaFieldId = `area-${deviceId}`;
 
   return (
     <div className="flex flex-col gap-2">
@@ -107,6 +112,23 @@ export function ApproveDeviceForm({
             ))}
           </select>
         </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={areaFieldId} className="text-warning-ink text-xs font-bold">
+            Área
+          </label>
+          <select
+            id={areaFieldId}
+            name="vesselScope"
+            defaultValue={vesselScope ?? ""}
+            aria-invalid={!!errors.vesselScope}
+            aria-describedby={`${areaFieldId}-error`}
+            className={amberInputClass}
+          >
+            <option value="">General</option>
+            <option value="BOAT">Lanchas</option>
+            <option value="FERRY">Transbordador</option>
+          </select>
+        </div>
         <div className="flex items-center gap-2">
           <button
             type="submit"
@@ -127,19 +149,35 @@ export function ApproveDeviceForm({
       </form>
       <FieldError id={`${nameId}-error`} message={errors.name} />
       <FieldError id={`${dockFieldId}-error`} message={errors.dockId} />
+      <FieldError id={`${areaFieldId}-error`} message={errors.vesselScope} />
       <Done state={state} />
       <Done state={rejectState} />
     </div>
   );
 }
 
-/** Renombrar o revocar (con confirmación) una computadora aprobada. */
-export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name: string }) {
+/** Renombrar, cambiar área o revocar (con confirmación) una computadora aprobada. */
+export function ApprovedDeviceForms({
+  deviceId,
+  name,
+  vesselScope,
+  hasDock,
+}: {
+  deviceId: string;
+  name: string;
+  vesselScope: StaffArea;
+  hasDock: boolean;
+}) {
   const [editing, setEditing] = useState(false);
+  const [editingArea, setEditingArea] = useState(false);
   const [confirmingRevoke, setConfirmingRevoke] = useState(false);
 
   const [renameState, rename, renaming] = useActionState<DeviceActionState, FormData>(
     renameDeviceAction.bind(null, deviceId),
+    {},
+  );
+  const [areaState, changeArea, changingArea] = useActionState<DeviceActionState, FormData>(
+    changeDeviceAreaAction.bind(null, deviceId),
     {},
   );
   const [revokeState, revoke, revoking] = useActionState<DeviceActionState, FormData>(
@@ -147,10 +185,11 @@ export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name
     {},
   );
   const nameId = `rename-${deviceId}`;
+  const areaId = `change-area-${deviceId}`;
 
   return (
     <div className="flex flex-col items-end gap-2">
-      {!editing && !confirmingRevoke && (
+      {!editing && !editingArea && !confirmingRevoke && (
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
@@ -159,6 +198,15 @@ export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name
           >
             Renombrar
           </button>
+          {hasDock && (
+            <button
+              type="button"
+              onClick={() => setEditingArea(true)}
+              className="border-line-strong text-ink hover:bg-surface h-9 cursor-pointer rounded-lg border bg-white px-3 text-xs font-bold transition-colors"
+            >
+              Área
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setConfirmingRevoke(true)}
@@ -201,6 +249,38 @@ export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name
         </form>
       )}
 
+      {editingArea && (
+        <form action={changeArea} className="flex flex-wrap items-center justify-end gap-1.5">
+          <label htmlFor={areaId} className="sr-only">
+            Área de la computadora
+          </label>
+          <select
+            id={areaId}
+            name="vesselScope"
+            defaultValue={vesselScope ?? ""}
+            className={inlineInputClass}
+          >
+            <option value="">General</option>
+            <option value="BOAT">Lanchas</option>
+            <option value="FERRY">Transbordador</option>
+          </select>
+          <button
+            type="submit"
+            disabled={changingArea}
+            className="bg-super hover:bg-super-hover h-9 cursor-pointer rounded-lg px-3 text-xs font-bold text-white disabled:opacity-60"
+          >
+            {changingArea ? "Guardando…" : "Guardar"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingArea(false)}
+            className="border-line-strong text-ink h-9 cursor-pointer rounded-lg border bg-white px-2.5 text-xs font-bold"
+          >
+            Cancelar
+          </button>
+        </form>
+      )}
+
       {confirmingRevoke && (
         <form action={revoke} className="flex flex-wrap items-center justify-end gap-1.5">
           <span className="text-danger-ink text-xs font-bold">¿Cerrar sesiones y revocar?</span>
@@ -223,6 +303,7 @@ export function ApprovedDeviceForms({ deviceId, name }: { deviceId: string; name
 
       <FieldError id={`${nameId}-error`} message={renameState.fieldErrors?.name} />
       <Done state={renameState} />
+      <Done state={areaState} />
       <Done state={revokeState} />
     </div>
   );
