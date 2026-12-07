@@ -145,7 +145,13 @@ export function createApproveDevice(deps: DeviceDeps) {
 
     const approved = await deps.devices.approve(
       device.id,
-      { name: data.name, dockId: data.dockId, vesselScope, approvedById: actor.id, at: deps.clock.now() },
+      {
+        name: data.name,
+        dockId: data.dockId,
+        vesselScope,
+        approvedById: actor.id,
+        at: deps.clock.now(),
+      },
       {
         userId: actor.id,
         action: "DEVICE_APPROVED",

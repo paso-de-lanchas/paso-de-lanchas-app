@@ -69,11 +69,7 @@ async function StaffList({
     const locked = hasLoginLockout(account, now);
     const roleLabel =
       account.role === "ADMIN"
-        ? [
-            "Administrador",
-            account.dockName,
-            areaLabel(account.vesselScope),
-          ]
+        ? ["Administrador", account.dockName, areaLabel(account.vesselScope)]
             .filter(Boolean)
             .join(" · ")
         : ROLE_LABEL[account.role];

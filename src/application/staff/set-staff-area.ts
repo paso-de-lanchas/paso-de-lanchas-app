@@ -26,7 +26,10 @@ export function createSetStaffArea(deps: { staff: StaffRepository }) {
     const account = await findStaffOrFail(deps.staff, staffId);
 
     if (account.role !== "ADMIN") {
-      throw new DomainError("AREA_ONLY_FOR_ADMIN", "Solo los administradores tienen área asignada.");
+      throw new DomainError(
+        "AREA_ONLY_FOR_ADMIN",
+        "Solo los administradores tienen área asignada.",
+      );
     }
     if (account.vesselScope === nextArea) {
       throw new DomainError("AREA_UNCHANGED", "El administrador ya tiene esa área.");

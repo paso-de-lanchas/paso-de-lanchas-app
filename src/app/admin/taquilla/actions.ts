@@ -85,7 +85,10 @@ function ticketOfficeActor(adminId: string, dockId: string | null, deviceId: str
   return { adminId, dockId, deviceId };
 }
 
-function resolveActionVesselKind(raw: FormDataEntryValue | null, area: StaffArea): string | undefined {
+function resolveActionVesselKind(
+  raw: FormDataEntryValue | null,
+  area: StaffArea,
+): string | undefined {
   const requested = typeof raw === "string" && raw !== "" ? raw : undefined;
   if (!area) return requested;
   if (requested === "BOAT" || requested === "FERRY") {

@@ -13,12 +13,7 @@ export function requiresAuthorizedDevice(role: Role): boolean {
 }
 
 export type DeviceCheck =
-  | "ALLOWED"
-  | "UNKNOWN"
-  | "PENDING"
-  | "REVOKED"
-  | "WRONG_DOCK"
-  | "WRONG_AREA";
+  "ALLOWED" | "UNKNOWN" | "PENDING" | "REVOKED" | "WRONG_DOCK" | "WRONG_AREA";
 
 export function checkDevice(
   user: { role: Role; dockId: string | null; vesselScope?: StaffArea },

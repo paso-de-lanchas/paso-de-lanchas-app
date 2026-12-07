@@ -54,9 +54,9 @@ describe("computadoras autorizadas", () => {
   });
 
   it("el superadministrador entra desde cualquier computadora aprobada", () => {
-    expect(checkDevice(superadmin, { status: "APPROVED", dockId: "val", vesselScope: "BOAT" })).toBe(
-      "ALLOWED",
-    );
+    expect(
+      checkDevice(superadmin, { status: "APPROVED", dockId: "val", vesselScope: "BOAT" }),
+    ).toBe("ALLOWED");
     expect(checkDevice(superadmin, { status: "APPROVED", dockId: null, vesselScope: null })).toBe(
       "ALLOWED",
     );

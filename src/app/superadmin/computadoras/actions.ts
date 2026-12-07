@@ -7,12 +7,7 @@ import { InputError } from "@/application/shared/input-error";
 import { areaLabel, type StaffArea } from "@/domain/auth/staff-area";
 import { DomainError } from "@/domain/shared/domain-error";
 import { assertRole } from "@/lib/auth/require-role";
-import {
-  approveDevice,
-  renameDevice,
-  revokeDevice,
-  setDeviceArea,
-} from "@/lib/superadmin/devices";
+import { approveDevice, renameDevice, revokeDevice, setDeviceArea } from "@/lib/superadmin/devices";
 
 const PATH = "/superadmin/computadoras";
 

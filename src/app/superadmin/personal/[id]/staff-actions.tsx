@@ -76,8 +76,8 @@ export function StaffActions({
         <div className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs">
           <h2 className="font-heading text-ink text-base font-bold">Área de operación</h2>
           <p className="text-ink-muted text-sm">
-            Define si este administrador opera ambas filas o solo Lanchas o Transbordador. Al cambiar
-            el área se cierran sus sesiones activas.
+            Define si este administrador opera ambas filas o solo Lanchas o Transbordador. Al
+            cambiar el área se cierran sus sesiones activas.
           </p>
           <form action={areaAction} className="flex flex-wrap items-end gap-3">
             <div className="flex min-w-[220px] flex-1 flex-col gap-1">

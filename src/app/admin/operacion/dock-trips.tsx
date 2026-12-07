@@ -23,13 +23,7 @@ const STATUS_BADGE: Record<string, string> = {
   IN_TRANSIT: "bg-sky-100 text-sky-900",
 };
 
-export async function DockTrips({
-  dockId,
-  area = null,
-}: {
-  dockId: string;
-  area?: StaffArea;
-}) {
+export async function DockTrips({ dockId, area = null }: { dockId: string; area?: StaffArea }) {
   const maxMinutes = await getMaxTripMinutes();
   const listDockTrips = createListDockTrips(new PrismaDockTripsReader(prisma), systemClock);
   const trips = (await listDockTrips(dockId, maxMinutes)).filter((t) =>
