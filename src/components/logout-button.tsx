@@ -3,9 +3,8 @@
 import { LogOut } from "lucide-react";
 import { useState, useTransition } from "react";
 
-import { logoutAction } from "@/app/login/actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { clearOfflineData } from "@/lib/offline-storage";
+import { performClientLogout } from "@/lib/auth/client-logout";
 
 const variantClass = {
   /** Enlace discreto (menús y pies de página). */
@@ -27,8 +26,7 @@ export function LogoutButton({ variant = "link" }: { variant?: keyof typeof vari
 
   function handleConfirmLogout() {
     startTransition(async () => {
-      await clearOfflineData(); // primero borrar del celular el QR y los datos sin conexión
-      await logoutAction(); // luego cerrar sesión en el servidor
+      await performClientLogout();
     });
   }
 

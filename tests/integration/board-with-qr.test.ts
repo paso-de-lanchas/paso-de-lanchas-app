@@ -9,6 +9,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createBoardWithQr, type BoardingActor } from "@/application/boarding/board-with-qr";
+import { createCancelBoarding } from "@/application/boarding/cancel-boarding";
 import type { QrScanVerifier, ScannedQr } from "@/application/boarding/ports";
 import { BoardingError } from "@/domain/boarding/boarding";
 import { Money } from "@/domain/shared/money";
@@ -332,7 +333,12 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
   it("el transbordador cobra por tipo de vehículo y ocupa su espacio", async () => {
     const { dock, actor } = await createBoardingDock(10);
     // Convertir la salida en transbordador con un tipo de vehículo propio de esta prueba.
-    const type = await db.vehicleType.create({ data: { name: uniq("Tipo") } });
+    const carType = await db.vehicleType.create({
+      data: { name: uniq("Auto"), space: "CAR" },
+    });
+    const suvType = await db.vehicleType.create({
+      data: { name: uniq("Camioneta"), space: "CAR" },
+    });
     const ferry = await db.vessel.create({
       data: {
         code: uniq("T").slice(0, 10),
@@ -355,24 +361,34 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
         destinationDockId,
         status: "BOARDING",
         passengerCapacity: 10,
-        vehicleCapacity: { create: { vehicleTypeId: type.id, capacity: 1 } },
+        vehicleCapacity: { create: { space: "CAR", capacity: 1 } },
       },
     });
-    await db.fare.create({
-      data: {
-        vesselKind: "FERRY",
-        category: "VEHICLE",
-        vehicleTypeId: type.id,
-        amount: "15.00",
-        validFrom: new Date(Date.now() - 60_000),
-        createdById: adminId,
-      },
+    await db.fare.createMany({
+      data: [
+        {
+          vesselKind: "FERRY",
+          category: "VEHICLE",
+          vehicleTypeId: carType.id,
+          amount: "15.00",
+          validFrom: new Date(Date.now() - 60_000),
+          createdById: adminId,
+        },
+        {
+          vesselKind: "FERRY",
+          category: "VEHICLE",
+          vehicleTypeId: suvType.id,
+          amount: "20.00",
+          validFrom: new Date(Date.now() - 60_000),
+          createdById: adminId,
+        },
+      ],
     });
     const owner = await createPassenger("100.00");
     const vehicle = await db.vehicle.create({
       data: {
         ownerId: owner.user.id,
-        vehicleTypeId: type.id,
+        vehicleTypeId: carType.id,
         brand: "Nissan",
         model: "Versa",
         color: "Gris",
@@ -380,17 +396,16 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
       },
     });
     const other = await createPassenger("100.00");
-    await db.vehicle.create({
+    const otherVehicle = await db.vehicle.create({
       data: {
         ownerId: other.user.id,
-        vehicleTypeId: type.id,
+        vehicleTypeId: suvType.id,
         brand: "Ford",
-        model: "Fiesta",
+        model: "Ranger",
         color: "Rojo",
         plate: uniq("P").slice(0, 15),
       },
     });
-    const otherVehicle = await db.vehicle.findFirstOrThrow({ where: { ownerId: other.user.id } });
 
     const choice = await board()({ qr: owner.qr, mode: "VEHICLE" }, actor).catch((e) => e);
     expect(choice.code).toBe("VEHICLE_CHOICE_REQUIRED");
@@ -401,18 +416,40 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
       actor,
     );
     expect(confirmation).toMatchObject({ fareCategory: "VEHICLE", amountCents: 1500 });
-    const space = await db.departureVehicleCapacity.findUniqueOrThrow({
-      where: { departureId_vehicleTypeId: { departureId: departure.id, vehicleTypeId: type.id } },
+    const space = await db.departureVehicleSpaceCapacity.findUniqueOrThrow({
+      where: { departureId_space: { departureId: departure.id, space: "CAR" } },
     });
     expect(space.occupied).toBe(1);
 
-    // Ya no cabe otro vehículo de ese tipo: no se cobra.
+    // Espacio compartido CAR = 1: la camioneta queda rechazada y no se cobra.
     const full = await board()(
       { qr: other.qr, mode: "VEHICLE", vehicleId: otherVehicle.id },
       actor,
     ).catch((e) => e);
     expect(full.code).toBe("VEHICLE_SPACE_FULL");
+    expect(full.message).toContain("Ya no hay espacio para autos y camionetas");
     expect(await balanceOf(other.user.id)).toBe(10_000);
+
+    // Al cancelar el auto, se libera el espacio CAR y la camioneta ya cabe.
+    const cancelBoarding = createCancelBoarding({ store: new PrismaBoardingStore(db) });
+    await cancelBoarding(
+      { boardingId: confirmation.boardingId, reason: "Pasajero desistió del cruce" },
+      actor,
+    );
+    const spaceAfterCancel = await db.departureVehicleSpaceCapacity.findUniqueOrThrow({
+      where: { departureId_space: { departureId: departure.id, space: "CAR" } },
+    });
+    expect(spaceAfterCancel.occupied).toBe(0);
+
+    const suvConfirmation = await board()(
+      { qr: other.qr, mode: "VEHICLE", vehicleId: otherVehicle.id },
+      actor,
+    );
+    expect(suvConfirmation).toMatchObject({ fareCategory: "VEHICLE", amountCents: 2000 });
+    const spaceAfterSuv = await db.departureVehicleSpaceCapacity.findUniqueOrThrow({
+      where: { departureId_space: { departureId: departure.id, space: "CAR" } },
+    });
+    expect(spaceAfterSuv.occupied).toBe(1);
   });
 
   it("dos escaneos simultáneos del mismo pasajero con descuento solo otorgan un descuento y al volver a terminar el viaje se recupera", async () => {

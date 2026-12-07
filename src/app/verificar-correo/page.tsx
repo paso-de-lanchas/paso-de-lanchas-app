@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -35,7 +35,7 @@ async function VerifyEmailRedirect({ searchParams }: VerifyEmailPageProps): Prom
   }
 
   // Redirige a /login sin conservar el token en la URL final.
-  redirect(`/login?verificacion=${status}`);
+  redirect(`/login?verificacion=${status}`, RedirectType.replace);
 }
 
 export default function VerifyEmailPage(props: VerifyEmailPageProps) {

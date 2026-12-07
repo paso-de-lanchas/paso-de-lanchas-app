@@ -8,7 +8,6 @@ test("el superadmin registra una nueva embarcación y cambia su estado a manteni
 }) => {
   test.slow();
   const suffix = String(Date.now()).slice(-4);
-  const code = `E-${suffix}`;
   const name = `Lancha Prueba ${suffix}`;
   const registration = `VER-E2E-${suffix}`;
 
@@ -29,7 +28,9 @@ test("el superadmin registra una nueva embarcación y cambia su estado a manteni
   await page.getByRole("link", { name: /Registrar embarcación/i }).click();
   await expect(page).toHaveURL(/\/superadmin\/flota\/nueva/);
 
-  await page.getByLabel(/Código/i).fill(code);
+  const codeSelect = page.getByLabel(/Código/i);
+  const selectedCode = await codeSelect.inputValue();
+  expect(selectedCode).toMatch(/^L-\d{2}$/);
   await page.getByLabel(/Matrícula/i).fill(registration);
   await page.getByLabel(/Nombre de la embarcación/i).fill(name);
   await page.getByLabel(/Capacidad de pasajeros/i).fill("40");
@@ -38,7 +39,7 @@ test("el superadmin registra una nueva embarcación y cambia su estado a manteni
 
   // 3. Verificar que aparece en la lista de flota y abrir su detalle
   await expect(page).toHaveURL(/\/superadmin\/flota$/);
-  const row = page.locator("tr", { hasText: code });
+  const row = page.locator("tr", { hasText: selectedCode });
   await expect(row).toBeVisible();
   await expect(row).toContainText(name);
   await row.getByRole("link", { name: "Gestionar" }).click();

@@ -5,6 +5,7 @@ import { DomainError } from "@/domain/shared/domain-error";
 import { maskPhone } from "@/domain/shared/mask-contact";
 import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
 import type {
   CashRefundRecordInput,
@@ -37,9 +38,9 @@ const ACTIVE_DEPARTURE_STATUSES: DepartureStatus[] = [
 
 const departureInclude = {
   vehicleCapacity: {
-    orderBy: { vehicleTypeId: "asc" as const },
+    orderBy: { space: "asc" as const },
     select: {
-      vehicleTypeId: true,
+      space: true,
       capacity: true,
       occupied: true,
     },
@@ -67,7 +68,7 @@ function toDepartureRecord(row: {
   boardingClosedAt: Date | null;
   createdAt: Date;
   vehicleCapacity?: Array<{
-    vehicleTypeId: number;
+    space: VehicleSpace;
     capacity: number;
     occupied: number;
   }>;
@@ -93,7 +94,7 @@ function toDepartureRecord(row: {
     boardingClosedAt: row.boardingClosedAt,
     createdAt: row.createdAt,
     vehicleCapacities: (row.vehicleCapacity ?? []).map((vc) => ({
-      vehicleTypeId: vc.vehicleTypeId,
+      space: vc.space,
       capacity: vc.capacity,
       occupied: vc.occupied,
     })),
@@ -368,7 +369,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
             boardingStartedAt: data.boardingStartedAt,
             vehicleCapacity: {
               create: data.vehicleCapacities.map((vc) => ({
-                vehicleTypeId: vc.vehicleTypeId,
+                space: vc.space,
                 capacity: vc.capacity,
                 occupied: 0,
               })),
@@ -473,16 +474,16 @@ export class PrismaDepartureRepository implements DepartureRepository {
         drivers: {
           where: { unassignedAt: null },
           orderBy: { assignedAt: "desc" },
-          take: 1,
-          select: { driverId: true },
+          select: { driverId: true, activeSince: true },
         },
         vehicleCapacity: {
-          orderBy: { vehicleTypeId: "asc" },
-          select: { vehicleTypeId: true, capacity: true },
+          orderBy: { space: "asc" },
+          select: { space: true, capacity: true },
         },
       },
     });
     if (!vessel) return null;
+    const activeDriver = vessel.drivers.find((d) => d.activeSince !== null) ?? vessel.drivers[0];
     return {
       id: vessel.id,
       code: vessel.code,
@@ -490,7 +491,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
       kind: vessel.kind as VesselKind,
       status: vessel.status,
       passengerCapacity: vessel.passengerCapacity,
-      activeDriverId: vessel.drivers[0]?.driverId ?? null,
+      activeDriverId: activeDriver?.driverId ?? null,
       vehicleCapacities: vessel.vehicleCapacity,
     };
   }
@@ -503,30 +504,40 @@ export class PrismaDepartureRepository implements DepartureRepository {
         drivers: {
           where: { unassignedAt: null },
           orderBy: { assignedAt: "desc" },
-          take: 1,
-          select: { driverId: true },
+          select: { driverId: true, activeSince: true },
         },
         vehicleCapacity: {
-          orderBy: { vehicleTypeId: "asc" },
-          select: { vehicleTypeId: true, capacity: true },
+          orderBy: { space: "asc" },
+          select: { space: true, capacity: true },
         },
       },
     });
-    return vessels.map((vessel) => ({
-      id: vessel.id,
-      code: vessel.code,
-      name: vessel.name,
-      kind: vessel.kind as VesselKind,
-      status: vessel.status,
-      passengerCapacity: vessel.passengerCapacity,
-      activeDriverId: vessel.drivers[0]?.driverId ?? null,
-      vehicleCapacities: vessel.vehicleCapacity,
-    }));
+    return vessels.map((vessel) => {
+      const activeDriver = vessel.drivers.find((d) => d.activeSince !== null) ?? vessel.drivers[0];
+      return {
+        id: vessel.id,
+        code: vessel.code,
+        name: vessel.name,
+        kind: vessel.kind as VesselKind,
+        status: vessel.status,
+        passengerCapacity: vessel.passengerCapacity,
+        activeDriverId: activeDriver?.driverId ?? null,
+        vehicleCapacities: vessel.vehicleCapacity,
+      };
+    });
   }
 
   async isDriverAssignedToVessel(driverId: string, vesselId: string): Promise<boolean> {
     const row = await this.prisma.vesselDriver.findFirst({
       where: { driverId, vesselId, unassignedAt: null },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
+  async isDriverUsingVessel(driverId: string, vesselId: string): Promise<boolean> {
+    const row = await this.prisma.vesselDriver.findFirst({
+      where: { driverId, vesselId, unassignedAt: null, activeSince: { not: null } },
       select: { id: true },
     });
     return row !== null;
@@ -614,7 +625,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
             data.vehicleCapacities.length > 0
               ? {
                   create: data.vehicleCapacities.map((vc) => ({
-                    vehicleTypeId: vc.vehicleTypeId,
+                    space: vc.space,
                     capacity: vc.capacity,
                     occupied: 0,
                   })),
@@ -634,7 +645,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
     originDockId: string;
     destinationDockId: string;
     passengerCapacity: number;
-    vehicleCapacities: Array<{ vehicleTypeId: number; capacity: number }>;
+    vehicleCapacities: Array<{ space: VehicleSpace; capacity: number }>;
     startedAt: Date;
     confirmedById: string;
   }): Promise<DepartureRecord> {
@@ -702,7 +713,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
             params.vehicleCapacities.length > 0
               ? {
                   create: params.vehicleCapacities.map((vc) => ({
-                    vehicleTypeId: vc.vehicleTypeId,
+                    space: vc.space,
                     capacity: vc.capacity,
                     occupied: 0,
                   })),
@@ -723,7 +734,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
     dockId: string;
     destinationDockId: string;
     passengerCapacity: number;
-    vehicleCapacities: Array<{ vehicleTypeId: number; capacity: number }>;
+    vehicleCapacities: Array<{ space: VehicleSpace; capacity: number }>;
     declaredAt: Date;
   }): Promise<{ departure: DepartureRecord; cancelledPreviousId: string | null }> {
     return this.prisma.$transaction(async (tx) => {
@@ -818,7 +829,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
             params.vehicleCapacities.length > 0
               ? {
                   create: params.vehicleCapacities.map((vc) => ({
-                    vehicleTypeId: vc.vehicleTypeId,
+                    space: vc.space,
                     capacity: vc.capacity,
                     occupied: 0,
                   })),

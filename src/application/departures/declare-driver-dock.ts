@@ -55,6 +55,13 @@ export function createDeclareDriverDock(repo: DepartureRepository, clock: Clock)
       throw new DomainError("VESSEL_ACCESS_DENIED", "Esta embarcación no está asignada a ti.");
     }
 
+    if (repo.isDriverUsingVessel && !(await repo.isDriverUsingVessel(driverId, vessel.id))) {
+      throw new DomainError(
+        "VESSEL_NOT_IN_USE",
+        "Primero elige esta embarcación con «Usar esta embarcación».",
+      );
+    }
+
     const docks = await repo.listDocks();
     const originDock = docks.find((d) => d.id === dockId);
     if (!originDock) {

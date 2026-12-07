@@ -19,6 +19,7 @@ import { DomainError } from "@/domain/shared/domain-error";
 import { pickNextInQueue, reorderQueue } from "@/domain/departures/queue";
 import type { FareCategory, VesselKind } from "@/domain/fares/fare";
 import type { FareOption } from "@/domain/fares/fare-strategy";
+import type { VehicleSpace as VehicleSpaceKind } from "@/domain/fleet/vehicle-space";
 import { Money } from "@/domain/shared/money";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
@@ -50,6 +51,7 @@ interface LockedCancellationRow {
   cash_shift_id: string | null;
   seat_number: number;
   vehicle_type_id: number | null;
+  vehicle_space: VehicleSpaceKind | null;
   amount_charged: string;
   fare_category: FareCategory;
 }
@@ -79,7 +81,11 @@ export function toBoardingError(error: unknown): unknown {
       return new BoardingError("ALREADY_BOARDED", "El pasajero ya abordó esta embarcación.");
     }
   }
-  if (detail.includes("occupied_within_capacity") || detail.includes("dvc_occupied")) {
+  if (
+    detail.includes("occupied_within_capacity") ||
+    detail.includes("dvc_occupied") ||
+    detail.includes("departure_vehicle_space_capacity_occupied_check")
+  ) {
     return new BoardingError("DEPARTURE_FULL", "La embarcación ya está llena.");
   }
   return error;
@@ -252,11 +258,13 @@ export class PrismaBoardingStore
              d.occupied_seats, d.passenger_capacity, b.status::text AS boarding_status,
              b.passenger_id, s.id AS sale_id, s.payment_method::text AS payment_method,
              s.cash_shift_id, b.seat_number, f.vehicle_type_id,
+             vt.space::text AS vehicle_space,
              b.amount_charged::text AS amount_charged, b.fare_category::text AS fare_category
       FROM boardings b
       JOIN departures d ON d.id = b.departure_id
       JOIN sales s ON s.id = b.sale_id
       JOIN fares f ON f.id = b.fare_id
+      LEFT JOIN vehicle_types vt ON vt.id = f.vehicle_type_id
       WHERE b.id = ${boardingId}::uuid AND d.origin_dock_id = ${dockId}::uuid
       FOR UPDATE OF d, b, s`;
     const row = rows[0];
@@ -275,6 +283,7 @@ export class PrismaBoardingStore
       cashShiftId: row.cash_shift_id,
       seatNumber: Number(row.seat_number),
       vehicleTypeId: row.vehicle_type_id,
+      vehicleSpace: row.vehicle_space,
       amount: Money.fromPesos(row.amount_charged),
       fareCategory: row.fare_category,
     };
@@ -313,11 +322,11 @@ export class PrismaBoardingStore
       );
     }
 
-    if (boarding.vehicleTypeId !== null) {
-      const freedVehicleSpace = await tx.departureVehicleCapacity.updateMany({
+    if (boarding.vehicleSpace !== null) {
+      const freedVehicleSpace = await tx.departureVehicleSpaceCapacity.updateMany({
         where: {
           departureId: boarding.departureId,
-          vehicleTypeId: boarding.vehicleTypeId,
+          space: boarding.vehicleSpace,
           occupied: { gt: 0 },
         },
         data: { occupied: { decrement: 1 } },
@@ -464,22 +473,23 @@ export class PrismaBoardingStore
         brand: true,
         model: true,
         color: true,
-        vehicleType: { select: { id: true, name: true } },
+        vehicleType: { select: { id: true, name: true, space: true } },
       },
     });
     return vehicles.map((v) => ({
       id: v.id,
       vehicleTypeId: v.vehicleType.id,
       vehicleTypeName: v.vehicleType.name,
+      vehicleSpace: v.vehicleType.space,
       plate: v.plate,
       color: v.color,
       description: `${v.brand} ${v.model} ${v.color}`,
     }));
   }
 
-  async getVehicleSpace(tx: Tx, departureId: string, vehicleTypeId: number) {
-    return tx.departureVehicleCapacity.findUnique({
-      where: { departureId_vehicleTypeId: { departureId, vehicleTypeId } },
+  async getVehicleSpace(tx: Tx, departureId: string, space: VehicleSpaceKind) {
+    return tx.departureVehicleSpaceCapacity.findUnique({
+      where: { departureId_space: { departureId, space } },
       select: { capacity: true, occupied: true },
     });
   }
@@ -491,12 +501,14 @@ export class PrismaBoardingStore
         validFrom: { lte: at },
         OR: [{ validTo: null }, { validTo: { gt: at } }],
       },
+      include: { vehicleType: { select: { space: true } } },
     });
     return rows.map((row) => ({
       id: row.id,
       vesselKind: row.vesselKind,
       category: row.category,
       vehicleTypeId: row.vehicleTypeId,
+      vehicleSpace: row.vehicleType?.space ?? null,
       amount: Money.fromPesos(row.amount),
       validFrom: row.validFrom,
       validTo: row.validTo,
@@ -577,7 +589,12 @@ export class PrismaBoardingStore
 
   async occupySeat(
     tx: Tx,
-    input: { departureId: string; vehicleTypeId: number | null; closeWhenFull: boolean; at: Date },
+    input: {
+      departureId: string;
+      vehicleSpace: VehicleSpaceKind | null;
+      closeWhenFull: boolean;
+      at: Date;
+    },
   ): Promise<OccupySeatResult> {
     const departure = await tx.departure.update({
       where: { id: input.departureId },
@@ -589,12 +606,12 @@ export class PrismaBoardingStore
       select: { originDockId: true, vesselKind: true },
     });
 
-    if (input.vehicleTypeId !== null) {
-      await tx.departureVehicleCapacity.update({
+    if (input.vehicleSpace !== null) {
+      await tx.departureVehicleSpaceCapacity.update({
         where: {
-          departureId_vehicleTypeId: {
+          departureId_space: {
             departureId: input.departureId,
-            vehicleTypeId: input.vehicleTypeId,
+            space: input.vehicleSpace,
           },
         },
         data: { occupied: { increment: 1 } },

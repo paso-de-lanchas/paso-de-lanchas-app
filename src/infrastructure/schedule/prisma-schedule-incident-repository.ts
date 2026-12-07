@@ -59,6 +59,14 @@ export class PrismaScheduleIncidentRepository implements ScheduleRepository, Inc
           where: { id: params.vesselId },
           data: { status: "MAINTENANCE" },
         });
+        await client.vesselDriver.updateMany({
+          where: {
+            vesselId: params.vesselId,
+            unassignedAt: null,
+            activeSince: { not: null },
+          },
+          data: { activeSince: null },
+        });
       },
 
       createIncident: async (

@@ -100,7 +100,7 @@ export class PrismaDriverRepository implements DriverRepository {
         unassignedAt: null,
         ...(driverId ? { driverId } : {}),
       },
-      data: { unassignedAt },
+      data: { unassignedAt, activeSince: null },
     });
 
     if (result.count === 0) {
@@ -195,6 +195,7 @@ export class PrismaDriverRepository implements DriverRepository {
         vesselName: vessel?.name ?? "Embarcación",
         assignedAt: a.assignedAt,
         unassignedAt: a.unassignedAt,
+        inUse: a.unassignedAt === null && a.activeSince !== null,
       });
       byDriver.set(a.driverId, list);
     }
@@ -234,6 +235,7 @@ export class PrismaDriverRepository implements DriverRepository {
           vesselCode: item.vesselCode,
           vesselName: item.vesselName,
           assignedAt: item.assignedAt,
+          inUse: item.inUse ?? false,
         }));
 
       return {

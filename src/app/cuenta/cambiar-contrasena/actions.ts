@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 
 import type { ChangePasswordField } from "@/application/auth/change-password";
 import { InputError } from "@/application/shared/input-error";
@@ -32,5 +32,5 @@ export async function changePasswordAction(
     throw error;
   }
   // redirect() funciona lanzando una excepción: va fuera del try.
-  redirect(home);
+  redirect(home, RedirectType.replace);
 }

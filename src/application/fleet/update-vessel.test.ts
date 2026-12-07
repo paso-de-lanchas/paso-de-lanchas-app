@@ -28,7 +28,6 @@ describe("createUpdateVessel", () => {
       })),
       findById: vi.fn().mockResolvedValue(existingVessel),
       list: vi.fn(),
-      listVehicleTypes: vi.fn(),
     };
 
     const updateVessel = createUpdateVessel(repo);
@@ -52,7 +51,6 @@ describe("createUpdateVessel", () => {
       update: vi.fn(),
       findById: vi.fn().mockResolvedValue(null),
       list: vi.fn(),
-      listVehicleTypes: vi.fn(),
     };
 
     const updateVessel = createUpdateVessel(repo);
@@ -65,5 +63,49 @@ describe("createUpdateVessel", () => {
         passengerCapacity: 20,
       }),
     ).rejects.toThrow(DomainError);
+  });
+
+  it("permite conservar un código antiguo si no cambia, pero exige patrón al cambiar código o tipo", async () => {
+    const legacyVessel: VesselDetail = { ...existingVessel, code: "LEGACY-1" };
+    const repo: VesselRepository = {
+      create: vi.fn(),
+      update: vi.fn(async (data) => ({ ...legacyVessel, ...data, vehicleCapacities: [] })),
+      findById: vi.fn().mockResolvedValue(legacyVessel),
+      list: vi.fn(),
+    };
+    const updateVessel = createUpdateVessel(repo);
+
+    // Sin cambiar código ni tipo: permitido
+    await expect(
+      updateVessel("vessel-1", {
+        code: "LEGACY-1",
+        name: "Lancha antigua",
+        kind: "BOAT",
+        registration: "VER-101",
+        passengerCapacity: 24,
+      }),
+    ).resolves.toBeDefined();
+
+    // Cambiando código a uno fuera de patrón: rechazado
+    await expect(
+      updateVessel("vessel-1", {
+        code: "OTRO-1",
+        name: "Lancha antigua",
+        kind: "BOAT",
+        registration: "VER-101",
+        passengerCapacity: 24,
+      }),
+    ).rejects.toThrow(expect.objectContaining({ code: "INVALID_VESSEL_CODE" }));
+
+    // Cambiando tipo a FERRY con código de lancha: rechazado
+    await expect(
+      updateVessel("vessel-1", {
+        code: "L-01",
+        name: "Ahora transbordador",
+        kind: "FERRY",
+        registration: "VER-101",
+        passengerCapacity: 40,
+      }),
+    ).rejects.toThrow(expect.objectContaining({ code: "INVALID_VESSEL_CODE" }));
   });
 });

@@ -92,7 +92,7 @@ async function cleanDemoData() {
   // Solo turnos sin movimientos: las recargas en efectivo de las pruebas apuntan a su turno
   // (FK Restrict) y no se borran aquí, así que esos turnos se conservan.
   await prisma.cashShift.deleteMany({ where: { transactions: { none: {} }, sales: { none: {} } } });
-  await prisma.departureVehicleCapacity.deleteMany({});
+  await prisma.departureVehicleSpaceCapacity.deleteMany({});
   await prisma.departure.deleteMany({});
   await prisma.announcement.deleteMany({});
   await prisma.notification.deleteMany({});
@@ -175,7 +175,7 @@ async function ensureDemoScenario() {
     where: { code: { in: ["L-01", "L-02", "T-01"] } },
     include: {
       drivers: { where: { unassignedAt: null }, take: 1 },
-      vehicleCapacity: { include: { vehicleType: true } },
+      vehicleCapacity: true,
     },
   });
 
@@ -196,6 +196,18 @@ async function ensureDemoScenario() {
 
   if (!l01Driver || !l02Driver || !t01Driver) {
     throw new Error("Faltan choferes asignados en el seed. Corre primero `npm run db:seed`.");
+  }
+
+  // Asegura que las embarcaciones del seed queden "en uso" por sus choferes en la demo.
+  const demoNow = new Date();
+  for (const v of [l01, l02, t01]) {
+    const assignment = v.drivers[0];
+    if (assignment && !assignment.activeSince) {
+      await prisma.vesselDriver.update({
+        where: { id: assignment.id },
+        data: { activeSince: demoNow },
+      });
+    }
   }
 
   await seedAnnouncementsAndNotifications(adminCoa.id, passenger.id);
@@ -494,14 +506,9 @@ async function ensureDemoScenario() {
       boardingStartedAt: new Date(now.getTime() - 5 * 60_000),
       vehicleCapacity: {
         create: t01.vehicleCapacity.map((vc) => ({
-          vehicleTypeId: vc.vehicleTypeId,
+          space: vc.space,
           capacity: vc.capacity,
-          occupied:
-            vc.vehicleType.name === "Automóvil"
-              ? Math.min(7, vc.capacity)
-              : vc.vehicleType.name === "Motocicleta"
-                ? Math.min(4, vc.capacity)
-                : Math.min(2, vc.capacity),
+          occupied: vc.space === "CAR" ? Math.min(7, vc.capacity) : Math.min(4, vc.capacity),
         })),
       },
     },

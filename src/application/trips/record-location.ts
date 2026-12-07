@@ -15,7 +15,7 @@ export interface RecordLocationCommand {
 }
 
 export function createRecordLocation(
-  trips: Pick<TripRepository, "findDeparture" | "isDriverAssignedToVessel">,
+  trips: Pick<TripRepository, "findDeparture" | "isDriverAssignedToVessel" | "isDriverUsingVessel">,
   store: LocationStore,
   clock: Clock,
 ) {
@@ -37,6 +37,16 @@ export function createRecordLocation(
     }
     if (!(await trips.isDriverAssignedToVessel(command.driverId, departure.vesselId))) {
       throw new DomainError("VESSEL_ACCESS_DENIED", "Esta embarcación no está asignada a ti.");
+    }
+    if (
+      departure.driverId !== command.driverId &&
+      trips.isDriverUsingVessel &&
+      !(await trips.isDriverUsingVessel(command.driverId, departure.vesselId))
+    ) {
+      throw new DomainError(
+        "VESSEL_NOT_IN_USE",
+        "Primero elige esta embarcación con «Usar esta embarcación».",
+      );
     }
     // RF-074: al terminar el viaje (o antes de iniciarlo) no se guarda ubicación.
     if (departure.status !== "IN_TRANSIT" || !departure.departedAt) {

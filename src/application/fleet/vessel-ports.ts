@@ -1,20 +1,16 @@
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VehicleCapacityInput, VesselKind, VesselStatus } from "@/domain/fleet/vessel";
 
-export interface VehicleTypeOption {
-  id: number;
-  name: string;
-  active: boolean;
-}
-
 export interface VesselVehicleCapacityDetail {
-  vehicleTypeId: number;
-  vehicleTypeName: string;
+  space: VehicleSpace;
+  label: string;
   capacity: number;
 }
 
 export interface VesselAssignedDriver {
   id: string;
   fullName: string;
+  inUse?: boolean;
 }
 
 export type VesselActiveDepartureStatus = "QUEUED" | "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
@@ -32,6 +28,7 @@ export interface VesselDetail {
   createdAt: Date;
   vehicleCapacities: VesselVehicleCapacityDetail[];
   assignedDrivers?: VesselAssignedDriver[];
+  inUseByName?: string | null;
   activeDepartureStatus?: VesselActiveDepartureStatus | null;
 }
 
@@ -60,5 +57,5 @@ export interface VesselRepository {
   update(data: UpdateVesselData): Promise<VesselDetail>;
   findById(id: string): Promise<VesselDetail | null>;
   list(filters?: VesselFilters): Promise<VesselDetail[]>;
-  listVehicleTypes(): Promise<VehicleTypeOption[]>;
+  listUsedCodes?(): Promise<string[]>;
 }

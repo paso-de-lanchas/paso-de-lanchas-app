@@ -18,7 +18,7 @@ export interface TopUpLimitsView {
   maximum: { cents: number; decimal: string; label: string };
 }
 
-const QUICK_AMOUNTS_PESOS = [20, 50, 100, 200] as const;
+const QUICK_AMOUNTS_PESOS = [1, 5, 10, 20, 50, 100] as const;
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
@@ -81,7 +81,7 @@ export function TopUpForm({
         </h2>
 
         {quickOptions.length > 0 && (
-          <div role="group" aria-label="Montos rápidos" className="grid grid-cols-2 gap-2.5">
+          <div role="group" aria-label="Montos rápidos" className="grid grid-cols-3 gap-2.5">
             {quickOptions.map((pesos) => {
               const cents = pesos * 100;
               const isSelected = amountCents === cents;

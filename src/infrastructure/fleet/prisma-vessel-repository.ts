@@ -3,12 +3,12 @@ import { DomainError } from "@/domain/shared/domain-error";
 import type {
   CreateVesselData,
   UpdateVesselData,
-  VehicleTypeOption,
   VesselActiveDepartureStatus,
   VesselDetail,
   VesselFilters,
   VesselRepository,
 } from "@/application/fleet/vessel-ports";
+import { vehicleSpaceLabel, type VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind, VesselStatus } from "@/domain/fleet/vessel";
 
 function mapPrismaError(error: unknown): never {
@@ -52,17 +52,18 @@ function toVesselDetail(row: {
   status: string;
   createdAt: Date;
   vehicleCapacity: Array<{
-    vehicleTypeId: number;
+    space: VehicleSpace;
     capacity: number;
-    vehicleType: { name: string };
   }>;
   drivers?: Array<{
+    activeSince: Date | null;
     driver: { id: string; fullName: string };
   }>;
   departures?: Array<{
     status: string;
   }>;
 }): VesselDetail {
+  const activeDriver = row.drivers?.find((d) => d.activeSince !== null);
   return {
     id: row.id,
     code: row.code,
@@ -75,14 +76,16 @@ function toVesselDetail(row: {
     status: row.status as VesselStatus,
     createdAt: row.createdAt,
     vehicleCapacities: row.vehicleCapacity.map((vc) => ({
-      vehicleTypeId: vc.vehicleTypeId,
-      vehicleTypeName: vc.vehicleType.name,
+      space: vc.space,
+      label: vehicleSpaceLabel(vc.space),
       capacity: vc.capacity,
     })),
     assignedDrivers: row.drivers?.map((d) => ({
       id: d.driver.id,
       fullName: d.driver.fullName,
+      inUse: d.activeSince !== null,
     })),
+    inUseByName: activeDriver?.driver.fullName ?? null,
     activeDepartureStatus:
       (row.departures?.[0]?.status as VesselActiveDepartureStatus | undefined) ?? null,
   };
@@ -106,7 +109,7 @@ export class PrismaVesselRepository implements VesselRepository {
             data.kind === "FERRY" && data.vehicleCapacities.length > 0
               ? {
                   create: data.vehicleCapacities.map((vc) => ({
-                    vehicleTypeId: vc.vehicleTypeId,
+                    space: vc.space,
                     capacity: vc.capacity,
                   })),
                 }
@@ -114,8 +117,8 @@ export class PrismaVesselRepository implements VesselRepository {
         },
         include: {
           vehicleCapacity: {
-            include: { vehicleType: { select: { name: true } } },
-            orderBy: { vehicleTypeId: "asc" },
+            select: { space: true, capacity: true },
+            orderBy: { space: "asc" },
           },
         },
       });
@@ -129,7 +132,7 @@ export class PrismaVesselRepository implements VesselRepository {
   async update(data: UpdateVesselData): Promise<VesselDetail> {
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
-        await tx.vesselVehicleCapacity.deleteMany({
+        await tx.vesselVehicleSpaceCapacity.deleteMany({
           where: { vesselId: data.id },
         });
 
@@ -147,7 +150,7 @@ export class PrismaVesselRepository implements VesselRepository {
               data.kind === "FERRY" && data.vehicleCapacities.length > 0
                 ? {
                     create: data.vehicleCapacities.map((vc) => ({
-                      vehicleTypeId: vc.vehicleTypeId,
+                      space: vc.space,
                       capacity: vc.capacity,
                     })),
                   }
@@ -155,8 +158,8 @@ export class PrismaVesselRepository implements VesselRepository {
           },
           include: {
             vehicleCapacity: {
-              include: { vehicleType: { select: { name: true } } },
-              orderBy: { vehicleTypeId: "asc" },
+              select: { space: true, capacity: true },
+              orderBy: { space: "asc" },
             },
           },
         });
@@ -173,12 +176,12 @@ export class PrismaVesselRepository implements VesselRepository {
       where: { id },
       include: {
         vehicleCapacity: {
-          include: { vehicleType: { select: { name: true } } },
-          orderBy: { vehicleTypeId: "asc" },
+          select: { space: true, capacity: true },
+          orderBy: { space: "asc" },
         },
         drivers: {
           where: { unassignedAt: null },
-          select: { driver: { select: { id: true, fullName: true } } },
+          select: { activeSince: true, driver: { select: { id: true, fullName: true } } },
         },
         departures: {
           where: { status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED", "IN_TRANSIT"] } },
@@ -201,12 +204,12 @@ export class PrismaVesselRepository implements VesselRepository {
       orderBy: [{ code: "asc" }],
       include: {
         vehicleCapacity: {
-          include: { vehicleType: { select: { name: true } } },
-          orderBy: { vehicleTypeId: "asc" },
+          select: { space: true, capacity: true },
+          orderBy: { space: "asc" },
         },
         drivers: {
           where: { unassignedAt: null },
-          select: { driver: { select: { id: true, fullName: true } } },
+          select: { activeSince: true, driver: { select: { id: true, fullName: true } } },
         },
         departures: {
           where: { status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED", "IN_TRANSIT"] } },
@@ -220,11 +223,10 @@ export class PrismaVesselRepository implements VesselRepository {
     return vessels.map(toVesselDetail);
   }
 
-  async listVehicleTypes(): Promise<VehicleTypeOption[]> {
-    return this.prisma.vehicleType.findMany({
-      where: { active: true },
-      orderBy: { id: "asc" },
-      select: { id: true, name: true, active: true },
+  async listUsedCodes(): Promise<string[]> {
+    const rows = await this.prisma.vessel.findMany({
+      select: { code: true },
     });
+    return rows.map((row) => row.code);
   }
 }

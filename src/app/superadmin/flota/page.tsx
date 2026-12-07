@@ -281,7 +281,7 @@ async function FlotaContent({ searchParams }: FlotaPageProps) {
                         <p className="text-ink-muted mt-0.5 text-xs">
                           {vessel.vehicleCapacities
                             .filter((vc) => vc.capacity > 0)
-                            .map((vc) => `${vc.vehicleTypeName}: ${vc.capacity}`)
+                            .map((vc) => `${vc.label}: ${vc.capacity}`)
                             .join(" · ") || "Sin vehículos configurados"}
                         </p>
                       ) : null}
@@ -292,6 +292,11 @@ async function FlotaContent({ searchParams }: FlotaPageProps) {
                           ? drivers.map((d) => d.fullName).join(", ")
                           : "Sin chofer asignado"}
                       </p>
+                      {vessel.inUseByName ? (
+                        <span className="bg-brand/10 text-brand mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold">
+                          En uso por {vessel.inUseByName}
+                        </span>
+                      ) : null}
                       {opBadge ? (
                         <span
                           className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${opBadge.style}`}

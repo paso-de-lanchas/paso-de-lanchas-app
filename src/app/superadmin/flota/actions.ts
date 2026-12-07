@@ -8,6 +8,7 @@ import { createChangeVesselStatus } from "@/application/fleet/change-vessel-stat
 import { createCreateVessel } from "@/application/fleet/create-vessel";
 import { createUpdateVessel } from "@/application/fleet/update-vessel";
 import { isSafeStoragePathname } from "@/domain/files/image-validation";
+import { isVehicleSpace, type VehicleSpace } from "@/domain/fleet/vehicle-space";
 import { VESSEL_KINDS, type VesselKind } from "@/domain/fleet/vessel";
 import { VESSEL_STATUSES, type VesselStatus } from "@/domain/fleet/vessel-status";
 import { DomainError } from "@/domain/shared/domain-error";
@@ -36,24 +37,24 @@ function readUploadedPhoto(formData: FormData): File | null {
 function parseVehicleCapacities(
   formData: FormData,
   kind: VesselKind,
-): Array<{ vehicleTypeId: number; capacity: number }> {
+): Array<{ space: VehicleSpace; capacity: number }> {
   if (kind !== "FERRY") {
     return [];
   }
 
-  const capacities: Array<{ vehicleTypeId: number; capacity: number }> = [];
+  const capacities: Array<{ space: VehicleSpace; capacity: number }> = [];
 
   for (const [key, rawValue] of formData.entries()) {
     if (!key.startsWith("vehicleCapacity_")) continue;
 
-    const vehicleTypeId = Number(key.replace("vehicleCapacity_", ""));
-    if (!Number.isInteger(vehicleTypeId) || vehicleTypeId <= 0) continue;
+    const space = key.replace("vehicleCapacity_", "");
+    if (!isVehicleSpace(space)) continue;
 
     const rawText = String(rawValue).trim();
     const capacity = rawText === "" ? 0 : Number(rawText);
 
     capacities.push({
-      vehicleTypeId,
+      space,
       capacity,
     });
   }

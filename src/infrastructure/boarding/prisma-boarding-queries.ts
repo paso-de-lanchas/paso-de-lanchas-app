@@ -10,6 +10,7 @@ import {
   type PassengerDepartureStatus,
 } from "@/domain/boarding/passenger-trip-status";
 import { estimateDeparture } from "@/domain/passenger-info/eta";
+import { vehicleSpaceLabel } from "@/domain/fleet/vehicle-space";
 import { Money } from "@/domain/shared/money";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/infrastructure/db/prisma";
@@ -38,8 +39,8 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           vessel: { select: { name: true, kind: true } },
           destinationDock: { select: { name: true } },
           vehicleCapacity: {
-            select: { capacity: true, occupied: true, vehicleType: { select: { name: true } } },
-            orderBy: { vehicleTypeId: "asc" },
+            select: { space: true, capacity: true, occupied: true },
+            orderBy: { space: "asc" },
           },
         },
       });
@@ -52,7 +53,8 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         passengerCapacity: departure.passengerCapacity,
         occupiedSeats: departure.occupiedSeats,
         vehicleSpaces: departure.vehicleCapacity.map((v) => ({
-          vehicleTypeName: v.vehicleType.name,
+          space: v.space,
+          label: vehicleSpaceLabel(v.space),
           capacity: v.capacity,
           occupied: v.occupied,
         })),

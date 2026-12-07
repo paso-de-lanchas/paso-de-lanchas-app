@@ -5,6 +5,7 @@ import {
   VESSEL_VEHICLE_CAPACITY_MAX,
   VESSEL_VEHICLE_CAPACITY_MIN,
 } from "@/domain/shared/input-limits";
+import { isVehicleSpace, type VehicleSpace } from "./vehicle-space";
 
 export const VESSEL_KINDS = ["BOAT", "FERRY"] as const;
 export type VesselKind = (typeof VESSEL_KINDS)[number];
@@ -13,7 +14,7 @@ export const VESSEL_STATUSES = ["ACTIVE", "MAINTENANCE", "SEIZED", "OUT_OF_SERVI
 export type VesselStatus = (typeof VESSEL_STATUSES)[number];
 
 export interface VehicleCapacityInput {
-  vehicleTypeId: number;
+  space: VehicleSpace;
   capacity: number;
 }
 
@@ -69,9 +70,12 @@ export function validateVesselRules(input: ValidateVesselRulesInput): {
     );
   }
 
-  const seen = new Set<number>();
+  const seen = new Set<VehicleSpace>();
   const vehicleCapacities: VehicleCapacityInput[] = [];
   for (const item of rawCapacities) {
+    if (!isVehicleSpace(item.space)) {
+      throw new DomainError("INVALID_VEHICLE_SPACE", "El espacio de vehículos no es válido.");
+    }
     if (
       !Number.isInteger(item.capacity) ||
       item.capacity < VESSEL_VEHICLE_CAPACITY_MIN ||
@@ -79,19 +83,19 @@ export function validateVesselRules(input: ValidateVesselRulesInput): {
     ) {
       throw new DomainError(
         "INVALID_VEHICLE_CAPACITY",
-        `La capacidad por tipo de vehículo debe estar entre ${VESSEL_VEHICLE_CAPACITY_MIN} y ${VESSEL_VEHICLE_CAPACITY_MAX}.`,
+        `La capacidad de vehículos debe estar entre ${VESSEL_VEHICLE_CAPACITY_MIN} y ${VESSEL_VEHICLE_CAPACITY_MAX}.`,
       );
     }
-    if (seen.has(item.vehicleTypeId)) {
+    if (seen.has(item.space)) {
       throw new DomainError(
-        "DUPLICATE_VEHICLE_TYPE_CAPACITY",
-        "No se puede repetir el mismo tipo de vehículo.",
+        "DUPLICATE_VEHICLE_SPACE_CAPACITY",
+        "No se puede repetir el mismo espacio de vehículos.",
       );
     }
-    seen.add(item.vehicleTypeId);
+    seen.add(item.space);
     if (input.kind === "FERRY") {
       vehicleCapacities.push({
-        vehicleTypeId: item.vehicleTypeId,
+        space: item.space,
         capacity: item.capacity,
       });
     }

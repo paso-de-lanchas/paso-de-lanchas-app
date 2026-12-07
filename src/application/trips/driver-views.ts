@@ -47,6 +47,8 @@ export interface DriverVesselView {
   color: string | null;
   passengerCapacity: number;
   status: VesselStatus;
+  inUseByMe: boolean;
+  inUseByOtherName: string | null;
   availableSeats: number | null;
   canRequestStart: boolean;
   hasPendingStartRequest: boolean;
@@ -85,6 +87,8 @@ export function toDriverVesselView(vessel: MyVessel): DriverVesselView {
     color: vessel.color,
     passengerCapacity: vessel.passengerCapacity,
     status: vessel.status,
+    inUseByMe: vessel.inUseByMe ?? false,
+    inUseByOtherName: vessel.inUseByOtherName ?? null,
     availableSeats: vessel.availableSeats,
     canRequestStart: vessel.canRequestStart,
     hasPendingStartRequest: vessel.hasPendingStartRequest,

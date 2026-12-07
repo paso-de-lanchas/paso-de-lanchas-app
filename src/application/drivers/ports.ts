@@ -35,6 +35,7 @@ export interface DriverSummary {
     vesselCode: string;
     vesselName: string;
     assignedAt: Date;
+    inUse?: boolean;
   }>;
   assignmentHistory: Array<{
     id: string;
@@ -43,6 +44,7 @@ export interface DriverSummary {
     vesselName: string;
     assignedAt: Date;
     unassignedAt: Date | null;
+    inUse?: boolean;
   }>;
 }
 

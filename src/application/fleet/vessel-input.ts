@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { isSafeStoragePathname } from "@/domain/files/image-validation";
+import { VEHICLE_SPACES } from "@/domain/fleet/vehicle-space";
 import { VESSEL_KINDS, VESSEL_STATUSES } from "@/domain/fleet/vessel";
 import {
   VESSEL_CODE_MAX_LENGTH,
@@ -15,14 +16,14 @@ import {
 import { shortTextSchema } from "@/domain/shared/validators";
 
 export const vehicleCapacitySchema = z.object({
-  vehicleTypeId: z.number().int().positive(),
+  space: z.enum(VEHICLE_SPACES),
   capacity: z
     .number()
     .int("La capacidad vehicular debe ser un número entero.")
     .min(VESSEL_VEHICLE_CAPACITY_MIN, "La capacidad vehicular no puede ser negativa.")
     .max(
       VESSEL_VEHICLE_CAPACITY_MAX,
-      `La capacidad por tipo de vehículo no puede exceder ${VESSEL_VEHICLE_CAPACITY_MAX}.`,
+      `La capacidad de vehículos no puede exceder ${VESSEL_VEHICLE_CAPACITY_MAX}.`,
     ),
 });
 

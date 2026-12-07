@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 
-import { applyCredit, applyDebit, validateTopUpAmount } from "./wallet";
+import { applyCredit, applyDebit, DEFAULT_TOP_UP_LIMITS, validateTopUpAmount } from "./wallet";
 
 describe("wallet domain rules", () => {
   it("applies credits and debits with exact cent values", () => {
@@ -29,10 +29,11 @@ describe("wallet domain rules", () => {
   });
 
   it("accepts inclusive top-up limits and rejects values outside them", () => {
-    const limits = { min: Money.fromPesos("10"), max: Money.fromPesos("2000") };
-    expect(() => validateTopUpAmount(Money.fromPesos("10"), limits)).not.toThrow();
+    expect(DEFAULT_TOP_UP_LIMITS.min.cents).toBe(100);
+    const limits = { min: Money.fromPesos("1"), max: Money.fromPesos("2000") };
+    expect(() => validateTopUpAmount(Money.fromPesos("1"), limits)).not.toThrow();
     expect(() => validateTopUpAmount(Money.fromPesos("2000"), limits)).not.toThrow();
-    expect(() => validateTopUpAmount(Money.fromPesos("9.99"), limits)).toThrow(
+    expect(() => validateTopUpAmount(Money.fromPesos("0.99"), limits)).toThrow(
       expect.objectContaining({ code: "TOPUP_BELOW_MINIMUM" }),
     );
     expect(() => validateTopUpAmount(Money.fromPesos("2000.01"), limits)).toThrow(

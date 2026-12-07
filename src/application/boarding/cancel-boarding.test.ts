@@ -24,6 +24,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     cashShiftId: null,
     seatNumber: 2,
     vehicleTypeId: null,
+    vehicleSpace: null,
     amount: Money.fromPesos("12.50"),
     fareCategory: "GENERAL",
   };

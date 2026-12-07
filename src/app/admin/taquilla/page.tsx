@@ -156,7 +156,7 @@ async function TaquillaContent({ searchParams }: { searchParams: SearchParamsPro
                     {boarding.vehicleSpaces.length > 0 && (
                       <p className="text-ink-muted mt-0.5 text-xs">
                         {boarding.vehicleSpaces
-                          .map((v) => `${v.vehicleTypeName}: ${v.occupied}/${v.capacity}`)
+                          .map((v) => `${v.label} ${v.occupied}/${v.capacity}`)
                           .join(" · ")}
                       </p>
                     )}

@@ -80,11 +80,14 @@ async function main() {
     data: { status: "CANCELLED", queuePosition: null, cancelReason: "Limpieza de prueba E2E" },
   });
 
+  const now = new Date();
   await prisma.vesselDriver.updateMany({
     where: { OR: [{ vesselId: vessel.id }, { driverId: driver.id }], unassignedAt: null },
-    data: { unassignedAt: new Date() },
+    data: { unassignedAt: now, activeSince: null },
   });
-  await prisma.vesselDriver.create({ data: { vesselId: vessel.id, driverId: driver.id } });
+  await prisma.vesselDriver.create({
+    data: { vesselId: vessel.id, driverId: driver.id, activeSince: now },
+  });
 
   // Coatzacoalcos debe poder abrir abordaje para FLUJO-01.
   await prisma.departure.updateMany({

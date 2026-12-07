@@ -17,6 +17,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { HomeBackGuard } from "@/components/navigation/home-back-guard";
 import {
   SkeletonCard,
   SkeletonHeader,
@@ -466,6 +467,7 @@ async function SuperadminDashboard() {
           </section>
         </div>
       </div>
+      <HomeBackGuard />
     </main>
   );
 }

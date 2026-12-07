@@ -1,4 +1,5 @@
 import type { DiscountRequestStatus, DiscountType } from "@/domain/account/discount";
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { Money } from "@/domain/shared/money";
 
 import type { FareCategory, VesselKind } from "./fare";
@@ -8,6 +9,7 @@ export interface FareOption {
   vesselKind: VesselKind;
   category: FareCategory;
   vehicleTypeId: number | null;
+  vehicleSpace?: VehicleSpace | null;
   amount: Money;
   validFrom: Date;
   validTo: Date | null;
@@ -29,6 +31,7 @@ export interface ResolvedFare {
   vesselKind: VesselKind;
   category: FareCategory;
   vehicleTypeId: number | null;
+  vehicleSpace?: VehicleSpace | null;
   amount: Money;
 }
 

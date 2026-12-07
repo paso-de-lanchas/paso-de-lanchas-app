@@ -1,5 +1,6 @@
 import type { AuditEntry } from "@/application/shared/ports";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
 
 export interface DockSummary {
@@ -17,13 +18,13 @@ export interface EligibleVessel {
   passengerCapacity: number;
   activeDriverId: string | null;
   vehicleCapacities: Array<{
-    vehicleTypeId: number;
+    space: VehicleSpace;
     capacity: number;
   }>;
 }
 
 export interface DepartureVehicleCapacityRecord {
-  vehicleTypeId: number;
+  space: VehicleSpace;
   capacity: number;
   occupied: number;
 }
@@ -78,7 +79,7 @@ export interface CreateDepartureData {
   arrivalConfirmedById?: string | null;
   boardingStartedAt: Date | null;
   vehicleCapacities: Array<{
-    vehicleTypeId: number;
+    space: VehicleSpace;
     capacity: number;
   }>;
 }
@@ -199,6 +200,7 @@ export interface DepartureRepository {
   findEligibleVessel(vesselId: string): Promise<EligibleVessel | null>;
   listEligibleVessels(): Promise<EligibleVessel[]>;
   isDriverAssignedToVessel?(driverId: string, vesselId: string): Promise<boolean>;
+  isDriverUsingVessel?(driverId: string, vesselId: string): Promise<boolean>;
   listDeparturesByDock(dockId: string): Promise<DepartureRecord[]>;
   findActiveDepartureByVessel(vesselId: string): Promise<DepartureRecord | null>;
   findDepartureById(departureId: string): Promise<DepartureRecord | null>;
@@ -214,7 +216,7 @@ export interface DepartureRepository {
     originDockId: string;
     destinationDockId: string;
     passengerCapacity: number;
-    vehicleCapacities: Array<{ vehicleTypeId: number; capacity: number }>;
+    vehicleCapacities: Array<{ space: VehicleSpace; capacity: number }>;
     startedAt: Date;
     confirmedById: string;
   }): Promise<DepartureRecord>;
@@ -225,7 +227,7 @@ export interface DepartureRepository {
     dockId: string;
     destinationDockId: string;
     passengerCapacity: number;
-    vehicleCapacities: Array<{ vehicleTypeId: number; capacity: number }>;
+    vehicleCapacities: Array<{ space: VehicleSpace; capacity: number }>;
     declaredAt: Date;
   }): Promise<{ departure: DepartureRecord; cancelledPreviousId: string | null }>;
   confirmArrivalInTx?(params: {

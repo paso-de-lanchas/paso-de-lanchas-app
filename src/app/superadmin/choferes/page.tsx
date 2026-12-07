@@ -206,9 +206,20 @@ async function DriversListContent({ searchParams }: ChoferesPageProps) {
                           {driver.activeAssignments.map((a) => (
                             <span
                               key={a.id}
-                              className="bg-surface text-ink border-line rounded-lg border px-2 py-0.5 font-semibold"
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 font-semibold ${
+                                a.inUse
+                                  ? "border-brand/40 bg-brand/10 text-brand"
+                                  : "bg-surface text-ink border-line"
+                              }`}
                             >
-                              {a.vesselCode} · {a.vesselName}
+                              <span>
+                                {a.vesselCode} · {a.vesselName}
+                              </span>
+                              {a.inUse ? (
+                                <span className="bg-brand rounded-full px-1.5 py-0.25 text-[10px] font-bold text-white">
+                                  En uso por {driver.fullName}
+                                </span>
+                              ) : null}
                             </span>
                           ))}
                         </div>

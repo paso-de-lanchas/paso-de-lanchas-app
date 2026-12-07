@@ -197,7 +197,7 @@ describe("wallet use cases", () => {
   it("returns configured top-up limits in cents", async () => {
     const repo = new FakeWalletRepository();
     await expect(createGetTopUpLimits(repo)()).resolves.toEqual({
-      minCents: 1000,
+      minCents: 100,
       maxCents: 200000,
     });
   });
@@ -256,7 +256,7 @@ describe("wallet use cases", () => {
 
     await expect(
       topUpCash(
-        { passengerId: PASSENGER_ID, amount: "9.99" },
+        { passengerId: PASSENGER_ID, amount: "0.99" },
         {
           adminId: "admin-1",
           deviceId: "device-1",

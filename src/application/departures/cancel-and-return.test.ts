@@ -26,7 +26,7 @@ function makeDeparture(overrides: Partial<DepartureRecord> = {}): DepartureRecor
     boardingStartedAt: new Date("2026-11-24T10:00:00.000Z"),
     boardingClosedAt: null,
     createdAt: new Date("2026-11-24T09:50:00.000Z"),
-    vehicleCapacities: [{ vehicleTypeId: 1, capacity: 5, occupied: 0 }],
+    vehicleCapacities: [{ space: "CAR", capacity: 5, occupied: 0 }],
     ...overrides,
   };
 }

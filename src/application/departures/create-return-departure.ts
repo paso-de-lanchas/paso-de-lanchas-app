@@ -89,7 +89,7 @@ export function createReturnDeparture(
         arrivalConfirmedById: null,
         boardingStartedAt: null,
         vehicleCapacities: current.vehicleCapacities.map((vc) => ({
-          vehicleTypeId: vc.vehicleTypeId,
+          space: vc.space,
           capacity: vc.capacity,
         })),
       });

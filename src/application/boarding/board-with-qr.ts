@@ -189,8 +189,8 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             );
           }
           assertVehicleSpace(
-            await deps.store.getVehicleSpace(tx, departure.id, vehicle.vehicleTypeId),
-            vehicle.vehicleTypeName,
+            await deps.store.getVehicleSpace(tx, departure.id, vehicle.vehicleSpace),
+            vehicle.vehicleSpace,
           );
         }
 
@@ -257,7 +257,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
 
         const occupied = await deps.store.occupySeat(tx, {
           departureId: departure.id,
-          vehicleTypeId: vehicle?.vehicleTypeId ?? null,
+          vehicleSpace: vehicle?.vehicleSpace ?? null,
           closeWhenFull: isFullAfterBoarding(departure),
           at,
         });

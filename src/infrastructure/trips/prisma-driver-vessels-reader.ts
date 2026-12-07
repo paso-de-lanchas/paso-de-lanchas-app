@@ -1,5 +1,6 @@
 import type { DriverVessel, DriverVesselsReader } from "@/application/trips/ports";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import { vehicleSpaceLabel } from "@/domain/fleet/vehicle-space";
 import type { VesselKind, VesselStatus } from "@/domain/fleet/vessel";
 import type { PrismaClient } from "@/generated/prisma/client";
 
@@ -13,6 +14,7 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
       where: { driverId, unassignedAt: null },
       orderBy: { assignedAt: "asc" },
       select: {
+        activeSince: true,
         vessel: {
           select: {
             id: true,
@@ -28,6 +30,23 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
     });
     const vesselIds = assignments.map((a) => a.vessel.id);
     if (vesselIds.length === 0) return [];
+
+    // Quién más tiene alguna de estas embarcaciones "en uso" actualmente.
+    const otherActiveAssignments = await this.prisma.vesselDriver.findMany({
+      where: {
+        vesselId: { in: vesselIds },
+        driverId: { not: driverId },
+        unassignedAt: null,
+        activeSince: { not: null },
+      },
+      select: {
+        vesselId: true,
+        driver: { select: { fullName: true } },
+      },
+    });
+    const otherUserByVessel = new Map(
+      otherActiveAssignments.map((row) => [row.vesselId, row.driver.fullName]),
+    );
 
     // Dos consultas en vez de una relación anidada, para no depender del nombre de la
     // relación inversa en Vessel. departures_one_active_per_vessel garantiza una por lancha.
@@ -49,12 +68,11 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
         originDock: { select: { code: true, name: true } },
         destinationDock: { select: { code: true, name: true } },
         vehicleCapacity: {
-          orderBy: { vehicleTypeId: "asc" },
+          orderBy: { space: "asc" },
           select: {
-            vehicleTypeId: true,
+            space: true,
             capacity: true,
             occupied: true,
-            vehicleType: { select: { name: true } },
           },
         },
       },
@@ -117,8 +135,9 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
 
     const byVessel = new Map(departures.map((d) => [d.vesselId, d]));
 
-    return assignments.map(({ vessel }) => {
+    const mapped: DriverVessel[] = assignments.map(({ activeSince, vessel }) => {
       const d = byVessel.get(vessel.id);
+      const inUseByMe = activeSince !== null;
       return {
         vesselId: vessel.id,
         code: vessel.code,
@@ -127,6 +146,8 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
         color: vessel.color,
         passengerCapacity: vessel.passengerCapacity,
         status: vessel.status as VesselStatus,
+        inUseByMe,
+        inUseByOtherName: inUseByMe ? null : (otherUserByVessel.get(vessel.id) ?? null),
         departure: d
           ? {
               id: d.id,
@@ -149,8 +170,8 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
               lastStartRejectionReason: rejectionReasonByDep.get(d.id) ?? null,
               departedAt: d.departedAt,
               vehicleCapacities: d.vehicleCapacity.map((vc) => ({
-                vehicleTypeId: vc.vehicleTypeId,
-                vehicleTypeName: vc.vehicleType.name,
+                space: vc.space,
+                label: vehicleSpaceLabel(vc.space),
                 capacity: vc.capacity,
                 occupied: vc.occupied,
               })),
@@ -158,5 +179,8 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
           : null,
       };
     });
+
+    // La embarcación en uso por el chofer siempre aparece primero.
+    return mapped.sort((a, b) => Number(Boolean(b.inUseByMe)) - Number(Boolean(a.inUseByMe)));
   }
 }

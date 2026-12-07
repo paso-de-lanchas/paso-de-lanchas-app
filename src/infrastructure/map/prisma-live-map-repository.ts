@@ -64,7 +64,7 @@ export function createPrismaLiveMapRepository(db: PrismaClient = prisma): LiveMa
         LEFT JOIN users u ON u.id = d.driver_id
         LEFT JOIN LATERAL (
           SELECT SUM(dvc.occupied) AS vehicles_occupied, SUM(dvc.capacity) AS vehicles_capacity
-          FROM departure_vehicle_capacity dvc
+          FROM departure_vehicle_space_capacity dvc
           WHERE dvc.departure_id = d.id
         ) vc ON TRUE
         LEFT JOIN LATERAL (

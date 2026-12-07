@@ -32,7 +32,9 @@ import { formatTripTimer } from "@/domain/trips/trip-rules";
 import {
   cancelTripStartRequestAction,
   declareDockAction,
+  releaseVesselAction,
   requestTripStartAction,
+  takeVesselAction,
   type FinishedTripSummary,
 } from "./actions";
 import { ActiveTripView } from "./active-trip-view";
@@ -117,7 +119,15 @@ export function ChoferWorkspace({
     targetDockName: string;
   } | null>(null);
 
+  // ConfirmDialog para cambiar o dejar de usar una embarcación que está en fila.
+  const [switchVesselConfirm, setSwitchVesselConfirm] = useState<{
+    action: "use" | "release";
+    targetVesselId?: string;
+    currentDockName: string;
+  } | null>(null);
+
   const inTransitVessel = vessels.find((v) => v.canFinish && v.departure !== null) ?? null;
+  const currentInUseVessel = vessels.find((v) => v.inUseByMe) ?? null;
 
   const refreshFromServer = useCallback(async () => {
     try {
@@ -154,6 +164,64 @@ export function ChoferWorkspace({
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [inTransitVessel, finishedSummary, refreshFromServer]);
+
+  function handleUseVessel(vesselId: string) {
+    setActionError(null);
+    setBusyVesselId(vesselId);
+    startActionTransition(async () => {
+      const result = await takeVesselAction(vesselId);
+      setBusyVesselId(null);
+      if (!result.ok) {
+        setActionError({ vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function handleReleaseVessel(vesselId: string) {
+    setActionError(null);
+    setBusyVesselId(vesselId);
+    startActionTransition(async () => {
+      const result = await releaseVesselAction();
+      setBusyVesselId(null);
+      if (!result.ok) {
+        setActionError({ vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function requestUseVessel(vessel: DriverVesselView) {
+    if (
+      currentInUseVessel &&
+      currentInUseVessel.vesselId !== vessel.vesselId &&
+      currentInUseVessel.departure?.status === "QUEUED"
+    ) {
+      setSwitchVesselConfirm({
+        action: "use",
+        targetVesselId: vessel.vesselId,
+        currentDockName: currentInUseVessel.departure.originDockName,
+      });
+      return;
+    }
+    handleUseVessel(vessel.vesselId);
+  }
+
+  function requestReleaseVessel(vessel: DriverVesselView) {
+    if (vessel.departure?.status === "QUEUED") {
+      setSwitchVesselConfirm({
+        action: "release",
+        targetVesselId: vessel.vesselId,
+        currentDockName: vessel.departure.originDockName,
+      });
+      return;
+    }
+    handleReleaseVessel(vessel.vesselId);
+  }
 
   function handleDeclareDock(vesselId: string, dockId: string) {
     setActionError(null);
@@ -330,7 +398,14 @@ export function ChoferWorkspace({
             const otherDock = dep?.originDockId
               ? (docks.find((d) => d.id !== dep.originDockId) ?? null)
               : null;
-            const isHighlighted = vessel.canRequestStart || vessel.hasPendingStartRequest;
+            const isHighlighted =
+              vessel.inUseByMe || vessel.canRequestStart || vessel.hasPendingStartRequest;
+            const canReleaseNow =
+              vessel.inUseByMe &&
+              (!dep ||
+                (dep.status !== "BOARDING" &&
+                  dep.status !== "BOARDING_CLOSED" &&
+                  dep.status !== "IN_TRANSIT"));
             const occupancyPct =
               dep && dep.passengerCapacity > 0
                 ? Math.min(100, Math.round((dep.occupiedSeats / dep.passengerCapacity) * 100))
@@ -362,15 +437,20 @@ export function ChoferWorkspace({
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${badge.cls}`}
-                  >
-                    {badge.label}
-                  </span>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {vessel.inUseByMe ? (
+                      <span className="bg-brand rounded-full px-2.5 py-1 text-xs font-bold text-white">
+                        En uso
+                      </span>
+                    ) : null}
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${badge.cls}`}>
+                      {badge.label}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Aviso de muelle cerrado cuando aplica */}
-                {originClosed && dep && dep.status !== "IN_TRANSIT" && (
+                {vessel.inUseByMe && originClosed && dep && dep.status !== "IN_TRANSIT" && (
                   <p
                     role="status"
                     className="bg-warning-bg text-warning-ink flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-bold"
@@ -390,6 +470,32 @@ export function ChoferWorkspace({
                   <p className="text-ink-muted text-sm leading-relaxed">
                     No puede operar hasta que el superadministrador la marque como Activa.
                   </p>
+                ) : !vessel.inUseByMe ? (
+                  /* 1b) Embarcación activa pero NO en uso por este chofer */
+                  vessel.inUseByOtherName ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="border-line bg-surface text-ink-muted flex min-h-[64px] w-full cursor-not-allowed items-center justify-center rounded-2xl border px-5 text-base font-bold opacity-80"
+                    >
+                      En uso por {vessel.inUseByOtherName}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={pendingAction}
+                      aria-busy={isBusy}
+                      onClick={() => requestUseVessel(vessel)}
+                      className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2.5 rounded-2xl px-5 text-lg font-bold text-white shadow-xs outline-none focus-visible:ring-4 disabled:opacity-60"
+                    >
+                      {isBusy ? (
+                        <LoaderCircle className="size-5 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Ship className="size-5 shrink-0" aria-hidden="true" />
+                      )}
+                      Usar esta embarcación
+                    </button>
+                  )
                 ) : !dep ? (
                   /* 2) Sin muelle: declarar en qué muelle está */
                   <div className="space-y-3">
@@ -532,11 +638,8 @@ export function ChoferWorkspace({
                           Vehículos:
                         </span>
                         {dep.vehicleCapacities.map((vc) => (
-                          <span
-                            key={vc.vehicleTypeId}
-                            className="text-ink font-semibold tabular-nums"
-                          >
-                            {vc.vehicleTypeName}: {vc.occupied}/{vc.capacity}
+                          <span key={vc.space} className="text-ink font-semibold tabular-nums">
+                            {vc.label} {vc.occupied}/{vc.capacity}
                           </span>
                         ))}
                       </div>
@@ -601,6 +704,19 @@ export function ChoferWorkspace({
                     )}
                   </>
                 ) : null}
+
+                {vessel.inUseByMe && vessel.status === "ACTIVE" && (
+                  <div className="border-line border-t pt-3">
+                    <button
+                      type="button"
+                      disabled={pendingAction || !canReleaseNow}
+                      onClick={() => requestReleaseVessel(vessel)}
+                      className="border-line-strong text-ink hover:bg-surface inline-flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center rounded-2xl border bg-white px-5 text-base font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Dejar de usar
+                    </button>
+                  </div>
+                )}
 
                 {vesselError && (
                   <p
@@ -709,6 +825,39 @@ export function ChoferWorkspace({
           handleDeclareDock(vesselId, targetDockId);
         }}
         onCancel={() => setChangeDockConfirm(null)}
+      />
+      <ConfirmDialog
+        open={switchVesselConfirm !== null}
+        title={
+          switchVesselConfirm?.action === "release"
+            ? "¿Dejar de usar esta embarcación?"
+            : "¿Cambiar de embarcación?"
+        }
+        description={
+          switchVesselConfirm
+            ? switchVesselConfirm.action === "release"
+              ? `Saldrás de la fila de ${switchVesselConfirm.currentDockName}. ¿Dejar de usar esta embarcación?`
+              : `Saldrás de la fila de ${switchVesselConfirm.currentDockName}. ¿Cambiar de embarcación?`
+            : ""
+        }
+        confirmLabel={
+          switchVesselConfirm?.action === "release"
+            ? "Sí, dejar de usar"
+            : "Sí, cambiar de embarcación"
+        }
+        tone="danger"
+        pending={pendingAction}
+        onConfirm={() => {
+          if (!switchVesselConfirm) return;
+          const { action, targetVesselId } = switchVesselConfirm;
+          setSwitchVesselConfirm(null);
+          if (action === "release" && targetVesselId) {
+            handleReleaseVessel(targetVesselId);
+          } else if (action === "use" && targetVesselId) {
+            handleUseVessel(targetVesselId);
+          }
+        }}
+        onCancel={() => setSwitchVesselConfirm(null)}
       />
     </main>
   );

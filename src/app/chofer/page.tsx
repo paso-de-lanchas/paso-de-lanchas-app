@@ -5,6 +5,7 @@ import { systemClock } from "@/application/shared/ports";
 import { toDriverTodayTripsView, toDriverVesselView } from "@/application/trips/driver-views";
 import { createListDriverTodayTrips } from "@/application/trips/list-driver-today-trips";
 import { createListMyVessels } from "@/application/trips/list-my-vessels";
+import { HomeBackGuard } from "@/components/navigation/home-back-guard";
 import { extractFirstName } from "@/domain/map/crossing-route";
 import { prisma } from "@/infrastructure/db/prisma";
 import { listDriverDocksStatus } from "@/infrastructure/trips/driver-docks-status";
@@ -38,15 +39,18 @@ async function ChoferContent() {
   const driverName = extractFirstName(user.fullName) ?? user.fullName;
 
   return (
-    <ChoferWorkspace
-      driverName={driverName}
-      initialVessels={vessels.map(toDriverVesselView)}
-      initialTodayTrips={toDriverTodayTripsView(todaySummary)}
-      initialDocks={docks}
-      crossingMinutes={crossingMinutes}
-      maxTripMinutes={maxTripMinutes}
-      serverNowIso={now.toISOString()}
-    />
+    <>
+      <HomeBackGuard />
+      <ChoferWorkspace
+        driverName={driverName}
+        initialVessels={vessels.map(toDriverVesselView)}
+        initialTodayTrips={toDriverTodayTripsView(todaySummary)}
+        initialDocks={docks}
+        crossingMinutes={crossingMinutes}
+        maxTripMinutes={maxTripMinutes}
+        serverNowIso={now.toISOString()}
+      />
+    </>
   );
 }
 
