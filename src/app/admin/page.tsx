@@ -16,6 +16,7 @@ import { Suspense } from "react";
 import { createGetCashDesk, createGetDayDashboard } from "@/application/cash/cash-desk";
 import { systemClock } from "@/application/shared/ports";
 import { createListDockTrips } from "@/application/trips/list-dock-trips";
+import { HomeBackGuard } from "@/components/navigation/home-back-guard";
 import {
   SkeletonCard,
   SkeletonHeader,
@@ -336,7 +337,7 @@ async function AdminDashboardContent() {
                     {boarding.vehicleSpaces.length > 0 && (
                       <p className="text-ink-muted mt-0.5 text-xs">
                         {boarding.vehicleSpaces
-                          .map((v) => `${v.vehicleTypeName}: ${v.occupied}/${v.capacity}`)
+                          .map((v) => `${v.label} ${v.occupied}/${v.capacity}`)
                           .join(" · ")}
                       </p>
                     )}
@@ -435,6 +436,7 @@ async function AdminDashboardContent() {
           </p>
         </section>
       </div>
+      <HomeBackGuard />
     </main>
   );
 }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { FareOption } from "@/domain/fares/fare-strategy";
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import { Money } from "@/domain/shared/money";
 
 import { createSellTickets } from "./sell-tickets";
@@ -48,7 +49,7 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
     fare(),
     fare({ id: STUDENT_FARE_ID, category: "STUDENT", amount: Money.fromPesos("5.00") }),
   ];
-  vehicleSpaces = new Map<number, { capacity: number; occupied: number }>();
+  vehicleSpaces = new Map<VehicleSpace, { capacity: number; occupied: number }>();
   sales: Array<{ tickets: TicketOfficeTicketData[]; total: Money; audit: TicketOfficeSaleAudit }> =
     [];
 
@@ -76,15 +77,18 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
     return this.fares;
   }
 
-  async getVehicleSpace(_tx: "tx", _departureId: string, vehicleTypeId: number) {
-    return this.vehicleSpaces.get(vehicleTypeId) ?? null;
+  async getVehicleSpace(_tx: "tx", _departureId: string, space: VehicleSpace) {
+    return this.vehicleSpaces.get(space) ?? null;
   }
 
-  async occupySeat(_tx: "tx", input: { vehicleTypeId: number | null; closeWhenFull: boolean }) {
+  async occupySeat(
+    _tx: "tx",
+    input: { vehicleSpace: VehicleSpace | null; closeWhenFull: boolean },
+  ) {
     this.departure!.occupiedSeats += 1;
     this.departure!.highestSeat = (this.departure!.highestSeat ?? 0) + 1;
-    if (input.vehicleTypeId !== null) {
-      this.vehicleSpaces.get(input.vehicleTypeId)!.occupied += 1;
+    if (input.vehicleSpace !== null) {
+      this.vehicleSpaces.get(input.vehicleSpace)!.occupied += 1;
     }
     if (input.closeWhenFull) this.departure!.status = "BOARDING_CLOSED";
     return { departureClosed: input.closeWhenFull, nextDepartureId: null };
@@ -180,7 +184,8 @@ describe("venta de boletos en taquilla", () => {
     expect(store.sales).toHaveLength(0);
   });
 
-  it("no vende vehículos si el lote excede el cupo de ese tipo", async () => {
+  it("no vende vehículos si el lote excede el espacio compartido", async () => {
+    const SUV_FARE_ID = "44444444-4444-4444-8444-444444444444";
     store.departure!.vesselKind = "FERRY";
     store.fares = [
       fare({
@@ -188,18 +193,26 @@ describe("venta de boletos en taquilla", () => {
         vesselKind: "FERRY",
         category: "VEHICLE",
         vehicleTypeId: 1,
+        vehicleSpace: "CAR",
+      }),
+      fare({
+        id: SUV_FARE_ID,
+        vesselKind: "FERRY",
+        category: "VEHICLE",
+        vehicleTypeId: 3,
+        vehicleSpace: "CAR",
       }),
     ];
-    store.vehicleSpaces.set(1, { capacity: 1, occupied: 0 });
+    store.vehicleSpaces.set("CAR", { capacity: 1, occupied: 0 });
 
     await expect(
       sell(
         {
-          tickets: [{ fareId: VEHICLE_FARE_ID }, { fareId: VEHICLE_FARE_ID }],
+          tickets: [{ fareId: VEHICLE_FARE_ID }, { fareId: SUV_FARE_ID }],
         },
         ACTOR,
       ),
-    ).rejects.toThrow("No hay espacio suficiente para todos los vehículos");
+    ).rejects.toThrow("Ya no hay espacio para autos y camionetas");
     expect(store.sales).toHaveLength(0);
     expect(store.departure?.occupiedSeats).toBe(0);
   });

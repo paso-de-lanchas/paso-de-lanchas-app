@@ -273,11 +273,11 @@ async function runCatalogos(prisma: PrismaClient) {
 
   // 3. Tipos de vehículo
   const vehicleTypes = new Map<string, number>();
-  for (const name of VEHICLE_TYPES_CATALOG) {
+  for (const item of VEHICLE_TYPES_CATALOG) {
     const vt = await prisma.vehicleType.upsert({
-      where: { name },
-      update: {},
-      create: { name },
+      where: { name: item.name },
+      update: { space: item.space },
+      create: { name: item.name, space: item.space },
       select: { id: true, name: true },
     });
     vehicleTypes.set(vt.name, vt.id);

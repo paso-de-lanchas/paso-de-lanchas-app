@@ -78,6 +78,14 @@ export class PrismaTripRepository implements TripRepository {
     return row !== null;
   }
 
+  async isDriverUsingVessel(driverId: string, vesselId: string): Promise<boolean> {
+    const row = await this.prisma.vesselDriver.findFirst({
+      where: { driverId, vesselId, unassignedAt: null, activeSince: { not: null } },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   async requestTripStartInTx(params: {
     departureId: string;
     requestedAt: Date;

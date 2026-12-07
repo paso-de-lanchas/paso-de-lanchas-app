@@ -6,7 +6,9 @@ import { createDeclareDriverDock } from "@/application/departures/declare-driver
 import type { ScheduleAvailabilityChecker } from "@/application/departures/enqueue-departure";
 import { systemClock } from "@/application/shared/ports";
 import { createCancelTripStartRequest } from "@/application/trips/cancel-trip-start-request";
+import { createReleaseVessel } from "@/application/trips/release-vessel";
 import { createRequestTripStart } from "@/application/trips/request-trip-start";
+import { createUseVessel } from "@/application/trips/use-vessel";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
 import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
 import { DomainError } from "@/domain/shared/domain-error";
@@ -16,6 +18,7 @@ import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
 import { composeFinishTrip } from "@/infrastructure/trips/compose-finish-trip";
+import { PrismaDriverVesselUsageRepository } from "@/infrastructure/trips/prisma-driver-vessel-usage-repository";
 import { PrismaTripRepository } from "@/infrastructure/trips/prisma-trip-repository";
 import { assertRole } from "@/lib/auth/require-role";
 
@@ -49,6 +52,49 @@ function createScheduleChecker(): ScheduleAvailabilityChecker {
       return { open: status.open, reason: status.reason ?? null };
     },
   };
+}
+
+/** El chofer elige con qué embarcación trabaja ("Usar esta embarcación"). */
+export async function takeVesselAction(vesselId: string): Promise<TripActionResult> {
+  const user = await assertRole("DRIVER");
+  const parsedVessel = uuidSchema("Embarcación no válida.").safeParse(vesselId);
+  if (!parsedVessel.success) {
+    return { ok: false, message: "Embarcación no válida." };
+  }
+  try {
+    const takeVessel = createUseVessel(new PrismaDriverVesselUsageRepository(prisma), systemClock);
+    await takeVessel({ driverId: user.id, vesselId: parsedVessel.data });
+    revalidatePath("/chofer");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/admin");
+    revalidatePath("/superadmin/flota");
+    revalidatePath("/superadmin/choferes");
+    return { ok: true, message: "Embarcación seleccionada en uso." };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false, message: error.message };
+    throw error;
+  }
+}
+
+/** El chofer deja de usar su embarcación actual ("Dejar de usar"). */
+export async function releaseVesselAction(): Promise<TripActionResult> {
+  const user = await assertRole("DRIVER");
+  try {
+    const releaseVessel = createReleaseVessel(
+      new PrismaDriverVesselUsageRepository(prisma),
+      systemClock,
+    );
+    await releaseVessel({ driverId: user.id });
+    revalidatePath("/chofer");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/admin");
+    revalidatePath("/superadmin/flota");
+    revalidatePath("/superadmin/choferes");
+    return { ok: true, message: "Dejaste de usar la embarcación." };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false, message: error.message };
+    throw error;
+  }
 }
 
 /** El chofer declara en qué muelle está con su embarcación (o cambia de muelle en vuelta vacía). */

@@ -506,3 +506,11 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Pantallas del admin:** taquilla con el tipo fijo («Taquilla de lanchas» / «Taquilla del transbordador»), operación con un solo panel y «Por confirmar» filtrado, tablero `/admin` filtrado e insignia de área en la barra superior. Cada acción de taquilla y operación verifica el tipo de la salida o embarcación en servidor (`OUT_OF_AREA`).
 - **Superadministrador:** selector de área al crear y editar administradores y al aprobar y editar computadoras, con bitácora en la misma transacción y cierre de sesiones.
 - **Pruebas:** unitarias de dominio, login, personal y computadoras; E2E `tests/e2e/area-admin.spec.ts`.
+
+### 2026-12-07 — Espacios de vehículos, códigos de flota, embarcación en uso, descuentos, recarga mínima y botón «atrás» (ADR 0005)
+- **Espacios compartidos en el transbordador:** autos y camionetas comparten 15 lugares y motos y bicicletas 10 (`vehicle_types.space`, tablas por espacio y migración `20261207130000_espacios_vehiculos_y_embarcacion_en_uso`, que conserva la ocupación de las salidas existentes). Formulario de flota con dos campos («Autos y camionetas», «Motos y bicicletas»).
+- **Códigos de flota:** patrón fijo `L-NN` (lanchas) y `T-NN` (transbordadores); el superadmin elige de una lista de códigos libres que se rellena en orden.
+- **Embarcación en uso del chofer:** el superadmin puede dar acceso a la misma embarcación a varios choferes, pero cada chofer usa una sola y cada embarcación la usa un solo chofer (índices únicos sobre `vessel_drivers.active_since`). Cambiar de embarcación estando en fila cancela su lugar; en abordaje o tránsito no se puede. Las operaciones del chofer exigen la embarcación en uso.
+- **Descuentos:** visor ampliado con zoom de la credencial para admin y superadmin.
+- **Recarga mínima de $1** en efectivo y en línea (`topup_min`).
+- **Botón «atrás»:** en el inicio de cada rol pregunta «¿Quieres cerrar sesión?»; el login reemplaza el historial.

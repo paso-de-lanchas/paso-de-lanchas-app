@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 
 import { DomainError } from "@/domain/shared/domain-error";
 import { signIn, signOut } from "@/lib/auth/auth";
@@ -37,11 +37,11 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
     throw error;
   }
   // redirect() funciona lanzando una excepción: va fuera del try.
-  redirect(redirectTo);
+  redirect(redirectTo, RedirectType.replace);
 }
 
 /** Botón "Cerrar sesión" (RF-004). */
 export async function logoutAction(): Promise<void> {
   await signOut();
-  redirect("/login");
+  redirect("/login", RedirectType.replace);
 }

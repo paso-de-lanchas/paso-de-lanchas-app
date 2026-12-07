@@ -8,6 +8,7 @@ import { createGetDocksStatus } from "@/application/passenger-info/get-docks-sta
 import { systemClock } from "@/application/shared/ports";
 import { createGetBalance } from "@/application/wallet/get-balance";
 import { LiveMap } from "@/components/live-map/live-map";
+import { HomeBackGuard } from "@/components/navigation/home-back-guard";
 import { PassengerAvatar } from "@/components/passenger/passenger-avatar";
 import { BoatLink } from "@/components/ui/boat-button";
 import { PrismaAccountRepository } from "@/infrastructure/account/prisma-account-repository";
@@ -238,6 +239,7 @@ export default async function PassengerPage() {
           ))}
         </div>
       </section>
+      <HomeBackGuard />
     </main>
   );
 }

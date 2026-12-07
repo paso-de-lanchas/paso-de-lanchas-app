@@ -38,6 +38,16 @@ export function createCancelTripStartRequest(repo: TripRepository) {
       throw new DomainError("VESSEL_ACCESS_DENIED", "Esta embarcación no está asignada a ti.");
     }
 
+    if (
+      repo.isDriverUsingVessel &&
+      !(await repo.isDriverUsingVessel(driverId, departure.vesselId))
+    ) {
+      throw new DomainError(
+        "VESSEL_NOT_IN_USE",
+        "Primero elige esta embarcación con «Usar esta embarcación».",
+      );
+    }
+
     if (!canStartTrip(departure.status)) {
       throw new DomainError(
         "INVALID_DEPARTURE_STATE",

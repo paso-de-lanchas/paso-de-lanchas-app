@@ -48,6 +48,7 @@ async function DriverDetailContent({ params }: ChoferDetailPageProps) {
       vesselCode: a.vesselCode,
       vesselName: a.vesselName,
       assignedAtLabel: dateTimeFormat.format(a.assignedAt),
+      inUse: a.inUse ?? false,
     })),
     assignmentHistory: driver.assignmentHistory.map((item) => ({
       id: item.id,
@@ -56,6 +57,7 @@ async function DriverDetailContent({ params }: ChoferDetailPageProps) {
       vesselName: item.vesselName,
       assignedAtLabel: dateTimeFormat.format(item.assignedAt),
       unassignedAtLabel: item.unassignedAt ? dateTimeFormat.format(item.unassignedAt) : null,
+      inUse: item.inUse ?? false,
     })),
     recentTrips: (driver.recentTrips ?? []).map((trip) => ({
       id: trip.id,

@@ -1,4 +1,5 @@
 import { DomainError } from "@/domain/shared/domain-error";
+import { invalidVesselCodeMessage, isValidVesselCode } from "@/domain/fleet/vessel-code";
 import { validateVesselRules } from "@/domain/fleet/vessel";
 import type { AuditLogger } from "@/application/shared/ports";
 import { vesselFormSchema, type VesselFormInput } from "./vessel-input";
@@ -39,6 +40,12 @@ export function createUpdateVessel(repo: VesselRepository, auditLogger?: AuditLo
       passengerCapacity: parsed.data.passengerCapacity,
       vehicleCapacities: parsed.data.vehicleCapacities,
     });
+
+    const codeChanged = valid.code !== existing.code.trim().toUpperCase();
+    const kindChanged = valid.kind !== existing.kind;
+    if ((codeChanged || kindChanged) && !isValidVesselCode(valid.code, valid.kind)) {
+      throw new DomainError("INVALID_VESSEL_CODE", invalidVesselCodeMessage(valid.kind));
+    }
 
     const color = parsed.data.color?.trim() ? parsed.data.color.trim() : null;
     const photoUrl = parsed.data.photoUrl?.trim() ? parsed.data.photoUrl.trim() : null;

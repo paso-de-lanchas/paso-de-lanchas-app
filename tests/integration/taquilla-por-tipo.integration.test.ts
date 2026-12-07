@@ -32,7 +32,7 @@ describe.skipIf(!dbUrl)("taquilla por tipo (integración)", () => {
       await prisma.boarding.deleteMany({
         where: { departureId: { in: createdIds.departureIds } },
       });
-      await prisma.departureVehicleCapacity.deleteMany({
+      await prisma.departureVehicleSpaceCapacity.deleteMany({
         where: { departureId: { in: createdIds.departureIds } },
       });
       await prisma.departure.deleteMany({
@@ -262,7 +262,7 @@ describe.skipIf(!dbUrl)("taquilla por tipo (integración)", () => {
           arrivalConfirmedById: admin.id,
           boardingStartedAt: now,
           vehicleCapacity: {
-            create: [{ vehicleTypeId: vehicleType.id, capacity: 5, occupied: 0 }],
+            create: [{ space: "CAR", capacity: 5, occupied: 0 }],
           },
         },
       }),

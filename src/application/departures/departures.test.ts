@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "@/domain/shared/domain-error";
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import { createAddToWaitlist } from "./add-to-waitlist";
 import { createCloseBoarding } from "./close-boarding";
@@ -63,7 +64,7 @@ function createFakeRepo(params?: {
     status: "ACTIVE",
     passengerCapacity: 120,
     activeDriverId: "driver-1",
-    vehicleCapacities: [{ vehicleTypeId: 1, capacity: 12 }],
+    vehicleCapacities: [{ space: "CAR", capacity: 15 }],
   };
   const eligibleVessel: EligibleVessel | null =
     params?.vessel !== undefined ? params.vessel : defaultVessel;
@@ -111,8 +112,8 @@ function createFakeRepo(params?: {
         passengerCapacity: data.passengerCapacity,
         boardingStartedAt: data.boardingStartedAt,
         vehicleCapacities: data.vehicleCapacities.map(
-          (vc: { vehicleTypeId: number; capacity: number }) => ({
-            vehicleTypeId: vc.vehicleTypeId,
+          (vc: { space: VehicleSpace; capacity: number }) => ({
+            space: vc.space,
             capacity: vc.capacity,
             occupied: 0,
           }),
@@ -149,8 +150,8 @@ function createFakeRepo(params?: {
         arrivalConfirmedById: data.confirmedById,
         boardingStartedAt: promoteToBoarding ? data.startedAt : null,
         vehicleCapacities: data.vehicleCapacities.map(
-          (vc: { vehicleTypeId: number; capacity: number }) => ({
-            vehicleTypeId: vc.vehicleTypeId,
+          (vc: { space: VehicleSpace; capacity: number }) => ({
+            space: vc.space,
             capacity: vc.capacity,
             occupied: 0,
           }),
@@ -268,7 +269,7 @@ describe("departures use cases", () => {
 
     expect(dep.status).toBe("BOARDING");
     expect(dep.passengerCapacity).toBe(120);
-    expect(dep.vehicleCapacities).toEqual([{ vehicleTypeId: 1, capacity: 12, occupied: 0 }]);
+    expect(dep.vehicleCapacities).toEqual([{ space: "CAR", capacity: 15, occupied: 0 }]);
     expect(dep.boardingStartedAt).toEqual(fixedClock.now());
     expect(audit.log).toHaveBeenCalledTimes(2);
     expect(audit.log).toHaveBeenNthCalledWith(

@@ -109,6 +109,15 @@ enum VesselKind {
   @@map("vessel_kind")
 }
 
+/// Espacio que ocupa un vehículo en el transbordador: autos y camionetas comparten el espacio
+/// grande (CAR); motocicletas y bicicletas comparten el chico (SMALL).
+enum VehicleSpace {
+  CAR
+  SMALL
+
+  @@map("vehicle_space")
+}
+
 enum VesselStatus {
   ACTIVE
   MAINTENANCE
@@ -648,7 +657,7 @@ model Vessel {
 
   statusHistory   VesselStatusHistory[]
   drivers         VesselDriver[]
-  vehicleCapacity VesselVehicleCapacity[]
+  vehicleCapacity VesselVehicleSpaceCapacity[]
   departures      Departure[]
   incidents       Incident[]
 
@@ -678,6 +687,9 @@ model VesselDriver {
   driverId     String    @map("driver_id") @db.Uuid
   assignedAt   DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(6)
   unassignedAt DateTime? @map("unassigned_at") @db.Timestamptz(6)
+  /// Desde cuándo el chofer la está usando ("en uso"). Un chofer usa una sola a la vez y una
+  /// embarcación la usa un solo chofer a la vez (índices únicos parciales en la migración).
+  activeSince  DateTime? @map("active_since") @db.Timestamptz(6)
 
   vessel Vessel @relation(fields: [vesselId], references: [id], onDelete: Cascade)
   driver User   @relation(fields: [driverId], references: [id], onDelete: Restrict)
@@ -688,28 +700,27 @@ model VesselDriver {
 }
 
 model VehicleType {
-  id     Int     @id @default(autoincrement())
-  name   String  @unique @db.VarChar(40)
-  active Boolean @default(true)
+  id     Int          @id @default(autoincrement())
+  name   String       @unique @db.VarChar(40)
+  active Boolean      @default(true)
+  space  VehicleSpace @default(CAR)
 
-  vehicles            Vehicle[]
-  vesselCapacities    VesselVehicleCapacity[]
-  departureCapacities DepartureVehicleCapacity[]
-  fares               Fare[]
+  vehicles Vehicle[]
+  fares    Fare[]
 
   @@map("vehicle_types")
 }
 
-model VesselVehicleCapacity {
-  vesselId      String @map("vessel_id") @db.Uuid
-  vehicleTypeId Int    @map("vehicle_type_id")
-  capacity      Int // CHECK >= 0
+/// Capacidad de vehículos de una embarcación por espacio compartido (CHECK capacity >= 0).
+model VesselVehicleSpaceCapacity {
+  vesselId String       @map("vessel_id") @db.Uuid
+  space    VehicleSpace
+  capacity Int
 
-  vessel      Vessel      @relation(fields: [vesselId], references: [id], onDelete: Cascade)
-  vehicleType VehicleType @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  vessel Vessel @relation(fields: [vesselId], references: [id], onDelete: Cascade)
 
-  @@id([vesselId, vehicleTypeId])
-  @@map("vessel_vehicle_capacity")
+  @@id([vesselId, space])
+  @@map("vessel_vehicle_space_capacity")
 }
 
 /// Una salida (viaje). "En fila" (QUEUED) es la fila de embarcaciones del muelle.
@@ -750,7 +761,7 @@ model Departure {
   startedBy          User?       @relation("DepartureStarter", fields: [startedById], references: [id], onDelete: SetNull)
   finishedBy         User?       @relation("DepartureFinisher", fields: [finishedById], references: [id], onDelete: SetNull)
 
-  vehicleCapacity DepartureVehicleCapacity[]
+  vehicleCapacity DepartureVehicleSpaceCapacity[]
   boardings       Boarding[]
   locations       TripLocation[]
   incidents       Incident[]
@@ -761,17 +772,18 @@ model Departure {
   @@map("departures")
 }
 
-model DepartureVehicleCapacity {
-  departureId   String @map("departure_id") @db.Uuid
-  vehicleTypeId Int    @map("vehicle_type_id")
-  capacity      Int
-  occupied      Int    @default(0) // CHECK <= capacity
+/// Espacio de vehículos de una salida (copia congelada de la embarcación) con su ocupación
+/// compartida por los tipos del mismo espacio (CHECK 0 <= occupied <= capacity).
+model DepartureVehicleSpaceCapacity {
+  departureId String       @map("departure_id") @db.Uuid
+  space       VehicleSpace
+  capacity    Int
+  occupied    Int          @default(0)
 
-  departure   Departure   @relation(fields: [departureId], references: [id], onDelete: Cascade)
-  vehicleType VehicleType @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  departure Departure @relation(fields: [departureId], references: [id], onDelete: Cascade)
 
-  @@id([departureId, vehicleTypeId])
-  @@map("departure_vehicle_capacity")
+  @@id([departureId, space])
+  @@map("departure_vehicle_space_capacity")
 }
 
 /// Un boleto: un lugar ocupado en una salida.

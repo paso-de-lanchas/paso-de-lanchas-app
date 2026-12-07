@@ -7,7 +7,7 @@ export interface TopUpLimits {
 }
 
 export const DEFAULT_TOP_UP_LIMITS: TopUpLimits = {
-  min: Money.fromPesos("10.00"),
+  min: Money.fromPesos("1.00"),
   max: Money.fromPesos("2000.00"),
 };
 

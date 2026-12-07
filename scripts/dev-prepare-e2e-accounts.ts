@@ -96,18 +96,20 @@ async function main() {
     where: { vesselId: e2eVessel.id },
   });
 
+  const e2eNow = new Date();
   await prisma.vesselDriver.updateMany({
     where: {
       OR: [{ vesselId: e2eVessel.id }, { driverId: e2eDriver.id }],
       unassignedAt: null,
     },
-    data: { unassignedAt: new Date() },
+    data: { unassignedAt: e2eNow, activeSince: null },
   });
 
   await prisma.vesselDriver.create({
     data: {
       vesselId: e2eVessel.id,
       driverId: e2eDriver.id,
+      activeSince: e2eNow,
     },
   });
 

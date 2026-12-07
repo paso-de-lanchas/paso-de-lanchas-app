@@ -1,4 +1,5 @@
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind, VesselStatus } from "@/domain/fleet/vessel";
 import type { ChangeAudit } from "@/application/shared/ports";
 
@@ -23,6 +24,8 @@ export interface TripRepository {
   findDeparture(departureId: string): Promise<TripDeparture | null>;
   /** true si el chofer tiene una asignación activa (unassigned_at nulo) a esa embarcación. */
   isDriverAssignedToVessel(driverId: string, vesselId: string): Promise<boolean>;
+  /** true si el chofer tiene actualmente en uso (active_since no nulo) esa embarcación. */
+  isDriverUsingVessel?(driverId: string, vesselId: string): Promise<boolean>;
   /**
    * En UNA transacción: registra la solicitud de salida del chofer (`start_requested_at/by`)
    * sobre una salida `BOARDING` o `BOARDING_CLOSED` sin solicitud previa, y guarda bitácora.
@@ -57,8 +60,8 @@ export interface TripRepository {
 }
 
 export interface DriverVesselVehicleSpace {
-  vehicleTypeId: number;
-  vehicleTypeName: string;
+  space: VehicleSpace;
+  label: string;
   capacity: number;
   occupied: number;
 }
@@ -91,8 +94,27 @@ export interface DriverVessel {
   color: string | null;
   passengerCapacity: number;
   status: VesselStatus;
+  /** true si el chofer tiene marcada esta embarcación "en uso". */
+  inUseByMe?: boolean;
+  /** Nombre completo del otro chofer que la está usando actualmente, o null. */
+  inUseByOtherName?: string | null;
   /** La salida activa (en fila, abordando, cerrada o en tránsito). La base permite una por embarcación. */
   departure: DriverVesselDeparture | null;
+}
+
+export interface DriverVesselUsageResult {
+  vesselId: string | null;
+  previousVesselId: string | null;
+  cancelledDepartureId: string | null;
+}
+
+export interface DriverVesselUsageRepository {
+  useVesselInTx(params: {
+    driverId: string;
+    vesselId: string;
+    at: Date;
+  }): Promise<DriverVesselUsageResult>;
+  releaseVesselInTx(params: { driverId: string; at: Date }): Promise<DriverVesselUsageResult>;
 }
 
 export interface DriverVesselsReader {

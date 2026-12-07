@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { vehicleSpaceLabel } from "@/domain/fleet/vehicle-space";
 import { DomainError } from "@/domain/shared/domain-error";
 import { createCreateVessel } from "./create-vessel";
 import type { CreateVesselData, VesselDetail, VesselRepository } from "./vessel-ports";
@@ -17,15 +18,14 @@ function createFakeRepo(): VesselRepository {
       status: "ACTIVE",
       createdAt: new Date("2026-11-21T20:00:00Z"),
       vehicleCapacities: data.vehicleCapacities.map((c) => ({
-        vehicleTypeId: c.vehicleTypeId,
-        vehicleTypeName: `Tipo ${c.vehicleTypeId}`,
+        space: c.space,
+        label: vehicleSpaceLabel(c.space),
         capacity: c.capacity,
       })),
     })),
     update: vi.fn(),
     findById: vi.fn(),
     list: vi.fn(),
-    listVehicleTypes: vi.fn(),
   };
 }
 
@@ -42,14 +42,33 @@ describe("createCreateVessel", () => {
       color: "Blanco y azul",
       photoUrl: "",
       passengerCapacity: 150,
-      vehicleCapacities: [{ vehicleTypeId: 1, capacity: 14 }],
+      vehicleCapacities: [
+        { space: "CAR", capacity: 15 },
+        { space: "SMALL", capacity: 10 },
+      ],
     });
 
     expect(created.code).toBe("T-01");
     expect(created.registration).toBe("VER-501");
     expect(created.photoUrl).toBeNull();
-    expect(created.vehicleCapacities).toHaveLength(1);
+    expect(created.vehicleCapacities).toHaveLength(2);
     expect(repo.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechaza códigos que no cumplen el patrón del tipo de embarcación", async () => {
+    const repo = createFakeRepo();
+    const createVessel = createCreateVessel(repo);
+
+    await expect(
+      createVessel({
+        code: "T-01",
+        name: "Lancha equivocada",
+        kind: "BOAT",
+        registration: "VER-101",
+        passengerCapacity: 40,
+      }),
+    ).rejects.toThrow(expect.objectContaining({ code: "INVALID_VESSEL_CODE" }));
+    expect(repo.create).not.toHaveBeenCalled();
   });
 
   it("falla con DomainError cuando los datos son invalidos", async () => {

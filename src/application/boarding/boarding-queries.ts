@@ -1,5 +1,6 @@
 import type { PassengerDepartureStatus } from "@/domain/boarding/passenger-trip-status";
 import type { FareCategory, VesselKind } from "@/domain/fares/fare";
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 
 /** Lo que el admin ve arriba del escáner: la embarcación que aborda en su muelle. */
 export interface DockBoardingSummary {
@@ -9,7 +10,7 @@ export interface DockBoardingSummary {
   destinationDockName: string;
   passengerCapacity: number;
   occupiedSeats: number;
-  vehicleSpaces: Array<{ vehicleTypeName: string; capacity: number; occupied: number }>;
+  vehicleSpaces: Array<{ space: VehicleSpace; label: string; capacity: number; occupied: number }>;
 }
 
 /** Confirmación que el pasajero ve en su celular (RF-051). */

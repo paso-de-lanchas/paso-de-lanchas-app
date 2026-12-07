@@ -9,7 +9,6 @@ describe("createListVessels", () => {
       update: vi.fn(),
       findById: vi.fn(),
       list: vi.fn().mockResolvedValue([]),
-      listVehicleTypes: vi.fn(),
     };
 
     const listVessels = createListVessels(repo);

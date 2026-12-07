@@ -5,6 +5,10 @@ import { systemClock, type Clock } from "@/application/shared/ports";
 import { BoardingError, nextSeatNumber } from "@/domain/boarding/boarding";
 import { resolveTicketOfficeFare } from "@/domain/boarding/ticket-office";
 import type { FareCategory } from "@/domain/fares/fare";
+import {
+  vehicleSpaceFullMessage,
+  type VehicleSpace as VehicleSpaceKind,
+} from "@/domain/fleet/vehicle-space";
 import { Money } from "@/domain/shared/money";
 import { DomainError } from "@/domain/shared/domain-error";
 import { retryConcurrentUpdate } from "@/application/wallet/retry-concurrent-update";
@@ -87,11 +91,12 @@ export function createSellTickets<Tx>(deps: {
         }
 
         const fares = await deps.store.listFares(tx, departure.vesselKind, at);
-        const reservedVehicleSpaces = new Map<number, number>();
+        const reservedVehicleSpaces = new Map<VehicleSpaceKind, number>();
         const resolved: Array<{
           fareId: string;
           category: FareCategory;
           vehicleTypeId: number | null;
+          vehicleSpace: VehicleSpaceKind | null;
           amount: Money;
           seatNumber: number;
           ticketCode: string;
@@ -99,21 +104,26 @@ export function createSellTickets<Tx>(deps: {
         for (let index = 0; index < input.tickets.length; index += 1) {
           const selection = input.tickets[index];
           const fare = resolveTicketOfficeFare(selection.fareId, departure.vesselKind, fares, at);
+          const vehicleSpace = fare.vehicleSpace ?? null;
           if (fare.vehicleTypeId !== null) {
-            const space = await deps.store.getVehicleSpace(tx, departure.id, fare.vehicleTypeId);
-            const reserved = reservedVehicleSpaces.get(fare.vehicleTypeId) ?? 0;
-            if (!space || space.occupied + reserved >= space.capacity) {
+            if (!vehicleSpace) {
               throw new BoardingError(
                 "VEHICLE_SPACE_FULL",
-                "No hay espacio suficiente para todos los vehículos de esta venta.",
+                "No hay espacio configurado para este tipo de vehículo.",
               );
             }
-            reservedVehicleSpaces.set(fare.vehicleTypeId, reserved + 1);
+            const space = await deps.store.getVehicleSpace(tx, departure.id, vehicleSpace);
+            const reserved = reservedVehicleSpaces.get(vehicleSpace) ?? 0;
+            if (!space || space.occupied + reserved >= space.capacity) {
+              throw new BoardingError("VEHICLE_SPACE_FULL", vehicleSpaceFullMessage(vehicleSpace));
+            }
+            reservedVehicleSpaces.set(vehicleSpace, reserved + 1);
           }
           resolved.push({
             fareId: fare.fareId,
             category: fare.category,
             vehicleTypeId: fare.vehicleTypeId,
+            vehicleSpace,
             amount: fare.amount,
             seatNumber: nextSeatNumber(departure.highestSeat) + index,
             ticketCode: deps.ticketCodes.generate(),
@@ -166,7 +176,7 @@ export function createSellTickets<Tx>(deps: {
         for (let index = 0; index < resolved.length; index += 1) {
           await deps.store.occupySeat(tx, {
             departureId: departure.id,
-            vehicleTypeId: resolved[index].vehicleTypeId,
+            vehicleSpace: resolved[index].vehicleSpace,
             closeWhenFull: departure.occupiedSeats + index + 1 >= departure.passengerCapacity,
             at,
           });

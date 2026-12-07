@@ -1,3 +1,4 @@
+import { isVehicleSpace, vehicleSpaceLabel } from "@/domain/fleet/vehicle-space";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { Money } from "@/domain/shared/money";
 
@@ -80,12 +81,15 @@ export interface VehicleSpace {
   occupied: number;
 }
 
-/** Hay espacio para un vehículo de ese tipo en la salida (RF-046). */
-export function assertVehicleSpace(space: VehicleSpace | null, vehicleTypeName: string): void {
+/** Hay espacio para un vehículo en la salida (RF-046). */
+export function assertVehicleSpace(space: VehicleSpace | null, spaceOrTypeName: string): void {
   if (!space || space.occupied >= space.capacity) {
+    const label = isVehicleSpace(spaceOrTypeName)
+      ? vehicleSpaceLabel(spaceOrTypeName)
+      : spaceOrTypeName;
     throw new BoardingError(
       "VEHICLE_SPACE_FULL",
-      `Ya no hay espacio para ${vehicleTypeName.toLowerCase()} en esta embarcación.`,
+      `Ya no hay espacio para ${label.toLowerCase()} en esta embarcación.`,
     );
   }
 }

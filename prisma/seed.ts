@@ -18,10 +18,8 @@ import { hash } from "@node-rs/argon2";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { config } from "dotenv";
 
-import {
-  DEFAULT_FERRY_VEHICLE_CAPACITIES_BY_NAME,
-  DEFAULT_PASSENGER_CAPACITY,
-} from "../src/domain/fleet/default-capacities";
+import { DEFAULT_PASSENGER_CAPACITY } from "../src/domain/fleet/default-capacities";
+import { DEFAULT_FERRY_SPACE_CAPACITY, VEHICLE_SPACES } from "../src/domain/fleet/vehicle-space";
 import { PrismaClient } from "../src/generated/prisma/client";
 import {
   DEFAULT_FARES_CATALOG,
@@ -79,9 +77,13 @@ async function main() {
 
   // --- Tipos de vehículo (transbordador)
   const vehicleTypes = new Map<string, number>();
-  for (const name of VEHICLE_TYPES_CATALOG) {
-    const vt = await prisma.vehicleType.upsert({ where: { name }, update: {}, create: { name } });
-    vehicleTypes.set(name, vt.id);
+  for (const item of VEHICLE_TYPES_CATALOG) {
+    const vt = await prisma.vehicleType.upsert({
+      where: { name: item.name },
+      update: { space: item.space },
+      create: { name: item.name, space: item.space },
+    });
+    vehicleTypes.set(item.name, vt.id);
   }
 
   // --- Usuarios de prueba
@@ -238,15 +240,14 @@ async function main() {
       create: v,
     });
     if (v.kind === "FERRY") {
-      for (const [name, capacity] of Object.entries(DEFAULT_FERRY_VEHICLE_CAPACITIES_BY_NAME)) {
-        const vehicleTypeId = vehicleTypes.get(name);
-        if (!vehicleTypeId) continue;
-        await prisma.vesselVehicleCapacity.upsert({
+      for (const space of VEHICLE_SPACES) {
+        const capacity = DEFAULT_FERRY_SPACE_CAPACITY[space];
+        await prisma.vesselVehicleSpaceCapacity.upsert({
           where: {
-            vesselId_vehicleTypeId: { vesselId: vessel.id, vehicleTypeId },
+            vesselId_space: { vesselId: vessel.id, space },
           },
           update: { capacity },
-          create: { vesselId: vessel.id, vehicleTypeId, capacity },
+          create: { vesselId: vessel.id, space, capacity },
         });
       }
     }
@@ -260,7 +261,16 @@ async function main() {
       });
       if (!existingActive) {
         await prisma.vesselDriver.create({
-          data: { vesselId: vessel.id, driverId: assignedDriverId },
+          data: { vesselId: vessel.id, driverId: assignedDriverId, activeSince: now },
+        });
+      } else if (
+        existingActive.vesselId === vessel.id &&
+        existingActive.driverId === assignedDriverId &&
+        !existingActive.activeSince
+      ) {
+        await prisma.vesselDriver.update({
+          where: { id: existingActive.id },
+          data: { activeSince: now },
         });
       }
     }

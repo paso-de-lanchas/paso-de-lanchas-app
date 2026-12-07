@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { SkeletonForm, SkeletonHeader, SkeletonRegion } from "@/components/ui/skeleton";
+import { nextFreeVesselCodes } from "@/domain/fleet/vessel-code";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaVesselRepository } from "@/infrastructure/fleet/prisma-vessel-repository";
 import { requireRole } from "@/lib/auth/require-role";
@@ -18,7 +19,11 @@ async function NewVesselContent() {
   await requireRole("SUPERADMIN");
 
   const repo = new PrismaVesselRepository(prisma);
-  const vehicleTypes = await repo.listVehicleTypes();
+  const usedCodes = await repo.listUsedCodes();
+  const freeCodesByKind = {
+    BOAT: nextFreeVesselCodes("BOAT", usedCodes),
+    FERRY: nextFreeVesselCodes("FERRY", usedCodes),
+  };
 
   return (
     <div className="space-y-6">
@@ -38,7 +43,7 @@ async function NewVesselContent() {
         </Link>
       </header>
 
-      <VesselForm mode="create" vehicleTypes={vehicleTypes} action={createVesselAction} />
+      <VesselForm mode="create" freeCodesByKind={freeCodesByKind} action={createVesselAction} />
     </div>
   );
 }

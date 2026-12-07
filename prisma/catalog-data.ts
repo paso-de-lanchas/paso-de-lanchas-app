@@ -5,6 +5,7 @@
  * Compartido entre `prisma/seed.ts` (desarrollo) y `scripts/prod-setup.ts` (producción)
  * para evitar duplicación. Aquí NO van cuentas, embarcaciones de ejemplo ni avisos.
  */
+import type { VehicleSpace } from "../src/domain/fleet/vehicle-space";
 import { DOCK_COORDINATES } from "../src/domain/map/crossing-route";
 
 export interface DockCatalogItem {
@@ -37,15 +38,20 @@ export const DEFAULT_SERVICE_HOURS = {
   closesAtIso: "1970-01-01T22:00:00Z",
 } as const;
 
-/** Tipos de vehículo para el transbordador. */
-export const VEHICLE_TYPES_CATALOG = [
-  "Automóvil",
-  "Motocicleta",
-  "Camioneta",
-  "Bicicleta",
-] as const;
+export interface VehicleTypeCatalogItem {
+  name: VehicleTypeName;
+  space: VehicleSpace;
+}
 
-export type VehicleTypeName = (typeof VEHICLE_TYPES_CATALOG)[number];
+/** Tipos de vehículo para el transbordador con el espacio compartido que ocupan. */
+export const VEHICLE_TYPES_CATALOG = [
+  { name: "Automóvil", space: "CAR" },
+  { name: "Motocicleta", space: "SMALL" },
+  { name: "Camioneta", space: "CAR" },
+  { name: "Bicicleta", space: "SMALL" },
+] as const satisfies readonly { name: string; space: VehicleSpace }[];
+
+export type VehicleTypeName = (typeof VEHICLE_TYPES_CATALOG)[number]["name"];
 
 export interface DefaultFareCatalogItem {
   vesselKind: "BOAT" | "FERRY";
@@ -69,7 +75,7 @@ export const DEFAULT_FARES_CATALOG: readonly DefaultFareCatalogItem[] = [
 export const DEFAULT_SYSTEM_SETTINGS: Record<string, unknown> = {
   max_tickets_per_sale: 5, // PENDIENTE: definir con el equipo
   qr_step_seconds: 30,
-  topup_min: 10,
+  topup_min: 1,
   topup_max: 2000,
   session_timeout_minutes_staff: 30,
   max_failed_logins: 5,

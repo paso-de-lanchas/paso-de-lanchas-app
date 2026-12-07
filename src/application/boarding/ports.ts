@@ -1,7 +1,7 @@
 import type { ChangeAudit } from "@/application/shared/ports";
-import type { VesselKind } from "@/domain/fares/fare";
+import type { FareCategory, VesselKind } from "@/domain/fares/fare";
 import type { FareOption, PassengerDiscount } from "@/domain/fares/fare-strategy";
-import type { FareCategory } from "@/domain/fares/fare";
+import type { VehicleSpace as VehicleSpaceKind } from "@/domain/fleet/vehicle-space";
 import type { VehicleSpace } from "@/domain/boarding/boarding";
 import type { Money } from "@/domain/shared/money";
 
@@ -45,6 +45,7 @@ export interface BoardingVehicle {
   id: string;
   vehicleTypeId: number;
   vehicleTypeName: string;
+  vehicleSpace: VehicleSpaceKind;
   plate: string;
   color?: string | null;
   description: string;
@@ -105,6 +106,7 @@ export interface LockedBoardingCancellation {
   cashShiftId: string | null;
   seatNumber: number;
   vehicleTypeId: number | null;
+  vehicleSpace: VehicleSpaceKind | null;
   amount: Money;
   fareCategory: FareCategory;
 }
@@ -177,7 +179,11 @@ export interface BoardingStore<Tx = unknown> {
   /** True si el pasajero ya tiene un abordaje con descuento (Estudiante/INAPAM) en un viaje en curso. */
   hasActiveDiscountedBoarding(tx: Tx, passengerId: string): Promise<boolean>;
   listPassengerVehicles(tx: Tx, ownerId: string): Promise<BoardingVehicle[]>;
-  getVehicleSpace(tx: Tx, departureId: string, vehicleTypeId: number): Promise<VehicleSpace | null>;
+  getVehicleSpace(
+    tx: Tx,
+    departureId: string,
+    space: VehicleSpaceKind,
+  ): Promise<VehicleSpace | null>;
   listFares(tx: Tx, vesselKind: VesselKind, at: Date): Promise<FareOption[]>;
   getBalance(tx: Tx, userId: string): Promise<Money | null>;
   /** Crea la venta (canal QR_BALANCE), cobra del saldo (FARE_CHARGE) y crea el abordaje. */
@@ -185,6 +191,11 @@ export interface BoardingStore<Tx = unknown> {
   /** Ocupa el lugar (y el espacio del vehículo); si se llena, cierra y pasa la siguiente. */
   occupySeat(
     tx: Tx,
-    input: { departureId: string; vehicleTypeId: number | null; closeWhenFull: boolean; at: Date },
+    input: {
+      departureId: string;
+      vehicleSpace: VehicleSpaceKind | null;
+      closeWhenFull: boolean;
+      at: Date;
+    },
   ): Promise<OccupySeatResult>;
 }

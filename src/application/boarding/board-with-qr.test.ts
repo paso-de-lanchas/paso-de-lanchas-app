@@ -4,6 +4,7 @@ import type { AuditEntry, ChangeAudit } from "@/application/shared/ports";
 import { InputError } from "@/application/shared/input-error";
 import { BoardingError } from "@/domain/boarding/boarding";
 import type { FareOption } from "@/domain/fares/fare-strategy";
+import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import { buildQrPayload } from "@/domain/qr/qr-payload";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
@@ -28,7 +29,7 @@ interface State {
   passengers: Map<string, BoardingPassenger>;
   balances: Map<string, number>;
   vehicles: Map<string, BoardingVehicle[]>;
-  vehicleSpace: Map<number, { capacity: number; occupied: number }>;
+  vehicleSpace: Map<VehicleSpace, { capacity: number; occupied: number }>;
   boardings: Array<CreateBoardingData & { id: string; status: "BOARDED" | "CANCELLED" }>;
   activeDiscountedPassengerIds?: Set<string>;
   fares: FareOption[];
@@ -116,8 +117,8 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
     return this.state.vehicles.get(ownerId) ?? [];
   }
 
-  async getVehicleSpace(_tx: "tx", _departureId: string, vehicleTypeId: number) {
-    return this.state.vehicleSpace.get(vehicleTypeId) ?? null;
+  async getVehicleSpace(_tx: "tx", _departureId: string, space: VehicleSpace) {
+    return this.state.vehicleSpace.get(space) ?? null;
   }
 
   async listFares() {
@@ -139,13 +140,16 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
     return { saleId: `sale-${id}`, boardingId: id, balanceAfter: Money.fromCents(balance) };
   }
 
-  async occupySeat(_tx: "tx", input: { vehicleTypeId: number | null; closeWhenFull: boolean }) {
+  async occupySeat(
+    _tx: "tx",
+    input: { vehicleSpace: VehicleSpace | null; closeWhenFull: boolean },
+  ) {
     if (this.failOn === "occupySeat") throw new Error("falla simulada");
     const d = this.state.departure!;
     d.occupiedSeats += 1;
     d.highestSeat = (d.highestSeat ?? 0) + 1;
-    if (input.vehicleTypeId !== null) {
-      this.state.vehicleSpace.get(input.vehicleTypeId)!.occupied += 1;
+    if (input.vehicleSpace !== null) {
+      this.state.vehicleSpace.get(input.vehicleSpace)!.occupied += 1;
     }
     if (input.closeWhenFull) {
       d.status = "BOARDING_CLOSED";
@@ -405,6 +409,7 @@ describe("abordar el transbordador con vehículo", () => {
     id: CAR_ID,
     vehicleTypeId: 1,
     vehicleTypeName: "Automóvil",
+    vehicleSpace: "CAR",
     plate: "YZA-123",
     description: "Nissan Versa gris",
   };
@@ -413,6 +418,7 @@ describe("abordar el transbordador con vehículo", () => {
     id: MOTO_ID,
     vehicleTypeId: 2,
     vehicleTypeName: "Motocicleta",
+    vehicleSpace: "SMALL",
     plate: "M-1",
   };
 
@@ -440,7 +446,7 @@ describe("abordar el transbordador con vehículo", () => {
       }),
     ];
     store.state.vehicles.set("ana", [car, moto]);
-    store.state.vehicleSpace.set(1, { capacity: 1, occupied: 0 });
+    store.state.vehicleSpace.set("CAR", { capacity: 1, occupied: 0 });
   });
 
   it("a pie paga la tarifa de peatón del transbordador", async () => {
@@ -465,19 +471,23 @@ describe("abordar el transbordador con vehículo", () => {
       amountCents: 1500,
       vehicle: { plate: "YZA-123", vehicleTypeName: "Automóvil" },
     });
-    expect(store.state.vehicleSpace.get(1)?.occupied).toBe(1);
+    expect(store.state.vehicleSpace.get("CAR")?.occupied).toBe(1);
     expect(store.state.boardings[0]?.vehicleId).toBe(CAR_ID);
   });
 
   it("sin espacio para ese tipo de vehículo no cobra", async () => {
-    store.state.vehicleSpace.set(1, { capacity: 1, occupied: 1 });
-    expect(
-      (await errorOf(board({ qr: "QR-ANA", mode: "VEHICLE", vehicleId: CAR_ID }, ADMIN))).code,
-    ).toBe("VEHICLE_SPACE_FULL");
+    store.state.vehicleSpace.set("CAR", { capacity: 1, occupied: 1 });
+    const carError = await errorOf(
+      board({ qr: "QR-ANA", mode: "VEHICLE", vehicleId: CAR_ID }, ADMIN),
+    );
+    expect(carError.code).toBe("VEHICLE_SPACE_FULL");
+    expect(carError.message).toContain("Ya no hay espacio para autos y camionetas");
     // La motocicleta no tiene espacios configurados en esta salida.
-    expect(
-      (await errorOf(board({ qr: "QR-ANA", mode: "VEHICLE", vehicleId: MOTO_ID }, ADMIN))).code,
-    ).toBe("VEHICLE_SPACE_FULL");
+    const motoError = await errorOf(
+      board({ qr: "QR-ANA", mode: "VEHICLE", vehicleId: MOTO_ID }, ADMIN),
+    );
+    expect(motoError.code).toBe("VEHICLE_SPACE_FULL");
+    expect(motoError.message).toContain("Ya no hay espacio para motos y bicicletas");
     expect(store.state.balances.get("ana")).toBe(10_000);
   });
 
@@ -524,7 +534,7 @@ describe("abordar el transbordador con vehículo", () => {
       amountCents: 1500,
       vehicle: { plate: "YZA-123", vehicleTypeName: "Automóvil" },
     });
-    expect(store.state.vehicleSpace.get(1)?.occupied).toBe(1);
+    expect(store.state.vehicleSpace.get("CAR")?.occupied).toBe(1);
     expect(store.state.boardings[0]?.vehicleId).toBe(CAR_ID);
   });
 

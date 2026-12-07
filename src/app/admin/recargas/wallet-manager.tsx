@@ -50,7 +50,7 @@ const timeFormat = new Intl.DateTimeFormat("es-MX", {
   minute: "2-digit",
 });
 
-const QUICK_TOPUP_PESOS = [20, 50, 100, 150, 200];
+const QUICK_TOPUP_PESOS = [1, 5, 10, 20, 50, 100, 200];
 const QUICK_RECEIVED = [
   { label: "Exacto", value: "EXACT" as const },
   { label: "$100", value: 100 },

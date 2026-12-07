@@ -27,6 +27,7 @@ export function resolveTicketOfficeFare(
     vesselKind: fare.vesselKind,
     category: fare.category,
     vehicleTypeId: fare.vehicleTypeId,
+    vehicleSpace: fare.vehicleSpace ?? null,
     amount: fare.amount,
   };
 }

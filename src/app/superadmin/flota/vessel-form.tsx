@@ -3,20 +3,17 @@
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 
-import type {
-  VehicleTypeOption,
-  VesselVehicleCapacityDetail,
-} from "@/application/fleet/vessel-ports";
+import type { VesselVehicleCapacityDetail } from "@/application/fleet/vessel-ports";
 import { VesselIcon } from "@/components/fleet/vessel-icon";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
 import {
-  buildDefaultVehicleCapacities,
+  buildDefaultVehicleSpaceCapacities,
   DEFAULT_PASSENGER_CAPACITY,
 } from "@/domain/fleet/default-capacities";
+import { VEHICLE_SPACES, vehicleSpaceLabel, type VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
 import {
-  VESSEL_CODE_INPUT_PROPS,
   VESSEL_COLOR_INPUT_PROPS,
   VESSEL_NAME_INPUT_PROPS,
   VESSEL_PASSENGER_CAPACITY_INPUT_PROPS,
@@ -41,34 +38,54 @@ export interface VesselFormInitial {
 
 interface VesselFormProps {
   mode: "create" | "edit";
-  vehicleTypes: VehicleTypeOption[];
+  freeCodesByKind: Record<VesselKind, string[]>;
   initialVessel?: VesselFormInitial;
   action: (prevState: VesselActionState, formData: FormData) => Promise<VesselActionState>;
 }
 
 const INITIAL_STATE: VesselActionState = { error: null };
 
-export function VesselForm({ mode, vehicleTypes, initialVessel, action }: VesselFormProps) {
+function codeOptionsFor(
+  mode: "create" | "edit",
+  kind: VesselKind,
+  freeCodesByKind: Record<VesselKind, string[]>,
+  initialVessel?: VesselFormInitial,
+): string[] {
+  const free = freeCodesByKind[kind] ?? [];
+  if (mode === "edit" && initialVessel && kind === initialVessel.kind) {
+    const current = initialVessel.code.trim().toUpperCase();
+    return [current, ...free.filter((c) => c !== current)];
+  }
+  return free;
+}
+
+export function VesselForm({ mode, freeCodesByKind, initialVessel, action }: VesselFormProps) {
   const [state, formAction, isPending] = useActionState(action, INITIAL_STATE);
   const initialKind: VesselKind = initialVessel?.kind ?? "BOAT";
   const [kind, setKind] = useState<VesselKind>(initialKind);
+  const [code, setCode] = useState<string>(() => {
+    const options = codeOptionsFor(mode, initialKind, freeCodesByKind, initialVessel);
+    return options[0] ?? "";
+  });
   const [colorText, setColorText] = useState(initialVessel?.color ?? "");
   const [passengerCapacity, setPassengerCapacity] = useState<string>(() =>
     String(initialVessel?.passengerCapacity ?? DEFAULT_PASSENGER_CAPACITY[initialKind]),
   );
-  const [vehicleCapacities, setVehicleCapacities] = useState<Record<number, string>>(() => {
-    if (mode === "edit" && initialVessel) {
+  const [vehicleCapacities, setVehicleCapacities] = useState<Record<VehicleSpace, string>>(() => {
+    if (mode === "edit" && initialVessel && initialVessel.kind === "FERRY") {
       const savedMap = new Map(
-        initialVessel.vehicleCapacities.map((vc) => [vc.vehicleTypeId, vc.capacity]),
+        initialVessel.vehicleCapacities.map((vc) => [vc.space, vc.capacity]),
       );
-      const record: Record<number, string> = {};
-      for (const vt of vehicleTypes) {
-        record[vt.id] = String(savedMap.get(vt.id) ?? 0);
-      }
-      return record;
+      return {
+        CAR: String(savedMap.get("CAR") ?? 0),
+        SMALL: String(savedMap.get("SMALL") ?? 0),
+      };
     }
-    const defaults = buildDefaultVehicleCapacities(initialKind, vehicleTypes);
-    return Object.fromEntries(Object.entries(defaults).map(([k, v]) => [Number(k), String(v)]));
+    const defaults = buildDefaultVehicleSpaceCapacities(initialKind);
+    return {
+      CAR: String(defaults.CAR),
+      SMALL: String(defaults.SMALL),
+    };
   });
 
   const existingPhotoSrc =
@@ -94,13 +111,16 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
   function handleKindChange(nextKind: VesselKind) {
     if (nextKind === kind) return;
     setKind(nextKind);
+    const nextOptions = codeOptionsFor(mode, nextKind, freeCodesByKind, initialVessel);
+    setCode(nextOptions[0] ?? "");
     if (mode === "create") {
       setPassengerCapacity(String(DEFAULT_PASSENGER_CAPACITY[nextKind]));
     }
-    const defaults = buildDefaultVehicleCapacities(nextKind, vehicleTypes);
-    setVehicleCapacities(
-      Object.fromEntries(Object.entries(defaults).map(([k, v]) => [Number(k), String(v)])),
-    );
+    const defaults = buildDefaultVehicleSpaceCapacities(nextKind);
+    setVehicleCapacities({
+      CAR: String(defaults.CAR),
+      SMALL: String(defaults.SMALL),
+    });
   }
 
   function handlePhotoFileChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -131,7 +151,8 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
             {mode === "create" ? "Datos de la nueva embarcación" : "Datos de la embarcación"}
           </h2>
           <p className="text-ink-muted text-xs">
-            Lanchas tienen 40 pasajeros; transbordadores admiten capacidad por tipo de vehículo.
+            Lanchas tienen 40 pasajeros; transbordadores comparten espacios para autos/camionetas y
+            motos/bicicletas.
           </p>
         </div>
         <div className="border-line bg-surface/60 flex items-center gap-2.5 rounded-xl border px-3 py-2">
@@ -203,15 +224,26 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
           <label htmlFor="code" className="text-ink mb-1.5 block text-sm font-bold">
             Código *
           </label>
-          <input
+          <select
             id="code"
             name="code"
-            {...VESSEL_CODE_INPUT_PROPS}
             required
-            defaultValue={initialVessel?.code ?? ""}
-            placeholder="Ej. L-09 o T-02"
-            className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm uppercase outline-none focus:ring-3"
-          />
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white px-3.5 font-mono text-sm font-bold uppercase outline-none focus:ring-3"
+          >
+            {codeOptionsFor(mode, kind, freeCodesByKind, initialVessel).length === 0 ? (
+              <option value="" disabled>
+                Sin códigos disponibles
+              </option>
+            ) : (
+              codeOptionsFor(mode, kind, freeCodesByKind, initialVessel).map((optionCode) => (
+                <option key={optionCode} value={optionCode}>
+                  {optionCode}
+                </option>
+              ))
+            )}
+          </select>
         </div>
 
         <div>
@@ -352,43 +384,41 @@ export function VesselForm({ mode, vehicleTypes, initialVessel, action }: Vessel
       {kind === "FERRY" ? (
         <fieldset className="border-line bg-surface/60 space-y-4 rounded-2xl border p-4">
           <legend className="text-ink px-2 text-sm font-bold">
-            Capacidad por tipo de vehículo (Transbordador)
+            Espacios de vehículos (Transbordador)
           </legend>
 
-          {vehicleTypes.length === 0 ? (
-            <p className="text-ink-muted text-sm">
-              No hay tipos de vehículo activos registrados en la base de datos.
-            </p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {vehicleTypes.map((vt) => (
-                <div
-                  key={vt.id}
-                  className="border-line flex items-center justify-between gap-3 rounded-xl border bg-white p-3"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <VehicleIcon typeName={vt.name} size="sm" variant="badge" />
-                    <label
-                      htmlFor={`vehicleCapacity_${vt.id}`}
-                      className="text-ink text-sm font-bold"
-                    >
-                      {vt.name}
-                    </label>
-                  </div>
-                  <input
-                    id={`vehicleCapacity_${vt.id}`}
-                    name={`vehicleCapacity_${vt.id}`}
-                    {...VESSEL_VEHICLE_CAPACITY_INPUT_PROPS}
-                    value={vehicleCapacities[vt.id] ?? "0"}
-                    onChange={(e) =>
-                      setVehicleCapacities((prev) => ({ ...prev, [vt.id]: e.target.value }))
-                    }
-                    className="border-line-strong text-ink focus:border-brand min-h-10 w-20 rounded-lg border bg-white px-2.5 text-right text-sm font-bold tabular-nums outline-none"
+          <div className="grid gap-3 sm:grid-cols-2">
+            {VEHICLE_SPACES.map((space) => (
+              <div
+                key={space}
+                className="border-line flex items-center justify-between gap-3 rounded-xl border bg-white p-3"
+              >
+                <div className="flex items-center gap-2.5">
+                  <VehicleIcon
+                    typeName={space === "CAR" ? "Automóvil" : "Motocicleta"}
+                    size="sm"
+                    variant="badge"
                   />
+                  <label
+                    htmlFor={`vehicleCapacity_${space}`}
+                    className="text-ink text-sm font-bold"
+                  >
+                    {vehicleSpaceLabel(space)}
+                  </label>
                 </div>
-              ))}
-            </div>
-          )}
+                <input
+                  id={`vehicleCapacity_${space}`}
+                  name={`vehicleCapacity_${space}`}
+                  {...VESSEL_VEHICLE_CAPACITY_INPUT_PROPS}
+                  value={vehicleCapacities[space] ?? "0"}
+                  onChange={(e) =>
+                    setVehicleCapacities((prev) => ({ ...prev, [space]: e.target.value }))
+                  }
+                  className="border-line-strong text-ink focus:border-brand min-h-10 w-20 rounded-lg border bg-white px-2.5 text-right text-sm font-bold tabular-nums outline-none"
+                />
+              </div>
+            ))}
+          </div>
         </fieldset>
       ) : null}
 

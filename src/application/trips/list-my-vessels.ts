@@ -24,13 +24,17 @@ export function createListMyVessels(reader: DriverVesselsReader) {
     return vessels.map((vessel) => {
       const status = vessel.departure?.status;
       const startRequested = vessel.departure?.startRequestedAt != null;
+      const inUseByMe = vessel.inUseByMe ?? true;
       const canRequest =
+        inUseByMe &&
         vessel.status === "ACTIVE" &&
         status !== undefined &&
         canStartTrip(status) &&
         !startRequested;
       return {
         ...vessel,
+        inUseByMe,
+        inUseByOtherName: vessel.inUseByOtherName ?? null,
         availableSeats: vessel.departure
           ? Math.max(0, vessel.departure.passengerCapacity - vessel.departure.occupiedSeats)
           : null,

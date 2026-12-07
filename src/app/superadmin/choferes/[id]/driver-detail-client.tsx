@@ -30,6 +30,7 @@ export interface DriverDetailView {
     vesselCode: string;
     vesselName: string;
     assignedAtLabel: string;
+    inUse?: boolean;
   }>;
   assignmentHistory: Array<{
     id: string;
@@ -38,6 +39,7 @@ export interface DriverDetailView {
     vesselName: string;
     assignedAtLabel: string;
     unassignedAtLabel: string | null;
+    inUse?: boolean;
   }>;
   recentTrips: Array<{
     id: string;
@@ -396,6 +398,11 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
                         {isActive && (
                           <span className="bg-success-bg text-success-ink rounded-full px-2 py-0.5 text-[11px] font-bold">
                             Activa
+                          </span>
+                        )}
+                        {item.inUse && (
+                          <span className="bg-brand/10 text-brand rounded-full px-2 py-0.5 text-[11px] font-bold">
+                            En uso por {driver.fullName}
                           </span>
                         )}
                       </div>

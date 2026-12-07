@@ -1,6 +1,5 @@
 "use client";
 
-import { ExternalLink } from "lucide-react";
 import { useActionState, useMemo, useState } from "react";
 
 import {
@@ -11,6 +10,7 @@ import {
 import { SHORT_REASON_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { type ReviewDiscountActionState, reviewDiscountAction } from "./actions";
+import { CredentialImageViewer } from "./credential-image-viewer";
 
 export interface AdminDiscountItemView {
   id: string;
@@ -76,23 +76,10 @@ function ReviewDetailPanel({ item }: { item: AdminDiscountItemView }) {
       {/* Credencial + metadatos */}
       <div className="grid gap-5 md:grid-cols-12">
         <div className="md:col-span-7">
-          <div className="border-line bg-surface relative overflow-hidden rounded-2xl border">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={`/api/admin/descuentos/${item.id}/credencial`}
-              alt={`Credencial de ${item.passengerName}`}
-              className="max-h-72 w-full object-contain"
-            />
-          </div>
-          <a
-            href={`/api/admin/descuentos/${item.id}/credencial`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-brand-accent hover:text-brand mt-2 inline-flex items-center gap-1 text-xs font-bold hover:underline"
-          >
-            Abrir credencial en tamaño completo
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-          </a>
+          <CredentialImageViewer
+            src={`/api/admin/descuentos/${item.id}/credencial`}
+            passengerName={item.passengerName}
+          />
         </div>
 
         <dl className="divide-line divide-y text-sm md:col-span-5">

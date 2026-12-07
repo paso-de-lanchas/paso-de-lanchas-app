@@ -30,14 +30,14 @@ describe("validateVesselRules", () => {
       registration: "ver-9999",
       passengerCapacity: 120,
       vehicleCapacities: [
-        { vehicleTypeId: 1, capacity: 12 },
-        { vehicleTypeId: 2, capacity: 0 },
+        { space: "CAR", capacity: 15 },
+        { space: "SMALL", capacity: 0 },
       ],
     });
 
     expect(result.vehicleCapacities).toEqual([
-      { vehicleTypeId: 1, capacity: 12 },
-      { vehicleTypeId: 2, capacity: 0 },
+      { space: "CAR", capacity: 15 },
+      { space: "SMALL", capacity: 0 },
     ]);
   });
 
@@ -103,7 +103,7 @@ describe("validateVesselRules", () => {
         kind: "FERRY",
         registration: "VER-10",
         passengerCapacity: 80,
-        vehicleCapacities: [{ vehicleTypeId: 1, capacity: -1 }],
+        vehicleCapacities: [{ space: "CAR", capacity: -1 }],
       }),
     ).toThrow(DomainError);
 
@@ -115,8 +115,8 @@ describe("validateVesselRules", () => {
         registration: "VER-10",
         passengerCapacity: 80,
         vehicleCapacities: [
-          { vehicleTypeId: 1, capacity: 5 },
-          { vehicleTypeId: 1, capacity: 8 },
+          { space: "CAR", capacity: 5 },
+          { space: "CAR", capacity: 8 },
         ],
       }),
     ).toThrow(DomainError);
@@ -128,7 +128,7 @@ describe("validateVesselRules", () => {
         kind: "BOAT",
         registration: "VER-11",
         passengerCapacity: 20,
-        vehicleCapacities: [{ vehicleTypeId: 1, capacity: 2 }],
+        vehicleCapacities: [{ space: "CAR", capacity: 2 }],
       }),
     ).toThrow(DomainError);
   });

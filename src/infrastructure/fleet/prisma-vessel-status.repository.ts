@@ -81,6 +81,17 @@ export class PrismaVesselStatusRepository implements VesselStatusRepository {
         );
       }
 
+      if (params.toStatus !== "ACTIVE") {
+        await tx.vesselDriver.updateMany({
+          where: {
+            vesselId: params.vesselId,
+            unassignedAt: null,
+            activeSince: { not: null },
+          },
+          data: { activeSince: null },
+        });
+      }
+
       const createdHistory = await tx.vesselStatusHistory.create({
         data: {
           vesselId: params.vesselId,

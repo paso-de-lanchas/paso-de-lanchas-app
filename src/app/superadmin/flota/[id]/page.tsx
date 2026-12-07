@@ -13,6 +13,7 @@ import {
   SkeletonRegion,
 } from "@/components/ui/skeleton";
 import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
+import { nextFreeVesselCodes } from "@/domain/fleet/vessel-code";
 import type { VesselStatus } from "@/domain/fleet/vessel-status";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaVesselRepository } from "@/infrastructure/fleet/prisma-vessel-repository";
@@ -66,15 +67,20 @@ async function VesselDetailContent({ params }: EditarEmbarcacionPageProps) {
   const statusRepo = new PrismaVesselStatusRepository(prisma);
   const getVesselHistory = createGetVesselHistory(statusRepo);
 
-  const [vessel, vehicleTypes, history] = await Promise.all([
+  const [vessel, usedCodes, history] = await Promise.all([
     vesselRepo.findById(parsedId.data),
-    vesselRepo.listVehicleTypes(),
+    vesselRepo.listUsedCodes(),
     getVesselHistory(parsedId.data),
   ]);
 
   if (!vessel) {
     notFound();
   }
+
+  const freeCodesByKind = {
+    BOAT: nextFreeVesselCodes("BOAT", usedCodes),
+    FERRY: nextFreeVesselCodes("FERRY", usedCodes),
+  };
 
   const boundUpdateAction = updateVesselAction.bind(null, vessel.id);
   const vesselPhotoSrc = resolveDisplayPhotoSrc(
@@ -117,6 +123,11 @@ async function VesselDetailContent({ params }: EditarEmbarcacionPageProps) {
               >
                 {STATUS_LABELS[vessel.status]}
               </span>
+              {vessel.inUseByName ? (
+                <span className="bg-brand/10 text-brand inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold">
+                  En uso por {vessel.inUseByName}
+                </span>
+              ) : null}
             </div>
             <h1 className="font-heading text-ink mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
               {vessel.name}
@@ -137,7 +148,7 @@ async function VesselDetailContent({ params }: EditarEmbarcacionPageProps) {
           <VesselForm
             mode="edit"
             initialVessel={plainInitialVessel}
-            vehicleTypes={vehicleTypes}
+            freeCodesByKind={freeCodesByKind}
             action={boundUpdateAction}
           />
         </div>
