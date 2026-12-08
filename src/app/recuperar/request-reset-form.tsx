@@ -11,7 +11,7 @@ import {
   SubmitButton,
   SuccessBox,
 } from "@/components/form-fields";
-import { useFormValidity } from "@/components/forms/use-form-validity";
+import { useFormValidation } from "@/components/forms/use-form-validity";
 import { EMAIL_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { requestResetAction, type RequestResetState } from "./actions";
@@ -22,7 +22,7 @@ export function RequestResetForm() {
     {},
   );
   const formRef = useRef<HTMLFormElement>(null);
-  const isValid = useFormValidity(formRef, state);
+  const { isValid, issues } = useFormValidation(formRef, state);
 
   if (state.sentTo) {
     return (
@@ -61,7 +61,7 @@ export function RequestResetForm() {
 
       <FormAlert message={state.error} />
 
-      <SubmitButton pending={pending} pendingLabel="Enviando…" disabled={!isValid}>
+      <SubmitButton pending={pending} pendingLabel="Enviando…" disabled={!isValid} issues={issues}>
         Enviar enlace
       </SubmitButton>
 

@@ -514,3 +514,10 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Descuentos:** visor ampliado con zoom de la credencial para admin y superadmin.
 - **Recarga mínima de $1** en efectivo y en línea (`topup_min`).
 - **Botón «atrás»:** en el inicio de cada rol pregunta «¿Quieres cerrar sesión?»; el login reemplaza el historial.
+
+### 2026-12-08 — Formularios, fotos y mapa ampliado (parte 1 de la ronda de ajustes)
+- **Fotos desde la cámara:** fallaban en producción porque pesaban más que el límite de 1 MB de las Server Actions (y que los 4.5 MB de Vercel). Ahora el navegador las reduce a 1600 px en JPEG antes de enviarlas; si una foto no se puede reducir y pasa de 5 MB, el formulario dice cuánto pesa. El servidor sigue validando magic bytes y 5 MB.
+- **Colores por lista:** vehículos del pasajero y embarcaciones eligen el color de una lista desplegable; el servidor solo acepta esos nombres. Los colores capturados antes se preseleccionan con su equivalente de la lista.
+- **Placas:** se corrigió la letra que se perdía al teclear; el botón deshabilitado ahora dice exactamente qué falta o qué carácter no se permite.
+- **Seguridad de formularios:** revisadas las 23 Server Actions y rutas API: todas validan con Zod en el caso de uso, no hay SQL crudo inseguro y las redirecciones del login solo aceptan rutas internas. Se agregó lista blanca de caracteres a marca y modelo, y validación de texto seguro a la etiqueta de la lista de espera.
+- **Mapa ampliado** también para administrador y superadministrador.

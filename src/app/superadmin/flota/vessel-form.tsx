@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 
+import { ImageFileInput } from "@/components/forms/image-file-input";
 import type { VesselVehicleCapacityDetail } from "@/application/fleet/vessel-ports";
 import { VesselIcon } from "@/components/fleet/vessel-icon";
+import { ColorSelect } from "@/components/forms/color-select";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
 import {
@@ -14,13 +16,16 @@ import {
 import { VEHICLE_SPACES, vehicleSpaceLabel, type VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
 import {
-  VESSEL_COLOR_INPUT_PROPS,
   VESSEL_NAME_INPUT_PROPS,
   VESSEL_PASSENGER_CAPACITY_INPUT_PROPS,
   VESSEL_REGISTRATION_INPUT_PROPS,
   VESSEL_VEHICLE_CAPACITY_INPUT_PROPS,
 } from "@/domain/shared/input-limits";
-import { DEFAULT_VEHICLE_COLOR, vehicleColorFromName } from "@/domain/vehicles/vehicle-appearance";
+import {
+  canonicalColorOption,
+  DEFAULT_VEHICLE_COLOR,
+  vehicleColorFromName,
+} from "@/domain/vehicles/vehicle-appearance";
 
 import type { VesselActionState } from "./actions";
 
@@ -67,7 +72,7 @@ export function VesselForm({ mode, freeCodesByKind, initialVessel, action }: Ves
     const options = codeOptionsFor(mode, initialKind, freeCodesByKind, initialVessel);
     return options[0] ?? "";
   });
-  const [colorText, setColorText] = useState(initialVessel?.color ?? "");
+  const [colorText, setColorText] = useState<string>(canonicalColorOption(initialVessel?.color));
   const [passengerCapacity, setPassengerCapacity] = useState<string>(() =>
     String(initialVessel?.passengerCapacity ?? DEFAULT_PASSENGER_CAPACITY[initialKind]),
   );
@@ -123,8 +128,7 @@ export function VesselForm({ mode, freeCodesByKind, initialVessel, action }: Ves
     });
   }
 
-  function handlePhotoFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  function handlePhotoFileChange(file: File | null) {
     if (selectedPreviewUrl) {
       URL.revokeObjectURL(selectedPreviewUrl);
     }
@@ -296,22 +300,13 @@ export function VesselForm({ mode, freeCodesByKind, initialVessel, action }: Ves
           <label htmlFor="color" className="text-ink mb-1.5 block text-sm font-bold">
             Color
           </label>
-          <div className="relative flex items-center">
-            <span
-              aria-hidden="true"
-              className="border-line-strong pointer-events-none absolute left-3 size-4 rounded-full border"
-              style={{ backgroundColor: swatch.hex }}
-            />
-            <input
-              id="color"
-              name="color"
-              {...VESSEL_COLOR_INPUT_PROPS}
-              value={colorText}
-              onChange={(e) => setColorText(e.target.value)}
-              placeholder="Ej. Azul marino, Rojo, Blanco"
-              className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-11 w-full rounded-xl border bg-white pr-3.5 pl-9 text-sm outline-none focus:ring-3"
-            />
-          </div>
+          <ColorSelect
+            id="color"
+            name="color"
+            value={colorText}
+            onChange={setColorText}
+            emptyLabel="Sin color (predeterminado)"
+          />
         </div>
 
         <div className="space-y-2 sm:col-span-2">
@@ -366,17 +361,16 @@ export function VesselForm({ mode, freeCodesByKind, initialVessel, action }: Ves
             </>
           )}
 
-          <input
+          <ImageFileInput
             id="vessel-photo"
             name="photo"
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={handlePhotoFileChange}
+            onFileReady={handlePhotoFileChange}
             aria-describedby="vessel-photo-help"
             className="border-line-strong text-ink file:bg-brand/10 file:text-brand hover:file:bg-brand/20 block w-full cursor-pointer rounded-xl border bg-white px-3 py-2 text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:px-3 file:py-1.5 file:text-xs file:font-bold"
           />
           <p id="vessel-photo-help" className="text-ink-muted text-xs">
-            JPEG, PNG o WebP (máximo 5 MB). Se valida el archivo y se guarda de forma privada.
+            JPEG, PNG o WebP de hasta 5 MB (las fotos grandes se reducen solas). Se guarda de forma
+            privada.
           </p>
         </div>
       </div>

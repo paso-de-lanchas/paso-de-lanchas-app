@@ -19,7 +19,6 @@ export const PHONE_DIGITS_LENGTH = 10;
 export const VESSEL_CODE_MAX_LENGTH = 10;
 export const VESSEL_NAME_MAX_LENGTH = 60;
 export const VESSEL_REGISTRATION_MAX_LENGTH = 30;
-export const VESSEL_COLOR_MAX_LENGTH = 30;
 export const VESSEL_PASSENGER_CAPACITY_MIN = 1;
 export const VESSEL_PASSENGER_CAPACITY_MAX = 500;
 export const VESSEL_VEHICLE_CAPACITY_MIN = 0;
@@ -27,7 +26,6 @@ export const VESSEL_VEHICLE_CAPACITY_MAX = 200;
 
 export const VEHICLE_BRAND_MAX = 40;
 export const VEHICLE_MODEL_MAX = 40;
-export const VEHICLE_COLOR_MAX = 30;
 
 export const SHORT_REASON_MAX_LENGTH = 300;
 export const LONG_REASON_MAX_LENGTH = 500;
@@ -85,17 +83,20 @@ export const PASSWORD_INPUT_PROPS = {
   maxLength: PASSWORD_MAX_LENGTH,
 } as const;
 
+/** Mismo patrón que `productNameSchema` (validators.ts), en sintaxis del atributo HTML `pattern`. */
+const PRODUCT_NAME_HTML_PATTERN = String.raw`[\p{L}\p{N}][\p{L}\p{N} .'&\/+\-]*`;
+const PRODUCT_NAME_HINT = "Solo letras, números, espacios y los signos . - ' & / +";
+
 export const VEHICLE_BRAND_INPUT_PROPS = {
   maxLength: VEHICLE_BRAND_MAX,
+  pattern: PRODUCT_NAME_HTML_PATTERN,
+  title: PRODUCT_NAME_HINT,
 } as const;
 
 export const VEHICLE_MODEL_INPUT_PROPS = {
   maxLength: VEHICLE_MODEL_MAX,
-} as const;
-
-export const VEHICLE_COLOR_INPUT_PROPS = {
-  type: "text",
-  maxLength: VEHICLE_COLOR_MAX,
+  pattern: PRODUCT_NAME_HTML_PATTERN,
+  title: PRODUCT_NAME_HINT,
 } as const;
 
 export const VESSEL_CODE_INPUT_PROPS = {
@@ -118,11 +119,6 @@ export const VESSEL_REGISTRATION_INPUT_PROPS = {
   maxLength: VESSEL_REGISTRATION_MAX_LENGTH,
   autoCapitalize: "characters",
   spellCheck: false,
-} as const;
-
-export const VESSEL_COLOR_INPUT_PROPS = {
-  type: "text",
-  maxLength: VESSEL_COLOR_MAX_LENGTH,
 } as const;
 
 export const VESSEL_PASSENGER_CAPACITY_INPUT_PROPS = {

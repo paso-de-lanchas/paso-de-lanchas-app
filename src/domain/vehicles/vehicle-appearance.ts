@@ -163,3 +163,47 @@ export function vehicleColorFromName(text: string): VehicleColorSwatch | null {
 
   return null;
 }
+
+/**
+ * Colores que se pueden elegir en los formularios (vehículos del pasajero y embarcaciones).
+ * Cada nombre coincide con un término de la paleta, así el ícono siempre lo dibuja.
+ */
+export const COLOR_OPTIONS = [
+  "Blanco",
+  "Negro",
+  "Gris",
+  "Gris plata",
+  "Gris oscuro",
+  "Rojo",
+  "Rojo vino",
+  "Azul",
+  "Azul marino",
+  "Azul cielo",
+  "Verde",
+  "Amarillo",
+  "Naranja",
+  "Café",
+  "Beige",
+  "Dorado",
+  "Morado",
+  "Rosa",
+] as const;
+
+export type ColorOption = (typeof COLOR_OPTIONS)[number];
+
+export function isColorOption(value: string): value is ColorOption {
+  return (COLOR_OPTIONS as readonly string[]).includes(value);
+}
+
+/**
+ * Lleva un color capturado antes como texto libre ("blanca", "Plateado", "guinda") a la opción
+ * de la lista con el mismo tono, para preseleccionarlo al editar. `""` si no se reconoce.
+ */
+export function canonicalColorOption(text: string | null | undefined): ColorOption | "" {
+  if (!text) return "";
+  const exact = COLOR_OPTIONS.find((option) => normalizeText(option) === normalizeText(text));
+  if (exact) return exact;
+  const swatch = vehicleColorFromName(text);
+  if (!swatch) return "";
+  return COLOR_OPTIONS.find((option) => vehicleColorFromName(option)?.hex === swatch.hex) ?? "";
+}

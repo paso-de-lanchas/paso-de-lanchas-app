@@ -9,7 +9,7 @@ import {
   PasswordField,
   SubmitButton,
 } from "@/components/form-fields";
-import { useFormValidity } from "@/components/forms/use-form-validity";
+import { useFormValidation } from "@/components/forms/use-form-validity";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 import { changePasswordAction, type ChangePasswordState } from "./actions";
@@ -22,7 +22,7 @@ export function ChangePasswordForm({ temporary }: { temporary: boolean }) {
   const formRef = useRef<HTMLFormElement>(null);
   const confirmedRef = useRef(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const isValid = useFormValidity(formRef, state);
+  const { isValid, issues } = useFormValidation(formRef, state);
   const errors = state.fieldErrors ?? {};
 
   return (
@@ -66,7 +66,12 @@ export function ChangePasswordForm({ temporary }: { temporary: boolean }) {
           error={errors.confirmPassword}
         />
         <FormAlert message={state.error} />
-        <SubmitButton pending={pending} pendingLabel="Guardando…" disabled={!isValid}>
+        <SubmitButton
+          pending={pending}
+          pendingLabel="Guardando…"
+          disabled={!isValid}
+          issues={issues}
+        >
           Cambiar contraseña
         </SubmitButton>
         <p className="text-ink-muted text-center text-sm leading-relaxed">

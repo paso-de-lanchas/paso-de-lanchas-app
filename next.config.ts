@@ -3,6 +3,13 @@ import { withSerwist } from "@serwist/turbopack";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  experimental: {
+    serverActions: {
+      // Fotos: el navegador las reduce antes de enviarlas (src/lib/images/prepare-image.ts) a
+      // ≤ 3.5 MB; Vercel corta en 4.5 MB. El 1 MB predeterminado rompía las fotos de cámara.
+      bodySizeLimit: "4mb",
+    },
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

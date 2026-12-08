@@ -2,9 +2,10 @@
 
 import { useActionState, useRef, useState } from "react";
 
+import { ImageFileInput } from "@/components/forms/image-file-input";
 import { SubmitButton } from "@/components/form-fields";
 import { PhoneInput } from "@/components/forms/phone-input";
-import { useFormValidity } from "@/components/forms/use-form-validity";
+import { useFormValidation } from "@/components/forms/use-form-validity";
 import { LogoutButton } from "@/components/logout-button";
 import { PassengerAvatar } from "@/components/passenger/passenger-avatar";
 import { PrivacyNoticeContent } from "@/components/privacy-notice";
@@ -50,7 +51,10 @@ export function ProfileForm({ profile }: ProfileFormProps) {
   );
   const [showPrivacyText, setShowPrivacyText] = useState(false);
   const profileFormRef = useRef<HTMLFormElement>(null);
-  const isProfileValid = useFormValidity(profileFormRef, state);
+  const { isValid: isProfileValid, issues: profileIssues } = useFormValidation(
+    profileFormRef,
+    state,
+  );
 
   const initials = getProfileInitials(profile.fullName);
 
@@ -90,16 +94,15 @@ export function ProfileForm({ profile }: ProfileFormProps) {
               {photoState.message}
             </p>
           ) : null}
-          <input
+          <ImageFileInput
             id="profile-photo"
             name="profilePhoto"
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/*"
             aria-describedby="photo-hint"
             className="border-line bg-surface text-ink file:bg-brand/10 file:text-brand hover:file:bg-brand/20 block w-full cursor-pointer rounded-xl border px-3 py-2 text-xs file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:px-2.5 file:py-1 file:text-xs file:font-semibold"
           />
           <p id="photo-hint" className="text-ink-muted text-[11px]">
-            JPEG, PNG o WebP (máximo 5 MB). Se guarda de forma privada y se muestra en tu avatar.
+            JPEG, PNG o WebP de hasta 5 MB; las fotos de la cámara se reducen solas. Se guarda de
+            forma privada.
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -205,6 +208,7 @@ export function ProfileForm({ profile }: ProfileFormProps) {
           pending={isPending}
           pendingLabel="Guardando cambios..."
           disabled={!isProfileValid}
+          issues={profileIssues}
         >
           Guardar cambios
         </SubmitButton>

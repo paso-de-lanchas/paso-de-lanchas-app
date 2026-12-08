@@ -283,6 +283,15 @@ repositorio:
   Visor ampliado con zoom de la credencial de descuento (`credential-image-viewer.tsx`), recarga mínima de $1
   (`topup_min`) y botón «atrás» en el inicio de cada rol que pregunta «¿Quieres cerrar sesión?» (`HomeBackGuard`); el
   login ya no queda en el historial (`RedirectType.replace`).
+- **Formularios, fotos y mapa ampliado (2026-12-08):** las fotos se reducen en el navegador antes de subirlas
+  (`src/lib/images/prepare-image.ts` + `ImageFileInput`: máx. 1600 px en JPEG; si no se puede reducir y pasa de 5 MB
+  se explica el peso) y `experimental.serverActions.bodySizeLimit` sube a `4mb` en `next.config.ts` (antes las fotos
+  de cámara rebasaban el 1 MB de las Server Actions y la página fallaba). El color de vehículos y embarcaciones se
+  elige de una lista (`COLOR_OPTIONS` en `vehicle-appearance.ts`, `ColorSelect`) validada en servidor. `useFormValidation`
+  calcula la validez fuera del evento `input` (corrige la letra perdida de las placas) y `SubmitButton` lista los motivos
+  (`form-issues.ts`: «Falta color.», «Placas: solo letras, números y guiones…»). Marca y modelo con lista blanca de
+  caracteres (`productNameSchema`), etiqueta de lista de espera con `shortTextSchema`, y botón «Ampliar mapa» también en
+  `/admin/mapa` y `/superadmin/mapa` (`expandable` en `LiveMap`).
 
 ## Stack (versiones instaladas)
 
@@ -449,6 +458,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-06 | Omar (con Claude y Antigravity) | Filas por tipo y confirmaciones del chofer — ronda 2: migración `20261206120000_filas_por_tipo_y_confirmaciones` (`vessel_kind`, `arrival_confirmed_at/by`, `start_requested_at/by`, índice `departures_one_boarding_per_dock_kind` y check `departures_confirmed_before_boarding`); filas y abordaje independientes para Lancha y Transbordador; nuevos casos de uso `declareDriverDock`, `confirmArrival`, `rejectArrival`, `requestTripStart`, `cancelTripStartRequest`, `rejectTripStart` y `startTrip` exclusivo de confirmación del admin con validación de horario (`SERVICE_CLOSED`); selector `Lancha | Transbordador` en `/admin/taquilla` y rechazo `VEHICLE_NOT_ALLOWED_ON_BOAT` sin cobro; paneles separados + sección «Por confirmar» con auto-refresco en `/admin/operacion` y alerta en `/admin`; flujo completo del chofer en `/chofer` con estados sin muelle / por confirmar llegada / en fila / vuelta vacía / solicitar salida / rechazos; pruebas Vitest, integración y Playwright (`chofer-confirmaciones.spec.ts`) y ADR 0003 |
 | 2026-12-07 | Omar (con Claude y Antigravity) | Área del administrador (ADR 0004): `vessel_scope` en `users` y `authorized_devices` (migración `20261207120000_area_del_administrador`), reglas `staff-area.ts`, rechazo `WRONG_AREA` al iniciar sesión, área efectiva en `getCurrentStaffPost`, taquilla/operación/tablero filtrados y verificados en servidor (`OUT_OF_AREA`), selector de área en cuentas del personal y computadoras con bitácora (`STAFF_AREA_CHANGED`, `DEVICE_AREA_CHANGED`), cuentas `admin.coa.lanchas`/`admin.coa.transbordador` en el seed y E2E `area-admin.spec.ts` |
 | 2026-12-07 | Omar (con Claude y Antigravity) | Flota, choferes, recargas y navegación (ADR 0005): espacios compartidos de vehículos en el transbordador (`vehicle_space`, migración `20261207130000_espacios_vehiculos_y_embarcacion_en_uso`), códigos de flota `L-NN`/`T-NN` con lista de libres, embarcación en uso del chofer (`active_since`, `takeVessel`/`releaseVessel`, `VESSEL_IN_USE`, `VESSEL_NOT_IN_USE`, `CURRENT_VESSEL_BUSY`), visor ampliado de credenciales de descuento, recarga mínima de $1 y `HomeBackGuard` con login reemplazando el historial; E2E `flota-codigos.spec.ts` |
+| 2026-12-08 | Omar (con Claude) | Formularios, fotos y mapa: reducción de fotos en el navegador (`prepare-image.ts`, `ImageFileInput`) y `bodySizeLimit` de 4 MB; colores por lista (`COLOR_OPTIONS`, `ColorSelect`) validados en servidor; `useFormValidation` sin la letra perdida en placas y motivos del botón deshabilitado (`form-issues.ts`); `productNameSchema` para marca/modelo; «Ampliar mapa» para admin y superadmin; E2E `vehiculos-formulario.spec.ts` |
 
 ## Registro de errores y soluciones
 
@@ -507,6 +517,8 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-06 | `computadoras.spec.ts` fallaba 1 de cada 3 veces en "Confirmar revocación" | El clic en "Revocar" llegaba antes de hidratar la página y se perdía | Reintentar el clic hasta ver la confirmación (`expect(...).toPass()`) |
 | 2026-12-07 | Antigravity se detenía sin cambiar nada ("a tool required the command permission") | Sus reglas solo permiten comandos exactos (`npx tsc`, no `npx tsc --noEmit`) y sin pantalla rechaza cualquier otro | En la especificación: no ejecutar ningún comando; Claude hace migraciones, `prisma generate`, formato y pruebas, y le pasa la lista de errores de tipos |
 | 2026-12-07 | `flujo-completo` y `taquilla.spec.ts` fallan a veces con "Escanea el QR del pasajero" | Con la suite completa en `next dev`, el QR se envía antes de hidratar la página y llega vacío | Pasan al repetirlas solas; pendiente esperar la hidratación antes de escanear |
+| 2026-12-08 | En producción, subir una foto tomada con la cámara mostraba "This page couldn't load"; capturas y fotos de WhatsApp sí subían | Las Server Actions aceptan 1 MB por defecto (y Vercel corta en 4.5 MB); una foto de cámara pesa 3–12 MB | Reducir la foto en el navegador antes de enviarla (`prepare-image.ts`) y `bodySizeLimit: "4mb"` |
+| 2026-12-08 | Al teclear la placa se perdía la tercera letra (justo cuando el formulario pasaba a ser válido) | `useFormValidity` hacía `setState` dentro del mismo evento `input`, antes del `onChange` de React: el re-render devolvía el campo controlado a su valor anterior | Calcular la validez con `requestAnimationFrame`; nunca actualizar estado de forma síncrona desde un listener nativo del formulario |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 
 ## Datos pendientes de confirmar en campo

@@ -54,7 +54,8 @@ test("el registro mantiene deshabilitado el botón con datos inválidos y lo hab
   const submitButton = page.getByRole("button", { name: "Crear cuenta" });
 
   await expect(submitButton).toBeDisabled();
-  await expect(page.getByText("Completa los campos obligatorios para continuar.")).toBeVisible();
+  await expect(page.getByText("Para continuar:")).toBeVisible();
+  await expect(page.getByText("Falta nombre completo.")).toBeVisible();
 
   await page.getByLabel("Nombre completo").fill("Ana Pérez");
   await page.getByLabel("Correo electrónico").fill("ana@pasolanchas.test");
@@ -63,6 +64,7 @@ test("el registro mantiene deshabilitado el botón con datos inválidos y lo hab
   await page.getByLabel("Leí y acepto el aviso de privacidad").check();
 
   await expect(submitButton).toBeDisabled();
+  await expect(page.getByText(/^Celular:/)).toBeVisible();
   await expect(page.getByLabel("Nombre completo")).toHaveValue("Ana Pérez");
 
   await page.getByLabel("Celular").fill("921 123 4567");
