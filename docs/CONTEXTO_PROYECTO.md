@@ -539,5 +539,5 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Pasajero:** avisos, suspensión, reanudación, servicio extraordinario, cambios de tarifa y de horario llegan a la bandeja y como notificación al celular (Web Push). Se activan con «Activar notificaciones en este celular»; en iPhone primero hay que instalar la app en la pantalla de inicio. Al cerrar sesión se desactivan en ese celular.
 - **Llaves VAPID:** se generan una sola vez con `npx web-push generate-vapid-keys` y viven en Vercel (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`). Cambiarlas obliga a todos a volver a activar las notificaciones.
 - **Administrador:** número amarillo junto a «Operación», campana arriba a la derecha y cuadro «Notificaciones» en taquilla con las llegadas, solicitudes de salida y solicitudes del otro muelle por confirmar; se actualiza cada 7 s.
-- **Pendiente:** la recarga en línea (Mercado Pago) y los reembolsos por cancelación siguen llegando solo a la bandeja (sin push), porque se generan dentro de transacciones.
+- **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 

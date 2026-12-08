@@ -1,4 +1,5 @@
 import type { ChangeAudit } from "@/application/shared/ports";
+import type { PersonalNotification } from "@/domain/notifications/notification";
 import type { Money } from "@/domain/shared/money";
 import type { TopUpLimits } from "@/domain/wallet/wallet";
 
@@ -94,10 +95,14 @@ export interface WalletRepository<TransactionContext = unknown> {
     tx: TransactionContext,
     input: WalletMovementInput,
     audit: ChangeAudit,
-  ): Promise<WalletTransactionItem & { walletUserId: string }>;
+  ): Promise<
+    WalletTransactionItem & { walletUserId: string; notifications?: PersonalNotification[] }
+  >;
   debit(
     tx: TransactionContext,
     input: WalletMovementInput,
     audit: ChangeAudit,
-  ): Promise<WalletTransactionItem & { walletUserId: string }>;
+  ): Promise<
+    WalletTransactionItem & { walletUserId: string; notifications?: PersonalNotification[] }
+  >;
 }

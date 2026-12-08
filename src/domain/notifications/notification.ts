@@ -11,6 +11,9 @@ export const NOTIFICATION_TYPES = {
   FARE_CHANGED: "FARE_CHANGED",
   SCHEDULE_CHANGED: "SCHEDULE_CHANGED",
   TRIP_CANCELLED_REFUND: "TRIP_CANCELLED_REFUND",
+  BOARDING_CANCELLED_REFUND: "BOARDING_CANCELLED_REFUND",
+  INCIDENT_REASSIGNED: "INCIDENT_REASSIGNED",
+  INCIDENT_REFUNDED: "INCIDENT_REFUNDED",
 } as const;
 
 export type KnownNotificationType = (typeof NOTIFICATION_TYPES)[keyof typeof NOTIFICATION_TYPES];
@@ -29,6 +32,11 @@ export interface NotificationDraft {
   type: string;
   title: string;
   body: string;
+}
+
+export interface PersonalNotification {
+  userId: string;
+  draft: NotificationDraft;
 }
 
 export interface PartitionedNotifications {
@@ -103,9 +111,13 @@ export function getNotificationCategoryLabel(type: string): string {
     case NOTIFICATION_TYPES.SCHEDULE_CHANGED:
       return "Horario";
     case NOTIFICATION_TYPES.TRIP_CANCELLED_REFUND:
+    case NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND:
+    case NOTIFICATION_TYPES.INCIDENT_REFUNDED:
     case "DEPARTURE_CANCELLED":
     case "REFUND":
       return "Viaje y reembolso";
+    case NOTIFICATION_TYPES.INCIDENT_REASSIGNED:
+      return "Incidente";
     default:
       return "Aviso";
   }
@@ -159,6 +171,25 @@ export function buildTripCancelledRefundNotification(params: {
     type: NOTIFICATION_TYPES.TRIP_CANCELLED_REFUND,
     title: "Salida cancelada con reembolso",
     body: `Tu cruce ${params.originDockName} → ${params.destinationDockName} fue cancelado. Se reembolsaron ${formatPesosFromCents(params.refundAmountCents)} a tu monedero.${reasonText}`,
+  };
+}
+
+/** Construye la notificación de boleto cancelado en taquilla con reembolso al monedero. */
+export function buildBoardingCancelledRefundNotification(params: {
+  refundAmountCents: number;
+  reason?: string | null;
+}): NotificationDraft {
+  const trimmedReason = params.reason?.trim();
+  const normalizedReason = trimmedReason
+    ? trimmedReason.endsWith(".")
+      ? trimmedReason
+      : `${trimmedReason}.`
+    : "";
+  const reasonText = normalizedReason ? ` Motivo: ${normalizedReason}` : "";
+  return {
+    type: NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND,
+    title: "Boleto cancelado con reembolso",
+    body: `Se reembolsaron ${formatPesosFromCents(params.refundAmountCents)} a tu monedero.${reasonText}`,
   };
 }
 

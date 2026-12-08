@@ -42,7 +42,7 @@ function makeRepo(overrides: Partial<DepartureRepository> = {}): DepartureReposi
 
   const recordCashRefund = vi.fn().mockResolvedValue(undefined);
   const creditWalletRefund = vi.fn().mockResolvedValue(undefined);
-  const createNotification = vi.fn().mockResolvedValue(undefined);
+  const createNotification = vi.fn().mockResolvedValue(true);
   const markBoardingCancelled = vi.fn().mockResolvedValue(undefined);
 
   const unitOfWork: DepartureRepository["unitOfWork"] = {
@@ -154,9 +154,38 @@ describe("cancelDeparture, createReturnDeparture y listDepartureBoardings (#46)"
       { boardingId: "brd-2", saleId: "sale-2", seatNumber: 2, amount: "7.00" },
     ]);
     expect(repo.unitOfWork.recordCashRefund).toHaveBeenCalledTimes(1);
+    expect(res.notifiedPassengersCount).toBe(1);
+    expect(res.notifications).toEqual([
+      {
+        userId: "user-1",
+        draft: {
+          type: "DEPARTURE_CANCELLED",
+          title: "Salida cancelada",
+          body: "Salida cancelada (Falla mecánica). Se reembolsaron $7.00 a tu monedero.",
+        },
+      },
+    ]);
     expect(res.nextBoarding?.id).toBe("dep-queued-2");
     expect(res.nextBoarding?.status).toBe("BOARDING");
     expect(audit.log).toHaveBeenCalled();
+  });
+
+  it("no devuelve notificaciones para pasajeros con notificaciones desactivadas", async () => {
+    const repo = makeRepo();
+    vi.mocked(repo.unitOfWork.createNotification).mockResolvedValue(false);
+    const audit = { log: vi.fn().mockResolvedValue(undefined) };
+    const cancelDeparture = createCancelDeparture(repo, clock, audit);
+
+    const res = await cancelDeparture({
+      departureId: "dep-1",
+      cancelReason: "Falla mecánica",
+      actorUserId: "admin-1",
+      actorDockId: "dock-coa",
+    });
+
+    expect(res.refundedBalanceCount).toBe(1);
+    expect(res.notifiedPassengersCount).toBe(0);
+    expect(res.notifications).toEqual([]);
   });
 
   it("exige motivo obligatorio al cancelar", async () => {

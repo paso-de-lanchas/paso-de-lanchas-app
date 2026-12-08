@@ -1,3 +1,4 @@
+import { NOTIFICATION_TYPES, type PersonalNotification } from "@/domain/notifications/notification";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import { processBoardingRefund } from "@/application/departures/refund-boarding";
@@ -37,6 +38,7 @@ export interface ReportIncidentResult {
   refundedBalanceCount: number;
   totalRefundedBalance: string;
   cashRefundsReadyCount: number;
+  notifications: PersonalNotification[];
 }
 
 export function createReportIncident(repo: IncidentRepository, clock: Clock) {
@@ -154,6 +156,7 @@ export function createReportIncident(repo: IncidentRepository, clock: Clock) {
           refundedBalanceCount: 0,
           totalRefundedBalance: "0.00",
           cashRefundsReadyCount: 0,
+          notifications: [],
         };
       }
 
@@ -184,6 +187,7 @@ export function createReportIncident(repo: IncidentRepository, clock: Clock) {
       let cashRefundsReadyCount = 0;
       let refundSum = Money.zero();
       const notifiedUsers = new Set<string>();
+      const notifications: PersonalNotification[] = [];
 
       for (const boarding of activeBoardings) {
         if (input.action === "REASSIGN") {
@@ -207,12 +211,18 @@ export function createReportIncident(repo: IncidentRepository, clock: Clock) {
 
           if (boarding.passengerId && !notifiedUsers.has(boarding.passengerId)) {
             notifiedUsers.add(boarding.passengerId);
-            await uow.createNotification(tx, {
-              userId: boarding.passengerId,
-              type: "INCIDENT_REASSIGNED",
+            const draft = {
+              type: NOTIFICATION_TYPES.INCIDENT_REASSIGNED,
               title: "Reasignación prioritaria por incidente",
               body: `Se reportó un incidente (${type}). Tu lugar #${boarding.seatNumber} fue reasignado con prioridad en la lista de espera.`,
+            };
+            const created = await uow.createNotification(tx, {
+              userId: boarding.passengerId,
+              ...draft,
             });
+            if (created) {
+              notifications.push({ userId: boarding.passengerId, draft });
+            }
           }
         } else {
           const refundOutcome = await processBoardingRefund(
@@ -226,13 +236,20 @@ export function createReportIncident(repo: IncidentRepository, clock: Clock) {
                   reason: p.reason,
                   performedById: input.actorUserId,
                 }),
-              notify: (n) =>
-                uow.createNotification(tx, {
-                  userId: n.userId,
-                  type: "INCIDENT_REFUNDED",
+              notify: async (n) => {
+                const draft = {
+                  type: NOTIFICATION_TYPES.INCIDENT_REFUNDED,
                   title: n.title,
                   body: n.body,
-                }),
+                };
+                const created = await uow.createNotification(tx, {
+                  userId: n.userId,
+                  ...draft,
+                });
+                if (created) {
+                  notifications.push({ userId: n.userId, draft });
+                }
+              },
             },
             {
               boarding,
@@ -285,6 +302,7 @@ export function createReportIncident(repo: IncidentRepository, clock: Clock) {
         refundedBalanceCount,
         totalRefundedBalance: refundSum.toDecimalString(),
         cashRefundsReadyCount,
+        notifications,
       };
     });
   };

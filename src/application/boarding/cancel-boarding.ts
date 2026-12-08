@@ -4,6 +4,7 @@ import { parseInput } from "@/application/shared/input-error";
 import { systemClock, type Clock } from "@/application/shared/ports";
 import { assertCanCancelBoarding } from "@/domain/boarding/boarding-cancellation";
 import { BoardingError } from "@/domain/boarding/boarding";
+import { buildBoardingCancelledRefundNotification } from "@/domain/notifications/notification";
 import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 import { retryConcurrentUpdate } from "@/application/wallet/retry-concurrent-update";
 
@@ -59,12 +60,20 @@ export function createCancelBoarding<Tx>(deps: {
           );
         }
         assertCanCancelBoarding(boarding.boardingStatus, boarding.departureStatus);
-        await deps.store.cancelBoarding(tx, {
+        const notificationDraft =
+          boarding.paymentMethod === "BALANCE" && boarding.passengerId
+            ? buildBoardingCancelledRefundNotification({
+                refundAmountCents: boarding.amount.cents,
+                reason: input.reason,
+              })
+            : null;
+        const cancelOutcome = await deps.store.cancelBoarding(tx, {
           boarding,
           adminId: actor.adminId,
           deviceId,
           reason: input.reason,
           at,
+          notificationDraft,
         });
         return {
           boardingId: boarding.boardingId,
@@ -74,6 +83,7 @@ export function createCancelBoarding<Tx>(deps: {
           amountCents: boarding.amount.cents,
           paymentMethod: boarding.paymentMethod,
           reason: input.reason,
+          notifications: cancelOutcome.notifications,
         };
       }),
     );

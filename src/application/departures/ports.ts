@@ -183,7 +183,7 @@ export interface DepartureUnitOfWork {
   ): Promise<void>;
   creditWalletRefund(tx: unknown, input: RefundPassengerInput): Promise<void>;
   recordCashRefund(tx: unknown, input: CashRefundRecordInput): Promise<void>;
-  createNotification(tx: unknown, input: CreateNotificationInput): Promise<void>;
+  createNotification(tx: unknown, input: CreateNotificationInput): Promise<boolean>;
   markDepartureFinished(
     tx: unknown,
     params: { departureId: string; finishedAt: Date; actorUserId: string },

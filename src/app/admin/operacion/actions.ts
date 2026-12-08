@@ -16,6 +16,7 @@ import { createReorderQueue } from "@/application/departures/reorder-queue";
 import { createStartNextBoarding } from "@/application/departures/start-next-boarding";
 import { createReportIncident } from "@/application/incidents/report-incident";
 import { createNotifyPassengers } from "@/application/notifications/notify-passengers";
+import { createPushPersonalNotifications } from "@/application/notifications/push-personal-notifications";
 import { createCancelServiceChangeRequest } from "@/application/schedule/cancel-service-change-request";
 import { createRequestServiceChange } from "@/application/schedule/request-service-change";
 import { createRespondServiceChangeRequest } from "@/application/schedule/respond-service-change-request";
@@ -527,7 +528,7 @@ export async function respondServiceChangeRequestAction(
               enabled: false,
               reason: req.reason,
             }),
-            { url: "/pasajero/notificaciones", sendPush: false },
+            { url: "/pasajero/notificaciones" },
           );
         }
       } catch {
@@ -571,6 +572,13 @@ export async function reportIncidentAction(
       actorUserId: user.id,
       actorDockId: post.dockId,
     });
+    if (res.notifications.length > 0) {
+      const pushPersonalNotifications = createPushPersonalNotifications({
+        push: new WebPushSender(),
+        schedule: (task) => after(task),
+      });
+      await pushPersonalNotifications(res.notifications);
+    }
     revalidateOperationViews();
     return {
       ok: true,

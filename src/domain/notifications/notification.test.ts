@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildBoardingCancelledRefundNotification,
   buildExtraServiceNotification,
   buildFareChangedNotification,
   buildRechargeCreditedNotification,
@@ -84,6 +85,24 @@ describe("dominio de notificaciones", () => {
     expect(withoutReason.body).not.toContain("Motivo:");
   });
 
+  it("construye la notificación de boleto cancelado en taquilla con reembolso al monedero", () => {
+    const withReason = buildBoardingCancelledRefundNotification({
+      refundAmountCents: 1250,
+      reason: "Error de captura",
+    });
+    expect(withReason.type).toBe(NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND);
+    expect(withReason.title).toBe("Boleto cancelado con reembolso");
+    expect(withReason.body).toBe(
+      "Se reembolsaron $12.50 MXN a tu monedero. Motivo: Error de captura.",
+    );
+
+    const withoutReason = buildBoardingCancelledRefundNotification({
+      refundAmountCents: 1000,
+      reason: "   ",
+    });
+    expect(withoutReason.body).toBe("Se reembolsaron $10.00 MXN a tu monedero.");
+  });
+
   it("devuelve etiquetas de categoría incluso para tipos creados por otros módulos", () => {
     expect(getNotificationCategoryLabel("RECHARGE_CREDITED")).toBe("Saldo y recargas");
     expect(getNotificationCategoryLabel("SERVICE_ANNOUNCEMENT")).toBe("Aviso del servicio");
@@ -93,6 +112,9 @@ describe("dominio de notificaciones", () => {
     expect(getNotificationCategoryLabel("FARE_CHANGED")).toBe("Tarifas");
     expect(getNotificationCategoryLabel("SCHEDULE_CHANGED")).toBe("Horario");
     expect(getNotificationCategoryLabel("TRIP_CANCELLED_REFUND")).toBe("Viaje y reembolso");
+    expect(getNotificationCategoryLabel("BOARDING_CANCELLED_REFUND")).toBe("Viaje y reembolso");
+    expect(getNotificationCategoryLabel("INCIDENT_REFUNDED")).toBe("Viaje y reembolso");
+    expect(getNotificationCategoryLabel("INCIDENT_REASSIGNED")).toBe("Incidente");
     expect(getNotificationCategoryLabel("DEPARTURE_CANCELLED")).toBe("Viaje y reembolso");
     expect(getNotificationCategoryLabel("REFUND")).toBe("Viaje y reembolso");
     expect(getNotificationCategoryLabel("CUSTOM_TYPE")).toBe("Aviso");

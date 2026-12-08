@@ -268,10 +268,7 @@ export async function toggleExtraServiceAction(
         enabled,
         reason,
       });
-      await notifyPassengers(draft, {
-        url: "/pasajero/notificaciones",
-        sendPush: enabled,
-      });
+      await notifyPassengers(draft, { url: "/pasajero/notificaciones" });
     } catch {
       console.error("[avisos] No se pudo notificar a pasajeros tras servicio extraordinario.");
     }

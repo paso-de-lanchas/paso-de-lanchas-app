@@ -1,6 +1,14 @@
 import type { ChangeAudit } from "@/application/shared/ports";
+import type { PersonalNotification } from "@/domain/notifications/notification";
 import type { Money } from "@/domain/shared/money";
 import type { OnlinePayment, OnlinePaymentStatus } from "@/domain/payments/online-payment";
+
+export type ProcessProviderPaymentStatus = "APPROVED" | "ALREADY_APPROVED" | "PENDING" | "REJECTED";
+
+export interface ProcessProviderPaymentResult {
+  status: ProcessProviderPaymentStatus;
+  notifications: PersonalNotification[];
+}
 
 export interface TopUpLimits {
   minimum: Money;
@@ -15,7 +23,7 @@ export interface PaymentRepository {
   processProviderPayment(
     payment: VerifiedProviderPayment,
     confirmedAt: Date,
-  ): Promise<"APPROVED" | "ALREADY_APPROVED" | "PENDING" | "REJECTED">;
+  ): Promise<ProcessProviderPaymentResult>;
   recordRejectedWebhook(audit: ChangeAudit): Promise<void>;
 }
 

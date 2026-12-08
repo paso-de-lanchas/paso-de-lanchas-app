@@ -37,12 +37,12 @@ describe("InMemoryPaymentRepository", () => {
     };
     const confirmedAt = new Date("2026-11-23T12:05:00.000Z");
 
-    await expect(repository.processProviderPayment(approval, confirmedAt)).resolves.toBe(
-      "APPROVED",
-    );
-    await expect(repository.processProviderPayment(approval, confirmedAt)).resolves.toBe(
-      "ALREADY_APPROVED",
-    );
+    await expect(repository.processProviderPayment(approval, confirmedAt)).resolves.toMatchObject({
+      status: "APPROVED",
+    });
+    await expect(repository.processProviderPayment(approval, confirmedAt)).resolves.toMatchObject({
+      status: "ALREADY_APPROVED",
+    });
     expect(repository.getBalance("passenger-id")).toEqual(Money.fromPesos("50.00"));
     expect(repository.getPayment("payment-id")).toMatchObject({
       status: "APPROVED",
@@ -67,7 +67,7 @@ describe("InMemoryPaymentRepository", () => {
         },
         new Date(),
       ),
-    ).resolves.toBe("PENDING");
+    ).resolves.toMatchObject({ status: "PENDING" });
     await expect(
       repository.processProviderPayment(
         {
@@ -78,7 +78,7 @@ describe("InMemoryPaymentRepository", () => {
         },
         new Date(),
       ),
-    ).resolves.toBe("REJECTED");
+    ).resolves.toMatchObject({ status: "REJECTED" });
 
     expect(repository.getBalance("passenger-id")).toEqual(Money.zero());
     expect(repository.auditEntries).toMatchObject([
@@ -116,10 +116,10 @@ describe("InMemoryPaymentRepository", () => {
       };
       await expect(
         repository.processProviderPayment(retry, new Date("2026-11-23T12:05:00.000Z")),
-      ).resolves.toBe("APPROVED");
+      ).resolves.toMatchObject({ status: "APPROVED" });
       await expect(
         repository.processProviderPayment(retry, new Date("2026-11-23T12:06:00.000Z")),
-      ).resolves.toBe("ALREADY_APPROVED");
+      ).resolves.toMatchObject({ status: "ALREADY_APPROVED" });
 
       expect(repository.getBalance("passenger-id")).toEqual(amount);
       expect(repository.getPayment("payment-id")).toMatchObject({
@@ -146,7 +146,7 @@ describe("InMemoryPaymentRepository", () => {
         },
         new Date(),
       ),
-    ).resolves.toBe("REJECTED");
+    ).resolves.toMatchObject({ status: "REJECTED" });
 
     expect(repository.getBalance("passenger-id")).toEqual(Money.zero());
     expect(repository.auditEntries).toMatchObject([
@@ -177,7 +177,7 @@ describe("InMemoryPaymentRepository", () => {
         },
         new Date(),
       ),
-    ).resolves.toBe("REJECTED");
+    ).resolves.toMatchObject({ status: "REJECTED" });
     expect(repository.getBalance("passenger-id")).toEqual(Money.fromPesos("50.00"));
     expect(repository.auditEntries).toMatchObject([
       { action: "TOPUP_ONLINE_CONFIRMED" },
@@ -208,7 +208,7 @@ describe("InMemoryPaymentRepository", () => {
         },
         new Date(),
       ),
-    ).resolves.toBe("REJECTED");
+    ).resolves.toMatchObject({ status: "REJECTED" });
 
     expect(repository.getBalance("passenger-id")).toEqual(Money.zero());
     expect(repository.getPayment("payment-id")).toMatchObject({

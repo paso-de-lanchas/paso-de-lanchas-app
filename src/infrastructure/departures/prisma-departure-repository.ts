@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { AuditEntry } from "@/application/shared/ports";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
+import { createNotificationIfEnabledInTx } from "@/infrastructure/notifications/prisma-notification-repository";
 import { DomainError } from "@/domain/shared/domain-error";
 import { maskPhone } from "@/domain/shared/mask-contact";
 import { Money } from "@/domain/shared/money";
@@ -391,16 +392,17 @@ export class PrismaDepartureRepository implements DepartureRepository {
         });
       },
 
-      createNotification: async (tx: unknown, input: CreateNotificationInput): Promise<void> => {
+      createNotification: async (tx: unknown, input: CreateNotificationInput): Promise<boolean> => {
         const client = asTx(tx, this.prisma);
-        await client.notification.create({
-          data: {
-            userId: input.userId,
+        const created = await createNotificationIfEnabledInTx(client, {
+          userId: input.userId,
+          draft: {
             type: input.type,
             title: input.title,
             body: input.body,
           },
         });
+        return created !== null;
       },
 
       markDepartureFinished: async (

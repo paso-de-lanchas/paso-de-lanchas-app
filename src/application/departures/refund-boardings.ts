@@ -1,3 +1,4 @@
+import type { PersonalNotification } from "@/domain/notifications/notification";
 import { Money } from "@/domain/shared/money";
 import { processBoardingRefund } from "./refund-boarding";
 import type {
@@ -30,7 +31,7 @@ export interface RefundBoardingsTxOps {
   ): Promise<void>;
   creditWalletRefund(tx: unknown, input: RefundPassengerInput): Promise<void>;
   recordCashRefund(tx: unknown, input: CashRefundRecordInput): Promise<void>;
-  createNotification(tx: unknown, input: CreateNotificationInput): Promise<void>;
+  createNotification(tx: unknown, input: CreateNotificationInput): Promise<boolean>;
 }
 
 export interface RefundBoardingsSummary {
@@ -40,6 +41,7 @@ export interface RefundBoardingsSummary {
   refundsByBoarding: PassengerRefundDetail[];
   cashRefundsReady: CashRefundItem[];
   notifiedPassengersCount: number;
+  notifications: PersonalNotification[];
 }
 
 export async function processBoardingRefunds(
@@ -62,6 +64,7 @@ export async function processBoardingRefunds(
   const refundsByBoarding: PassengerRefundDetail[] = [];
   const cashRefundsReady: CashRefundItem[] = [];
   const notifiedUsers = new Set<string>();
+  const notifications: PersonalNotification[] = [];
 
   for (const boarding of activeBoardings) {
     const refundReason = `${params.reasonPrefix}: ${params.reason}`;
@@ -83,12 +86,18 @@ export async function processBoardingRefunds(
           });
         },
         notify: async (n) => {
-          await ops.createNotification(tx, {
-            userId: n.userId,
+          const draft = {
             type: params.notificationType,
             title: n.title,
             body: n.body,
+          };
+          const created = await ops.createNotification(tx, {
+            userId: n.userId,
+            ...draft,
           });
+          if (created) {
+            notifications.push({ userId: n.userId, draft });
+          }
         },
       },
       {
@@ -155,12 +164,18 @@ export async function processBoardingRefunds(
     if (recordedCash && boarding.passengerId && !notifiedUsers.has(boarding.passengerId)) {
       notifiedUsers.add(boarding.passengerId);
       const refundText = `Tu boleto #${boarding.seatNumber} (${outcome.amountMoney.format()}) está listo para devolución en caja.`;
-      await ops.createNotification(tx, {
-        userId: boarding.passengerId,
+      const draft = {
         type: params.notificationType,
         title: params.notificationTitle,
         body: `${params.notificationTitle} (${params.reason}). ${refundText}`,
+      };
+      const created = await ops.createNotification(tx, {
+        userId: boarding.passengerId,
+        ...draft,
       });
+      if (created) {
+        notifications.push({ userId: boarding.passengerId, draft });
+      }
     }
   }
 
@@ -170,6 +185,7 @@ export async function processBoardingRefunds(
     totalRefundedBalance: refundSum.toDecimalString(),
     refundsByBoarding,
     cashRefundsReady,
-    notifiedPassengersCount: notifiedUsers.size,
+    notifiedPassengersCount: notifications.length,
+    notifications,
   };
 }

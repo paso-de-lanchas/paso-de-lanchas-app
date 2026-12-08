@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 
 import { createBoardWithQr, type BoardingConfirmation } from "@/application/boarding/board-with-qr";
 import { createCancelBoarding } from "@/application/boarding/cancel-boarding";
@@ -9,6 +10,7 @@ import {
   type QrBoardingPreview,
 } from "@/application/boarding/preview-qr-boarding";
 import { createSellTickets } from "@/application/boarding/sell-tickets";
+import { createPushPersonalNotifications } from "@/application/notifications/push-personal-notifications";
 import { InputError } from "@/application/shared/input-error";
 import { assertCanOperateKind, type StaffArea } from "@/domain/auth/staff-area";
 import { BoardingError } from "@/domain/boarding/boarding";
@@ -20,6 +22,7 @@ import { PrismaBoardingStore } from "@/infrastructure/boarding/prisma-boarding-s
 import { cryptoTicketCodeGenerator } from "@/infrastructure/boarding/crypto-ticket-code-generator";
 import { createQrScanVerifier } from "@/infrastructure/boarding/qr-scan-verifier";
 import { prisma } from "@/infrastructure/db/prisma";
+import { WebPushSender } from "@/infrastructure/notifications/web-push-sender";
 import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
 
@@ -274,6 +277,13 @@ export async function cancelBoardingAction(
       input,
       ticketOfficeActor(admin.id, post.dockId, post.deviceId),
     );
+    if (result.notifications.length > 0) {
+      const pushPersonalNotifications = createPushPersonalNotifications({
+        push: new WebPushSender(),
+        schedule: (task) => after(task),
+      });
+      await pushPersonalNotifications(result.notifications);
+    }
     revalidatePath("/pasajero/saldo");
     return {
       status: "success",

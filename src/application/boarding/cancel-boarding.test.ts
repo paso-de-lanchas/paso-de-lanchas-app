@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { LockedBoardingCancellation } from "@/application/boarding/ports";
+import {
+  NOTIFICATION_TYPES,
+  type NotificationDraft,
+  type PersonalNotification,
+} from "@/domain/notifications/notification";
 import { Money } from "@/domain/shared/money";
 
 import { createCancelBoarding } from "./cancel-boarding";
@@ -30,8 +35,10 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
   };
   occupiedSeats = 2;
   cancelled = false;
+  notificationsEnabled = true;
   walletRefunds: Array<{ passengerId: string | null; amountCents: number }> = [];
   cashRefunds: number[] = [];
+  savedNotifications: PersonalNotification[] = [];
 
   async run<T>(work: (tx: "tx") => Promise<T>): Promise<T> {
     const snapshot = {
@@ -40,6 +47,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
       cancelled: this.cancelled,
       walletRefunds: [...this.walletRefunds],
       cashRefunds: [...this.cashRefunds],
+      savedNotifications: [...this.savedNotifications],
     };
     try {
       return await work("tx");
@@ -49,6 +57,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
       this.cancelled = snapshot.cancelled;
       this.walletRefunds = snapshot.walletRefunds;
       this.cashRefunds = snapshot.cashRefunds;
+      this.savedNotifications = snapshot.savedNotifications;
       throw error;
     }
   }
@@ -57,18 +66,35 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     return boardingId === this.boarding.boardingId ? { ...this.boarding } : null;
   }
 
-  async cancelBoarding(_tx: "tx", input: { boarding: LockedBoardingCancellation; reason: string }) {
+  async cancelBoarding(
+    _tx: "tx",
+    input: {
+      boarding: LockedBoardingCancellation;
+      reason: string;
+      notificationDraft?: NotificationDraft | null;
+    },
+  ): Promise<{ notifications: PersonalNotification[] }> {
     this.cancelled = true;
     this.boarding.boardingStatus = "CANCELLED";
     this.occupiedSeats -= 1;
+    const notifications: PersonalNotification[] = [];
     if (input.boarding.paymentMethod === "BALANCE") {
       this.walletRefunds.push({
         passengerId: input.boarding.passengerId,
         amountCents: input.boarding.amount.cents,
       });
+      if (this.notificationsEnabled && input.boarding.passengerId && input.notificationDraft) {
+        const created: PersonalNotification = {
+          userId: input.boarding.passengerId,
+          draft: input.notificationDraft,
+        };
+        this.savedNotifications.push(created);
+        notifications.push(created);
+      }
     } else {
       this.cashRefunds.push(input.boarding.amount.cents);
     }
+    return { notifications };
   }
 }
 
@@ -96,16 +122,40 @@ describe("cancelar abordaje", () => {
     expect(store.occupiedSeats).toBe(1);
     expect(store.walletRefunds).toEqual([{ passengerId: "passenger-1", amountCents: 1250 }]);
     expect(store.cashRefunds).toEqual([]);
+    expect(result.notifications).toEqual([
+      {
+        userId: "passenger-1",
+        draft: {
+          type: NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND,
+          title: "Boleto cancelado con reembolso",
+          body: "Se reembolsaron $12.50 MXN a tu monedero. Motivo: Error de captura.",
+        },
+      },
+    ]);
+    expect(result.notifications[0]?.draft.body).not.toContain("admin-1");
   });
 
-  it("registra una devolución en efectivo contra el turno asociado", async () => {
+  it("no crea ni devuelve notificación cuando el pasajero tiene notificaciones desactivadas", async () => {
+    store.notificationsEnabled = false;
+
+    const result = await cancel({ boardingId: BOARDING_ID, reason: "Error de captura" }, ACTOR);
+
+    expect(store.walletRefunds).toEqual([{ passengerId: "passenger-1", amountCents: 1250 }]);
+    expect(store.savedNotifications).toEqual([]);
+    expect(result.notifications).toEqual([]);
+  });
+
+  it("registra una devolución en efectivo contra el turno asociado sin crear notificación", async () => {
     store.boarding.paymentMethod = "CASH";
+    store.boarding.passengerId = null;
     store.boarding.cashShiftId = "cash-shift-1";
 
-    await cancel({ boardingId: BOARDING_ID, reason: "Venta duplicada" }, ACTOR);
+    const result = await cancel({ boardingId: BOARDING_ID, reason: "Venta duplicada" }, ACTOR);
 
     expect(store.cashRefunds).toEqual([1250]);
     expect(store.walletRefunds).toEqual([]);
+    expect(store.savedNotifications).toEqual([]);
+    expect(result.notifications).toEqual([]);
     expect(store.occupiedSeats).toBe(1);
   });
 
@@ -163,6 +213,16 @@ describe("cancelar abordaje", () => {
       paymentMethod: "BALANCE",
     });
     expect(store.walletRefunds).toEqual([{ passengerId: "titular-qr-1", amountCents: 1000 }]);
+    expect(result.notifications).toEqual([
+      {
+        userId: "titular-qr-1",
+        draft: {
+          type: NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND,
+          title: "Boleto cancelado con reembolso",
+          body: "Se reembolsaron $10.00 MXN a tu monedero. Motivo: Acompañante no abordó.",
+        },
+      },
+    ]);
     expect(store.occupiedSeats).toBe(1);
   });
 });
