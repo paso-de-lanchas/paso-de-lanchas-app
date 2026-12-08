@@ -302,6 +302,15 @@ repositorio:
   salida activa de esa embarcación y no crea ninguna nueva: el chofer ve un aviso ámbar y vuelve a declarar su muelle.
   En «Muelles ahora» el pasajero ve las embarcaciones **en fila** por tipo con hora estimada de salida
   (`estimateQueueDepartures` en `src/domain/passenger-info/eta.ts`, «Servicio cerrado/suspendido» si aplica).
+- **QR con varios boletos (ADR 0007, 2026-12-08):** al escanear, la taquilla muestra una vista previa sin cobrar
+  (`previewQrBoarding`) con contador **1–5 boletos** (`MAX_QR_TICKETS`, limitado por lugares libres), desglose titular /
+  acompañantes, total y saldo después; «Cobrar N boletos» (Enter) o «Cancelar» (Esc). `boardWithQr` cobra todo del saldo
+  del titular en **una venta y un cargo** dentro de la misma transacción; el descuento solo aplica al titular y los
+  acompañantes pagan `GENERAL` (Lancha) o `PEDESTRIAN` (Transbordador), con `passenger_id` nulo, `ticket_code` propio e
+  impresión. Casilla «Mostró credencial en taquilla» (solo Lancha, si no hay descuento vigente en la app) para cobrar
+  Estudiante/INAPAM al titular respetando un descuento por viaje en curso. Cancelar un boleto de acompañante reembolsa
+  al titular (`COALESCE(b.passenger_id, s.passenger_id)`); en la lista de pasajeros aparece como «Acompañante de …» y el
+  pasajero ve «3 boletos · lugares 12, 13 y 14».
 
 ## Stack (versiones instaladas)
 
@@ -470,6 +479,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-07 | Omar (con Claude y Antigravity) | Flota, choferes, recargas y navegación (ADR 0005): espacios compartidos de vehículos en el transbordador (`vehicle_space`, migración `20261207130000_espacios_vehiculos_y_embarcacion_en_uso`), códigos de flota `L-NN`/`T-NN` con lista de libres, embarcación en uso del chofer (`active_since`, `takeVessel`/`releaseVessel`, `VESSEL_IN_USE`, `VESSEL_NOT_IN_USE`, `CURRENT_VESSEL_BUSY`), visor ampliado de credenciales de descuento, recarga mínima de $1 y `HomeBackGuard` con login reemplazando el historial; E2E `flota-codigos.spec.ts` |
 | 2026-12-08 | Omar (con Claude) | Formularios, fotos y mapa: reducción de fotos en el navegador (`prepare-image.ts`, `ImageFileInput`) y `bodySizeLimit` de 4 MB; colores por lista (`COLOR_OPTIONS`, `ColorSelect`) validados en servidor; `useFormValidation` sin la letra perdida en placas y motivos del botón deshabilitado (`form-issues.ts`); `productNameSchema` para marca/modelo; «Ampliar mapa» para admin y superadmin; E2E `vehiculos-formulario.spec.ts` |
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 2 de la ronda de ajustes (ADR 0006): solicitudes de suspensión/reanudación y servicio extraordinario entre muelles (`dock_service_requests`, `requestServiceChange`, `cancelServiceChangeRequest`, `respondServiceChangeRequest`, bitácora `SERVICE_CHANGE_*`), cambios generales del superadmin (`applyGlobalServiceChange`), salida cancelada sin otra salida activa de la embarcación y aviso al chofer, fila con salida estimada en «Muelles ahora» (`estimateQueueDepartures`), validación de formularios con `setTimeout(0)`; pruebas `service-requests.test.ts` (unitaria e integración) y E2E `solicitudes-servicio.spec.ts` |
+| 2026-12-08 | Omar (con Claude y Antigravity) | Parte 3 de la ronda de ajustes (ADR 0007): QR con 1 a 5 boletos; vista previa sin cobro en taquilla (`previewQrBoarding`, `confirmQrBoardingAction`), cobro único al titular con acompañantes sin cuenta y `ticket_code`, descuento solo al titular y por credencial física («Mostró credencial en taquilla»), reembolso al titular al cancelar un acompañante, «Acompañante de …» en la lista y CSV, lugares de la venta en «¡Listo, abordaste!»; pruebas de dominio y caso de uso, E2E `qr-varios-boletos.spec.ts` y E2E de taquilla con el paso «Cobrar 1 boleto» |
 
 ## Registro de errores y soluciones
 

@@ -30,7 +30,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
   };
   occupiedSeats = 2;
   cancelled = false;
-  walletRefunds: number[] = [];
+  walletRefunds: Array<{ passengerId: string | null; amountCents: number }> = [];
   cashRefunds: number[] = [];
 
   async run<T>(work: (tx: "tx") => Promise<T>): Promise<T> {
@@ -62,7 +62,10 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     this.boarding.boardingStatus = "CANCELLED";
     this.occupiedSeats -= 1;
     if (input.boarding.paymentMethod === "BALANCE") {
-      this.walletRefunds.push(input.boarding.amount.cents);
+      this.walletRefunds.push({
+        passengerId: input.boarding.passengerId,
+        amountCents: input.boarding.amount.cents,
+      });
     } else {
       this.cashRefunds.push(input.boarding.amount.cents);
     }
@@ -91,7 +94,7 @@ describe("cancelar abordaje", () => {
     });
     expect(store.cancelled).toBe(true);
     expect(store.occupiedSeats).toBe(1);
-    expect(store.walletRefunds).toEqual([1250]);
+    expect(store.walletRefunds).toEqual([{ passengerId: "passenger-1", amountCents: 1250 }]);
     expect(store.cashRefunds).toEqual([]);
   });
 
@@ -132,7 +135,34 @@ describe("cancelar abordaje", () => {
       "ya fue cancelado",
     );
 
-    expect(store.walletRefunds).toEqual([1250]);
+    expect(store.walletRefunds).toEqual([{ passengerId: "passenger-1", amountCents: 1250 }]);
+    expect(store.occupiedSeats).toBe(1);
+  });
+
+  it("al cancelar un boleto de acompañante pagado con saldo, reembolsa al titular de la venta", async () => {
+    // En Prisma, lockBoardingForCancellation devuelve COALESCE(b.passenger_id, s.passenger_id)
+    // para que el boleto del acompañante (passenger_id nulo en boardings) reembolse al titular.
+    store.boarding = {
+      ...store.boarding,
+      boardingId: BOARDING_ID,
+      passengerId: "titular-qr-1",
+      seatNumber: 3,
+      amount: Money.fromPesos("10.00"),
+      paymentMethod: "BALANCE",
+      fareCategory: "GENERAL",
+    };
+
+    const result = await cancel(
+      { boardingId: BOARDING_ID, reason: "Acompañante no abordó" },
+      ACTOR,
+    );
+
+    expect(result).toMatchObject({
+      seatNumber: 3,
+      amountCents: 1000,
+      paymentMethod: "BALANCE",
+    });
+    expect(store.walletRefunds).toEqual([{ passengerId: "titular-qr-1", amountCents: 1000 }]);
     expect(store.occupiedSeats).toBe(1);
   });
 });

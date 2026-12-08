@@ -1,9 +1,12 @@
-import { isDiscountActive } from "@/domain/account/discount";
+import { isDiscountActive, type DiscountType } from "@/domain/account/discount";
+import { BoardingError } from "@/domain/boarding/boarding";
 import type { FareCategory, VesselKind } from "@/domain/fares/fare";
 import type { PassengerDiscount } from "@/domain/fares/fare-strategy";
 
 export const DISCOUNT_IN_USE_NOTICE =
   "Descuento ya en uso en otro viaje en curso; se cobró tarifa general";
+
+export const PHYSICAL_CREDENTIAL_NOTICE = "Descuento por credencial mostrada en taquilla";
 
 export const DISCOUNTED_FARE_CATEGORIES = ["STUDENT", "INAPAM"] as const;
 
@@ -60,4 +63,50 @@ export function resolveDiscountForBoarding(input: {
     return { effectiveDiscount: null, discountAlreadyInUse: true };
   }
   return { effectiveDiscount: input.discount, discountAlreadyInUse: false };
+}
+
+export interface PhysicalCredentialDiscountResolution {
+  /** Descuento sintético vigente a aplicar en el boleto del titular, o null si no aplica. */
+  discount: PassengerDiscount | null;
+  /** true si pidió credencial física pero el titular ya tiene un viaje en curso con descuento. */
+  discountAlreadyInUse: boolean;
+}
+
+/**
+ * Descuento por credencial física mostrada en taquilla:
+ * - Solo aplica en Lancha (en Transbordador se rechaza explícitamente).
+ * - Si el titular ya tiene un descuento vigente validado en la app, se ignora (se usa el de la app).
+ * - Respeta la regla de un solo boleto con descuento por viaje en curso.
+ */
+export function resolvePhysicalCredentialDiscount(input: {
+  requested: DiscountType | null;
+  appDiscountActive: boolean;
+  vesselKind: VesselKind;
+  hasActiveDiscountedBoarding: boolean;
+  at?: Date;
+}): PhysicalCredentialDiscountResolution {
+  if (!input.requested) {
+    return { discount: null, discountAlreadyInUse: false };
+  }
+  if (input.vesselKind !== "BOAT") {
+    throw new BoardingError(
+      "PHYSICAL_CREDENTIAL_NOT_ALLOWED",
+      "El descuento por credencial en taquilla solo aplica en Lancha.",
+    );
+  }
+  if (input.appDiscountActive) {
+    return { discount: null, discountAlreadyInUse: false };
+  }
+  if (input.hasActiveDiscountedBoarding) {
+    return { discount: null, discountAlreadyInUse: true };
+  }
+  const base = input.at ?? new Date();
+  return {
+    discount: {
+      type: input.requested,
+      status: "APPROVED",
+      validUntil: new Date(base.getTime() + 48 * 60 * 60 * 1000),
+    },
+    discountAlreadyInUse: false,
+  };
 }

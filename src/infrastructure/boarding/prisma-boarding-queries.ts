@@ -91,6 +91,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
+          saleId: true,
           seatNumber: true,
           fareCategory: true,
           amountCharged: true,
@@ -161,9 +162,27 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           approvedDiscount !== null &&
           isDiscountActive(approvedDiscount, now);
       }
+      const saleBoardings = await db.boarding.findMany({
+        where: {
+          saleId: boarding.saleId,
+          status: { not: "CANCELLED" },
+        },
+        orderBy: { seatNumber: "asc" },
+        select: { seatNumber: true, amountCharged: true },
+      });
+      const activeSeats =
+        saleBoardings.length > 0 ? saleBoardings.map((b) => b.seatNumber) : [boarding.seatNumber];
+      const activeTotalCents =
+        saleBoardings.length > 0
+          ? saleBoardings.reduce((sum, b) => sum + Money.fromPesos(b.amountCharged).cents, 0)
+          : Money.fromPesos(boarding.amountCharged).cents;
+
       return {
         boardingId: boarding.id,
         seatNumber: boarding.seatNumber,
+        ticketCount: activeSeats.length,
+        seats: activeSeats,
+        totalCents: activeTotalCents,
         vesselName: departure.vessel.name,
         vesselKind: departure.vessel.kind,
         vesselColor: departure.vessel.color,

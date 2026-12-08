@@ -4,6 +4,10 @@ import { revalidatePath } from "next/cache";
 
 import { createBoardWithQr, type BoardingConfirmation } from "@/application/boarding/board-with-qr";
 import { createCancelBoarding } from "@/application/boarding/cancel-boarding";
+import {
+  createPreviewQrBoarding,
+  type QrBoardingPreview,
+} from "@/application/boarding/preview-qr-boarding";
 import { createSellTickets } from "@/application/boarding/sell-tickets";
 import { InputError } from "@/application/shared/input-error";
 import { assertCanOperateKind, type StaffArea } from "@/domain/auth/staff-area";
@@ -29,6 +33,7 @@ export interface VehicleChoice {
 
 export type ScanState =
   | { status: "idle" }
+  | { status: "preview"; preview: QrBoardingPreview }
   | { status: "success"; confirmation: BoardingConfirmation }
   | {
       status: "error";
@@ -65,12 +70,21 @@ export type CancelBoardingState =
   | { status: "success"; boardingId: string; message: string }
   | { status: "error"; message: string };
 
-const boardWithQr = createBoardWithQr({
-  verifier: createQrScanVerifier(),
-  store: new PrismaBoardingStore(),
-  auditLogger: prismaAuditLogger(prisma),
-});
 const store = new PrismaBoardingStore();
+const qrVerifier = createQrScanVerifier();
+const auditLogger = prismaAuditLogger(prisma);
+
+const previewQrBoarding = createPreviewQrBoarding({
+  verifier: qrVerifier,
+  store,
+  auditLogger,
+});
+const boardWithQr = createBoardWithQr({
+  verifier: qrVerifier,
+  store,
+  auditLogger,
+  ticketCodes: cryptoTicketCodeGenerator,
+});
 const sellTickets = createSellTickets({
   store,
   ticketCodes: cryptoTicketCodeGenerator,
@@ -100,7 +114,7 @@ function resolveActionVesselKind(
   return area;
 }
 
-/** Escaneo del QR (RF-043 a RF-052). El muelle, la computadora y el área salen de la sesión. */
+/** Escaneo del QR: valida y devuelve vista previa sin cobrar (RF-043 a RF-052). */
 export async function scanQrAction(_previous: ScanState, formData: FormData): Promise<ScanState> {
   const admin = await assertRole("ADMIN");
   const post = await getCurrentStaffPost(admin.id);
@@ -110,7 +124,7 @@ export async function scanQrAction(_previous: ScanState, formData: FormData): Pr
 
   try {
     const vesselKind = resolveActionVesselKind(rawVesselKind, post.area);
-    const confirmation = await boardWithQr(
+    const preview = await previewQrBoarding(
       {
         qr,
         vesselKind,
@@ -119,31 +133,84 @@ export async function scanQrAction(_previous: ScanState, formData: FormData): Pr
       },
       { adminId: admin.id, dockId: post.dockId, deviceId: post.deviceId },
     );
+    return { status: "preview", preview };
+  } catch (error) {
+    return mapQrActionError(error, qr, false);
+  }
+}
+
+/** Confirma y cobra de 1 a 5 boletos con el QR escaneado en la vista previa. */
+export async function confirmQrBoardingAction(
+  _previous: ScanState,
+  formData: FormData,
+): Promise<ScanState> {
+  const admin = await assertRole("ADMIN");
+  const post = await getCurrentStaffPost(admin.id);
+  const qr = formData.get("qr");
+  const vehicleId = formData.get("vehicleId");
+  const rawVesselKind = formData.get("vesselKind");
+  const rawTicketCount = formData.get("ticketCount");
+  const rawPhysicalCredential = formData.get("physicalCredential");
+
+  const parsedTicketCount =
+    typeof rawTicketCount === "string" && rawTicketCount.trim() !== ""
+      ? Number(rawTicketCount)
+      : undefined;
+  const physicalCredential =
+    typeof rawPhysicalCredential === "string" && rawPhysicalCredential !== ""
+      ? rawPhysicalCredential
+      : undefined;
+
+  try {
+    const vesselKind = resolveActionVesselKind(rawVesselKind, post.area);
+    const confirmation = await boardWithQr(
+      {
+        qr,
+        vesselKind,
+        mode: formData.get("mode") ?? undefined,
+        vehicleId: typeof vehicleId === "string" && vehicleId !== "" ? vehicleId : undefined,
+        ticketCount: parsedTicketCount,
+        physicalCredential,
+      },
+      { adminId: admin.id, dockId: post.dockId, deviceId: post.deviceId },
+    );
     revalidatePath("/admin/taquilla");
     return { status: "success", confirmation };
   } catch (error) {
-    if (error instanceof BoardingError) {
-      const state: ScanState = { status: "error", code: error.code, message: error.message };
-      if (error.code === "INSUFFICIENT_BALANCE") {
-        state.shortfallCents = Number(error.details.shortfallCents);
-      }
-      if (error.code === "VEHICLE_CHOICE_REQUIRED" && typeof qr === "string") {
-        state.vehicleChoice = {
-          qr,
-          passengerName: String(error.details.passengerName ?? ""),
-          vehicles: (error.details.vehicles as VehicleChoice[]) ?? [],
-        };
-      }
-      return state;
-    }
-    if (error instanceof InputError) {
-      return { status: "error", code: error.code, message: firstInputError(error) };
-    }
-    if (error instanceof DomainError) {
-      return { status: "error", code: error.code, message: error.message };
-    }
-    throw error;
+    return mapQrActionError(error, qr, true);
   }
+}
+
+function mapQrActionError(
+  error: unknown,
+  qr: FormDataEntryValue | null,
+  isConfirmation: boolean,
+): ScanState {
+  if (error instanceof BoardingError) {
+    const message =
+      isConfirmation && error.code === "QR_REJECTED"
+        ? "El QR venció. Pide al pasajero que lo muestre de nuevo y escanéalo otra vez."
+        : error.message;
+    const state: ScanState = { status: "error", code: error.code, message };
+    if (error.code === "INSUFFICIENT_BALANCE") {
+      state.shortfallCents = Number(error.details.shortfallCents);
+    }
+    if (error.code === "VEHICLE_CHOICE_REQUIRED" && typeof qr === "string") {
+      state.vehicleChoice = {
+        qr,
+        passengerName: String(error.details.passengerName ?? ""),
+        vehicles: (error.details.vehicles as VehicleChoice[]) ?? [],
+      };
+    }
+    return state;
+  }
+  if (error instanceof InputError) {
+    return { status: "error", code: error.code, message: firstInputError(error) };
+  }
+  if (error instanceof DomainError) {
+    return { status: "error", code: error.code, message: error.message };
+  }
+  throw error;
 }
 
 export async function sellTicketsAction(

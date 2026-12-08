@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
+import { formatSeatList } from "@/domain/boarding/boarding";
 import {
   formatTripDurationLabel,
   shouldPollPassengerBoarding,
@@ -82,6 +83,15 @@ export function BoardingNotice({
 
   if (!boarding) return null;
 
+  const seats =
+    boarding.seats && boarding.seats.length > 0 ? boarding.seats : [boarding.seatNumber];
+  const ticketCount = boarding.ticketCount ?? seats.length;
+  const isMulti = ticketCount > 1;
+  const displayTotalCents = isMulti
+    ? (boarding.totalCents ?? boarding.amountCents)
+    : boarding.amountCents;
+  const multiSeatsSummary = `${ticketCount} boletos · lugares ${formatSeatList(seats)}`;
+
   const isTerminal =
     boarding.departureStatus === "FINISHED" || boarding.departureStatus === "CANCELLED";
   if (isTerminal && dismissedId === boarding.boardingId) {
@@ -139,13 +149,15 @@ export function BoardingNotice({
             <dd className="text-ink mt-0.5 font-bold">{boarding.vesselName}</dd>
           </div>
           <div>
-            <dt className="text-ink-muted">Lugar</dt>
-            <dd className="text-ink mt-0.5 font-bold tabular-nums">#{boarding.seatNumber}</dd>
+            <dt className="text-ink-muted">{isMulti ? "Lugares" : "Lugar"}</dt>
+            <dd className="text-ink mt-0.5 font-bold tabular-nums">
+              {isMulti ? multiSeatsSummary : `#${boarding.seatNumber}`}
+            </dd>
           </div>
           <div>
             <dt className="text-ink-muted">Monto</dt>
             <dd className="text-ink mt-0.5 font-bold tabular-nums">
-              {currency.format(boarding.amountCents / 100)}
+              {currency.format(displayTotalCents / 100)}
             </dd>
           </div>
         </dl>
@@ -245,8 +257,12 @@ export function BoardingNotice({
         </span>
       </div>
 
-      <p className="font-heading mt-2 text-4xl leading-none font-bold tracking-[-0.02em] tabular-nums">
-        Lugar {boarding.seatNumber}
+      <p
+        className={`font-heading mt-2 leading-tight font-bold tracking-[-0.02em] tabular-nums ${
+          isMulti ? "text-2xl" : "text-4xl leading-none"
+        }`}
+      >
+        {isMulti ? multiSeatsSummary : `Lugar ${boarding.seatNumber}`}
       </p>
 
       <div
@@ -264,7 +280,7 @@ export function BoardingNotice({
           {inTransit && departedLabel
             ? `Salió ${departedLabel}`
             : STATUS_LABELS[boarding.departureStatus]}{" "}
-          · Pagaste {currency.format(boarding.amountCents / 100)}
+          · Pagaste {currency.format(displayTotalCents / 100)}
           {boarding.vehiclePlate ? ` · Vehículo ${boarding.vehiclePlate}` : ""}
         </p>
       </div>
