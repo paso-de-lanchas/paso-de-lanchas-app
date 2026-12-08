@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildExtraServiceNotification,
+  buildFareChangedNotification,
   buildRechargeCreditedNotification,
+  buildScheduleChangedNotification,
   buildServiceAnnouncementNotification,
+  buildServiceResumedNotification,
   buildTripCancelledRefundNotification,
   getNotificationCategoryLabel,
   NOTIFICATION_TYPES,
   type NotificationItem,
   partitionNotifications,
   serializeNotifications,
+  toPushPayload,
 } from "./notification";
 
 describe("dominio de notificaciones", () => {
@@ -83,10 +88,116 @@ describe("dominio de notificaciones", () => {
     expect(getNotificationCategoryLabel("RECHARGE_CREDITED")).toBe("Saldo y recargas");
     expect(getNotificationCategoryLabel("SERVICE_ANNOUNCEMENT")).toBe("Aviso del servicio");
     expect(getNotificationCategoryLabel("SERVICE_SUSPENDED")).toBe("Suspensión de servicio");
+    expect(getNotificationCategoryLabel("SERVICE_RESUMED")).toBe("Servicio reanudado");
+    expect(getNotificationCategoryLabel("EXTRA_SERVICE")).toBe("Servicio extraordinario");
+    expect(getNotificationCategoryLabel("FARE_CHANGED")).toBe("Tarifas");
+    expect(getNotificationCategoryLabel("SCHEDULE_CHANGED")).toBe("Horario");
     expect(getNotificationCategoryLabel("TRIP_CANCELLED_REFUND")).toBe("Viaje y reembolso");
     expect(getNotificationCategoryLabel("DEPARTURE_CANCELLED")).toBe("Viaje y reembolso");
     expect(getNotificationCategoryLabel("REFUND")).toBe("Viaje y reembolso");
     expect(getNotificationCategoryLabel("CUSTOM_TYPE")).toBe("Aviso");
+  });
+
+  it("construye notificaciones de reanudación y servicio extraordinario con hora de México", () => {
+    const resumed = buildServiceResumedNotification({ reason: "Capitanía reabrió el puerto." });
+    expect(resumed.type).toBe(NOTIFICATION_TYPES.SERVICE_RESUMED);
+    expect(resumed.title).toBe("Servicio reanudado");
+    expect(resumed.body).toContain("Capitanía reabrió el puerto.");
+    expect(resumed.title.length).toBeLessThanOrEqual(120);
+
+    // 2026-12-09T05:00:00Z = 23:00 hora de México (UTC-6)
+    const extraOn = buildExtraServiceNotification({
+      enabled: true,
+      reason: "Evento en el malecón",
+      endsAt: new Date("2026-12-09T05:00:00Z"),
+    });
+    expect(extraOn.type).toBe(NOTIFICATION_TYPES.EXTRA_SERVICE);
+    expect(extraOn.title).toBe("Servicio extraordinario activo");
+    expect(extraOn.body).toContain("23:00 h");
+    expect(extraOn.body).toContain("Evento en el malecón");
+
+    const extraOff = buildExtraServiceNotification({ enabled: false });
+    expect(extraOff.type).toBe(NOTIFICATION_TYPES.EXTRA_SERVICE);
+    expect(extraOff.title).toBe("Fin de servicio extraordinario");
+    expect(extraOff.body).toContain("horario habitual");
+  });
+
+  it("construye notificación de cambio de tarifa con monto anterior → nuevo y vigencia futura", () => {
+    const immediate = buildFareChangedNotification({
+      vesselKind: "BOAT",
+      category: "GENERAL",
+      previousAmountCents: 1500,
+      newAmountCents: 1800,
+      validFrom: new Date("2026-12-08T12:00:00Z"),
+      now: new Date("2026-12-08T12:00:00Z"),
+    });
+    expect(immediate.type).toBe(NOTIFICATION_TYPES.FARE_CHANGED);
+    expect(immediate.title).toBe("Cambio de tarifa: Lancha (General)");
+    expect(immediate.body).toContain("$15.00 MXN → $18.00 MXN");
+    expect(immediate.body).toContain("Ya está vigente.");
+
+    const futureVehicle = buildFareChangedNotification({
+      vesselKind: "FERRY",
+      category: "VEHICLE",
+      vehicleTypeName: "Automóvil",
+      previousAmountCents: 12000,
+      newAmountCents: 13500,
+      validFrom: new Date("2026-12-15T14:00:00Z"),
+      now: new Date("2026-12-08T12:00:00Z"),
+    });
+    expect(futureVehicle.title).toBe("Cambio de tarifa: Transbordador (Automóvil)");
+    expect(futureVehicle.body).toContain("$120.00 MXN → $135.00 MXN");
+    expect(futureVehicle.body).toContain("Entra en vigor el");
+    expect(futureVehicle.body).toContain("hora de México");
+  });
+
+  it("construye notificación de cambio de horario semanal resumiendo días iguales", () => {
+    const uniform = buildScheduleChangedNotification({
+      dockName: "Coatzacoalcos",
+      hours: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+        weekday,
+        opensAt: "06:00",
+        closesAt: "22:00",
+      })),
+    });
+    expect(uniform.type).toBe(NOTIFICATION_TYPES.SCHEDULE_CHANGED);
+    expect(uniform.title).toBe("Cambio de horario · Muelle Coatzacoalcos");
+    expect(uniform.body).toContain("Todos los días de 06:00–22:00 h.");
+
+    const mixed = buildScheduleChangedNotification({
+      dockName: "Villa Allende",
+      hours: [
+        { weekday: 1, opensAt: "06:00", closesAt: "21:00" },
+        { weekday: 2, opensAt: "06:00", closesAt: "21:00" },
+        { weekday: 3, opensAt: "06:00", closesAt: "21:00" },
+        { weekday: 4, opensAt: "06:00", closesAt: "21:00" },
+        { weekday: 5, opensAt: "06:00", closesAt: "21:00" },
+        { weekday: 6, opensAt: "07:00", closesAt: "22:00" },
+        { weekday: 0, opensAt: "07:00", closesAt: "22:00" },
+      ],
+    });
+    expect(mixed.body).toContain("Lun–Vie 06:00–21:00");
+    expect(mixed.body).toContain("Sáb–Dom 07:00–22:00");
+  });
+
+  it("genera payload push JSON <= 3 KB recortando el cuerpo y saneando URLs externas", () => {
+    const longDraft = {
+      type: NOTIFICATION_TYPES.SERVICE_ANNOUNCEMENT,
+      title: "Aviso muy importante",
+      body: "Atención pasajero: ".repeat(300),
+    };
+    const payload = toPushPayload(longDraft, { url: "https://evil.example/phish" });
+    expect(payload.url).toBe("/pasajero/notificaciones");
+    expect(payload.tag).toBe(NOTIFICATION_TYPES.SERVICE_ANNOUNCEMENT);
+    expect(payload.body.endsWith("…")).toBe(true);
+    expect(new TextEncoder().encode(JSON.stringify(payload)).length).toBeLessThanOrEqual(3072);
+
+    const internal = toPushPayload(
+      { type: NOTIFICATION_TYPES.FARE_CHANGED, title: "Tarifa", body: "Nueva tarifa." },
+      { url: "/pasajero/notificaciones" },
+    );
+    expect(internal.url).toBe("/pasajero/notificaciones");
+    expect(internal.body).toBe("Nueva tarifa.");
   });
 
   it("separa leídas y no leídas ordenadas por fecha descendente y las serializa a JSON", () => {

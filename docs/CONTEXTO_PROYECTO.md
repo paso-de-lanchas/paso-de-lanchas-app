@@ -534,3 +534,10 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Boletos de acompañantes:** sin cuenta, con código de boleto propio e impresión; si se cancela uno, el reembolso va al saldo del titular.
 - **El pasajero** ve cuántos boletos pagó y sus lugares en «¡Listo, abordaste!».
 - **Cambio en la operación:** cada escaneo necesita confirmar (Enter) antes de cobrar; si pasa más de un minuto, el QR vence y se vuelve a escanear.
+
+### 2026-12-08 — Notificaciones al celular y avisos de operación al admin (parte 4, ADR 0008)
+- **Pasajero:** avisos, suspensión, reanudación, servicio extraordinario, cambios de tarifa y de horario llegan a la bandeja y como notificación al celular (Web Push). Se activan con «Activar notificaciones en este celular»; en iPhone primero hay que instalar la app en la pantalla de inicio. Al cerrar sesión se desactivan en ese celular.
+- **Llaves VAPID:** se generan una sola vez con `npx web-push generate-vapid-keys` y viven en Vercel (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`). Cambiarlas obliga a todos a volver a activar las notificaciones.
+- **Administrador:** número amarillo junto a «Operación», campana arriba a la derecha y cuadro «Notificaciones» en taquilla con las llegadas, solicitudes de salida y solicitudes del otro muelle por confirmar; se actualiza cada 7 s.
+- **Pendiente:** la recarga en línea (Mercado Pago) y los reembolsos por cancelación siguen llegando solo a la bandeja (sin push), porque se generan dentro de transacciones.
+

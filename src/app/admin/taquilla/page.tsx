@@ -19,6 +19,7 @@ import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { requireRole } from "@/lib/auth/require-role";
 
 import { ScanPanel } from "./scan-panel";
+import { TaquillaNotificationsBox } from "./taquilla-notifications-box";
 import { TicketOfficePanels } from "./ticket-office-panels";
 import { VesselKindTabs } from "./vessel-kind-tabs";
 
@@ -226,6 +227,8 @@ async function TaquillaContent({ searchParams }: { searchParams: SearchParamsPro
                 </ol>
               )}
             </section>
+
+            <TaquillaNotificationsBox />
 
             <section className="border-line flex flex-col gap-2 rounded-2xl border bg-white p-5 shadow-xs">
               <h2 className="font-heading text-ink text-base font-bold">Acciones de taquilla</h2>

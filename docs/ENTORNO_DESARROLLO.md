@@ -471,6 +471,34 @@ Para cobrar dinero real en producción sigue estos pasos:
    la bitácora (`TOPUP_ONLINE_CONFIRMED`), y después **reembolsa ese cobro** desde el panel de
    Mercado Pago.
 
+### 4.7 Notificaciones Web Push (VAPID)
+
+Las notificaciones Web Push al celular del pasajero son **opcionales**: sin llaves VAPID la app
+funciona normal y las notificaciones siguen apareciendo en `/pasajero/notificaciones`.
+
+1. **Generar el par de llaves VAPID** (una sola vez por entorno):
+   ```powershell
+   npx web-push generate-vapid-keys
+   ```
+2. **Cargar las variables en Vercel** (*Settings → Environment Variables*, en Production y/o Preview)
+   o en tu `.env.local` para pruebas locales:
+   - `VAPID_PUBLIC_KEY="<llave pública generada>"`
+   - `VAPID_PRIVATE_KEY="<llave privada generada>"` *(secreto: nunca la subas al repositorio)*
+   - `VAPID_SUBJECT="mailto:soporte@tu-dominio.com"` *(o la URL `https://` de producción)*
+   La llave pública **no** usa `NEXT_PUBLIC_*`: el navegador la consulta en `GET /api/push/llave-publica`,
+   así que se puede rotar en Vercel sin recompilar el cliente.
+3. **Probar push en local:** el service worker (`src/app/sw.ts`) **no se registra** en `npm run dev`.
+   Para probar la suscripción y la entrega real en tu computadora, compila y arranca en modo
+   producción y ábrelo en **Chrome** (`http://localhost:3000` cuenta como contexto seguro):
+   ```powershell
+   npm run build
+   npm run start
+   ```
+   Entra como pasajero a `/pasajero/cuenta` (o `/pasajero/notificaciones`), pulsa **«Activar
+   notificaciones en este celular»**, acepta el permiso del navegador y luego publica un aviso o
+   cambia una tarifa desde `/superadmin`. En iPhone (iOS 16.4+) es indispensable instalar primero
+   la app en la pantalla de inicio (*Compartir → Agregar a pantalla de inicio*).
+
 ---
 
 ## 5. Rutina diaria

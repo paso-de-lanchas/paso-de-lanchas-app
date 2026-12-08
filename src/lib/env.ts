@@ -31,6 +31,11 @@ const serverEnvSchema = z
     BLOB_READ_WRITE_TOKEN: z.preprocess(emptyToUndefined, z.string().trim().optional()),
     // Conexión nueva de Vercel Blob: Vercel crea BLOB_STORE_ID y autentica con OIDC (sin token).
     BLOB_STORE_ID: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    VAPID_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    VAPID_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    // Se valida al enviar (`isWebPushConfigured`): un valor mal escrito solo desactiva el push,
+    // no impide que la app arranque.
+    VAPID_SUBJECT: z.preprocess(emptyToUndefined, z.string().trim().optional()),
     SENTRY_DSN: z.string().optional(),
   })
   .superRefine((data, ctx) => {

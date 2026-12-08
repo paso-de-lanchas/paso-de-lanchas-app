@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 
+import { PushToggle } from "../push-toggle";
 import {
   type NotificationPreferencesActionState,
   updateNotificationPreferencesAction,
@@ -91,6 +92,8 @@ export function NotificationPreferencesForm({ initialEnabled }: NotificationPref
           {feedback.message}
         </p>
       ) : null}
+
+      <PushToggle variant="embedded" />
     </section>
   );
 }

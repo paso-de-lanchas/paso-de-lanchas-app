@@ -311,6 +311,16 @@ repositorio:
   Estudiante/INAPAM al titular respetando un descuento por viaje en curso. Cancelar un boleto de acompañante reembolsa
   al titular (`COALESCE(b.passenger_id, s.passenger_id)`); en la lista de pasajeros aparece como «Acompañante de …» y el
   pasajero ve «3 boletos · lugares 12, 13 y 14».
+- **Notificaciones push y de operación (ADR 0008, 2026-12-08):** el pasajero recibe en su bandeja **y como Web Push**
+  (`web-push` 4.0.0, `WebPushSender`, envío con `after()` fuera de la respuesta, limpieza de suscripciones 404/410) los
+  avisos, suspensiones, reanudaciones, servicio extraordinario, cambios de tarifa y de horario (`createNotifyPassengers`);
+  también la recarga en efectivo. Lo activa en `/pasajero/cuenta` o la tarjeta de `/pasajero/notificaciones`
+  (`PushToggle`; en iPhone solo con la app instalada) y se desactiva al cerrar sesión. Requiere `VAPID_PUBLIC_KEY`,
+  `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT` (`mailto:`/`https://`); sin ellas o con un sujeto inválido solo no se envía
+  push. La llave pública se entrega por `GET /api/push/llave-publica`. El admin ve las solicitudes de operación por
+  confirmar (llegadas, salidas y solicitudes entre muelles, filtradas por muelle y área) con insignia amarilla junto a
+  «Operación», campana arriba a la derecha (excepto en taquilla) y cuadro «Notificaciones» en `/admin/taquilla`
+  (`GET /api/admin/notificaciones`, consulta cada 7 s).
 
 ## Stack (versiones instaladas)
 
@@ -321,7 +331,7 @@ repositorio:
   configuración en `prisma.config.ts`). Prisma 7.10.1 está **fijado**: npm marca como "latest" la 8.0 RC, no actualizar.
 - **Zod 4**, **@node-rs/argon2**, **otplib** (QR TOTP), **mercadopago 3.6.2** fijado (Checkout Pro),
   **@vercel/blob 2.9.0** (almacenamiento privado de credenciales, vehículos y fotos de perfil),
-  **nodemailer 10.3** (correo SMTP), **html5-qrcode 2.3.8** (lector de cámara de la taquilla) y
+  **nodemailer 10.3** (correo SMTP), **web-push 4.0.0** (notificaciones push con VAPID), **html5-qrcode 2.3.8** (lector de cámara de la taquilla) y
   **maplibre-gl 6.18.0** (mapa en vivo; su worker se copia a `public/vendor/` antes de `dev` y `build`).
   Pendiente de instalar por su módulo: shadcn/ui (Diego/José).
 - **PWA:** **Serwist 9.6.0** con `@serwist/turbopack` (el proyecto compila con Turbopack, no con webpack), versiones
@@ -480,6 +490,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-08 | Omar (con Claude) | Formularios, fotos y mapa: reducción de fotos en el navegador (`prepare-image.ts`, `ImageFileInput`) y `bodySizeLimit` de 4 MB; colores por lista (`COLOR_OPTIONS`, `ColorSelect`) validados en servidor; `useFormValidation` sin la letra perdida en placas y motivos del botón deshabilitado (`form-issues.ts`); `productNameSchema` para marca/modelo; «Ampliar mapa» para admin y superadmin; E2E `vehiculos-formulario.spec.ts` |
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 2 de la ronda de ajustes (ADR 0006): solicitudes de suspensión/reanudación y servicio extraordinario entre muelles (`dock_service_requests`, `requestServiceChange`, `cancelServiceChangeRequest`, `respondServiceChangeRequest`, bitácora `SERVICE_CHANGE_*`), cambios generales del superadmin (`applyGlobalServiceChange`), salida cancelada sin otra salida activa de la embarcación y aviso al chofer, fila con salida estimada en «Muelles ahora» (`estimateQueueDepartures`), validación de formularios con `setTimeout(0)`; pruebas `service-requests.test.ts` (unitaria e integración) y E2E `solicitudes-servicio.spec.ts` |
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 3 de la ronda de ajustes (ADR 0007): QR con 1 a 5 boletos; vista previa sin cobro en taquilla (`previewQrBoarding`, `confirmQrBoardingAction`), cobro único al titular con acompañantes sin cuenta y `ticket_code`, descuento solo al titular y por credencial física («Mostró credencial en taquilla»), reembolso al titular al cancelar un acompañante, «Acompañante de …» en la lista y CSV, lugares de la venta en «¡Listo, abordaste!»; pruebas de dominio y caso de uso, E2E `qr-varios-boletos.spec.ts` y E2E de taquilla con el paso «Cobrar 1 boleto» |
+| 2026-12-08 | Omar (con Claude y Antigravity) | Parte 4 de la ronda de ajustes (ADR 0008): Web Push con `web-push` 4.0.0 (VAPID, `PushToggle`, `POST/DELETE /api/pasajero/push`, manejadores `push`/`notificationclick` en `sw.ts`) y bandeja para avisos, suspensión, reanudación, servicio extraordinario, tarifas y horario; notificaciones de operación del admin (insignia en «Operación», campana y cuadro en taquilla, `GET /api/admin/notificaciones`); `VAPID_SUBJECT` mal escrito ya no impide arrancar la app; E2E `notificaciones-admin.spec.ts` y tarifa en `notificaciones.spec.ts` |
 
 ## Registro de errores y soluciones
 
@@ -541,6 +552,8 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-08 | En producción, subir una foto tomada con la cámara mostraba "This page couldn't load"; capturas y fotos de WhatsApp sí subían | Las Server Actions aceptan 1 MB por defecto (y Vercel corta en 4.5 MB); una foto de cámara pesa 3–12 MB | Reducir la foto en el navegador antes de enviarla (`prepare-image.ts`) y `bodySizeLimit: "4mb"` |
 | 2026-12-08 | Al teclear la placa se perdía la tercera letra (justo cuando el formulario pasaba a ser válido) | `useFormValidity` hacía `setState` dentro del mismo evento `input`, antes del `onChange` de React: el re-render devolvía el campo controlado a su valor anterior | Calcular la validez después del evento (hoy con `setTimeout(0)`); nunca actualizar estado de forma síncrona desde un listener nativo del formulario |
 | 2026-12-08 | En el navegador integrado, Enter en el login no enviaba aunque los campos estaban llenos | `requestAnimationFrame` se pausa en pestañas o paneles ocultos: la validez no se recalculaba y el botón seguía deshabilitado | `useFormValidation` usa `setTimeout(0)` en lugar de `requestAnimationFrame` |
+| 2026-12-08 | `service-requests.test.ts` (integración) fallaba a veces en la suite completa | Al aceptar, el cambio se aplicaba a **todos** los muelles de la base, que otras pruebas crean y borran en paralelo; y la segunda prueba dependía del servicio extraordinario de la primera | Aceptar una solicitud aplica solo a los dos muelles de la solicitud; la prueba concurrente suspende o reanuda según el estado actual |
+| 2026-12-08 | E2E de notificación de tarifa: el pasajero seguía en `/login` al abrir su bandeja | La prueba navegaba antes de que terminara el inicio de sesión | Esperar `toHaveURL(/\/pasajero/)` después de `login()` antes de `page.goto` |
 | 2026-12-08 | Una salida en fila no aparecía en «Muelles ahora» | La embarcación de la prueba estaba `SEIZED` y la fila solo muestra embarcaciones `ACTIVE` (comportamiento correcto) | Al probar a mano, usar una embarcación activa |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 

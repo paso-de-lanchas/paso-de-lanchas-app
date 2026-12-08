@@ -156,9 +156,19 @@ describe.skipIf(!prisma)("solicitudes de servicio entre muelles (integración Po
     const requestChange = createRequestServiceChange(repo, fixedClock);
     const respondChange = createRespondServiceChangeRequest(repo, fixedClock);
 
+    // No depende de la prueba anterior: suspende o reanuda según el estado actual del muelle.
+    const activeSuspension = await db.dockServiceOverride.findFirst({
+      where: {
+        dockId: dockAId,
+        type: "SUSPENSION",
+        startsAt: { lte: now },
+        OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+      },
+      select: { id: true },
+    });
     const request = await requestChange({
-      kind: "EXTRA_OFF",
-      reason: "Cierre de prueba concurrente",
+      kind: activeSuspension ? "RESUME" : "SUSPEND",
+      reason: "Prueba concurrente de respuesta doble",
       actorUserId: adminAId,
       actorDockId: dockAId,
     });
