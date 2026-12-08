@@ -3,6 +3,7 @@ import type { FareCategory, VesselKind } from "@/domain/fares/fare";
 import type { FareOption, PassengerDiscount } from "@/domain/fares/fare-strategy";
 import type { VehicleSpace as VehicleSpaceKind } from "@/domain/fleet/vehicle-space";
 import type { VehicleSpace } from "@/domain/boarding/boarding";
+import type { NotificationDraft, PersonalNotification } from "@/domain/notifications/notification";
 import type { Money } from "@/domain/shared/money";
 
 /** QR ya verificado (firma TOTP y credencial vigente). */
@@ -177,8 +178,9 @@ export interface BoardingCancellationStore<Tx = unknown> {
       deviceId: string;
       reason: string;
       at: Date;
+      notificationDraft?: NotificationDraft | null;
     },
-  ): Promise<void>;
+  ): Promise<{ notifications: PersonalNotification[] }>;
 }
 
 /**

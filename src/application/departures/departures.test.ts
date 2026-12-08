@@ -241,7 +241,7 @@ function createFakeRepo(params?: {
       markBoardingCancelled: vi.fn(),
       creditWalletRefund: vi.fn(),
       recordCashRefund: vi.fn(),
-      createNotification: vi.fn(),
+      createNotification: vi.fn().mockResolvedValue(true),
       markDepartureFinished: vi.fn(),
       lockDockQueue: vi
         .fn()

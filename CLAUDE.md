@@ -314,7 +314,8 @@ repositorio:
 - **Notificaciones push y de operación (ADR 0008, 2026-12-08):** el pasajero recibe en su bandeja **y como Web Push**
   (`web-push` 4.0.0, `WebPushSender`, envío con `after()` fuera de la respuesta, limpieza de suscripciones 404/410) los
   avisos, suspensiones, reanudaciones, servicio extraordinario, cambios de tarifa y de horario (`createNotifyPassengers`);
-  también la recarga en efectivo. Lo activa en `/pasajero/cuenta` o la tarjeta de `/pasajero/notificaciones`
+  también recargas (efectivo y en línea), reembolsos por salida o boleto cancelado e incidentes
+  (`createPushPersonalNotifications`). Lo activa en `/pasajero/cuenta` o la tarjeta de `/pasajero/notificaciones`
   (`PushToggle`; en iPhone solo con la app instalada) y se desactiva al cerrar sesión. Requiere `VAPID_PUBLIC_KEY`,
   `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT` (`mailto:`/`https://`); sin ellas o con un sujeto inválido solo no se envía
   push. La llave pública se entrega por `GET /api/push/llave-publica`. El admin ve las solicitudes de operación por
@@ -491,6 +492,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 2 de la ronda de ajustes (ADR 0006): solicitudes de suspensión/reanudación y servicio extraordinario entre muelles (`dock_service_requests`, `requestServiceChange`, `cancelServiceChangeRequest`, `respondServiceChangeRequest`, bitácora `SERVICE_CHANGE_*`), cambios generales del superadmin (`applyGlobalServiceChange`), salida cancelada sin otra salida activa de la embarcación y aviso al chofer, fila con salida estimada en «Muelles ahora» (`estimateQueueDepartures`), validación de formularios con `setTimeout(0)`; pruebas `service-requests.test.ts` (unitaria e integración) y E2E `solicitudes-servicio.spec.ts` |
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 3 de la ronda de ajustes (ADR 0007): QR con 1 a 5 boletos; vista previa sin cobro en taquilla (`previewQrBoarding`, `confirmQrBoardingAction`), cobro único al titular con acompañantes sin cuenta y `ticket_code`, descuento solo al titular y por credencial física («Mostró credencial en taquilla»), reembolso al titular al cancelar un acompañante, «Acompañante de …» en la lista y CSV, lugares de la venta en «¡Listo, abordaste!»; pruebas de dominio y caso de uso, E2E `qr-varios-boletos.spec.ts` y E2E de taquilla con el paso «Cobrar 1 boleto» |
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 4 de la ronda de ajustes (ADR 0008): Web Push con `web-push` 4.0.0 (VAPID, `PushToggle`, `POST/DELETE /api/pasajero/push`, manejadores `push`/`notificationclick` en `sw.ts`) y bandeja para avisos, suspensión, reanudación, servicio extraordinario, tarifas y horario; notificaciones de operación del admin (insignia en «Operación», campana y cuadro en taquilla, `GET /api/admin/notificaciones`); `VAPID_SUBJECT` mal escrito ya no impide arrancar la app; E2E `notificaciones-admin.spec.ts` y tarifa en `notificaciones.spec.ts` |
+| 2026-12-08 | Omar (con Claude y Antigravity) | Push también al terminar el servicio extraordinario (antes solo bandeja) y para notificaciones personales creadas en transacciones: recarga en línea (webhook sin exponer datos), reembolsos por salida cancelada, incidentes y boleto cancelado en taquilla con reembolso a saldo (nueva notificación `BOARDING_CANCELLED_REFUND`); los casos de uso devuelven las notificaciones creadas y `createPushPersonalNotifications` las envía con `after()` |
 
 ## Registro de errores y soluciones
 

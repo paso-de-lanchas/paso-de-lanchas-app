@@ -1,4 +1,5 @@
 import { assertDepartureTransition } from "@/domain/departures/departure-state";
+import type { PersonalNotification } from "@/domain/notifications/notification";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import type { CashRefundItem, PassengerRefundDetail } from "./refund-boardings";
@@ -24,6 +25,7 @@ export interface CancelDepartureResult {
   refundsByBoarding: PassengerRefundDetail[];
   cashRefundsReady: CashRefundItem[];
   notifiedPassengersCount: number;
+  notifications: PersonalNotification[];
   nextBoarding: DepartureRecord | null;
 }
 
@@ -164,6 +166,7 @@ export function createCancelDeparture(
       refundsByBoarding: txResult.refundsByBoarding,
       cashRefundsReady: txResult.cashRefundsReady,
       notifiedPassengersCount: txResult.notifiedPassengersCount,
+      notifications: txResult.notifications,
       nextBoarding,
     };
   };

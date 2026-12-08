@@ -1,7 +1,10 @@
+import { after } from "next/server";
 import { z } from "zod";
 
+import { createPushPersonalNotifications } from "@/application/notifications/push-personal-notifications";
 import { createConfirmOnlinePayment } from "@/application/payments/confirm-online-payment";
 import { systemClock } from "@/application/shared/ports";
+import { WebPushSender } from "@/infrastructure/notifications/web-push-sender";
 import { createMercadoPagoGateway } from "@/infrastructure/payments/mercado-pago-gateway";
 import { PrismaPaymentRepository } from "@/infrastructure/payments/prisma-payment-repository";
 import { env } from "@/lib/env";
@@ -45,7 +48,7 @@ export async function POST(request: Request): Promise<Response> {
     }),
     clock: systemClock,
   });
-  const result = await confirmOnlinePayment({
+  const outcome = await confirmOnlinePayment({
     signature: request.headers.get("x-signature"),
     requestId: request.headers.get("x-request-id"),
     dataId:
@@ -53,5 +56,13 @@ export async function POST(request: Request): Promise<Response> {
       (parsedBody.data.data?.id === undefined ? null : String(parsedBody.data.data.id)),
   });
 
-  return Response.json({ received: true, result });
+  if (outcome.notifications.length > 0) {
+    const pushPersonalNotifications = createPushPersonalNotifications({
+      push: new WebPushSender(),
+      schedule: (task) => after(task),
+    });
+    await pushPersonalNotifications(outcome.notifications);
+  }
+
+  return Response.json({ received: true, result: outcome.status });
 }

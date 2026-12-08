@@ -4,6 +4,7 @@ import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
 import type { AuditEntry } from "@/application/shared/ports";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
+import { createNotificationIfEnabledInTx } from "@/infrastructure/notifications/prisma-notification-repository";
 import { closeActiveOverridesInTx } from "@/infrastructure/schedule/apply-service-override";
 import { DEFAULT_MAX_BOARDING_MINUTES } from "@/domain/schedule/boarding-timeout";
 import type { ServiceHourWindow, ServiceOverrideType } from "@/domain/schedule/service-hours";
@@ -321,16 +322,17 @@ export class PrismaScheduleIncidentRepository implements ScheduleRepository, Inc
           title: string;
           body: string;
         },
-      ): Promise<void> => {
+      ): Promise<boolean> => {
         const client = asTx(tx, this.prisma);
-        await client.notification.create({
-          data: {
-            userId: params.userId,
+        const created = await createNotificationIfEnabledInTx(client, {
+          userId: params.userId,
+          draft: {
             type: params.type,
             title: params.title,
             body: params.body,
           },
         });
+        return created !== null;
       },
     };
   }

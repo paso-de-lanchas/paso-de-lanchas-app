@@ -1,13 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
 import { prisma } from "@/infrastructure/db/prisma";
 import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
+import { WebPushSender } from "@/infrastructure/notifications/web-push-sender";
 import { createCancelDeparture } from "@/application/departures/cancel-departure";
+import { createPushPersonalNotifications } from "@/application/notifications/push-personal-notifications";
 import { DomainError } from "@/domain/shared/domain-error";
 import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 
@@ -54,6 +57,14 @@ export async function cancelDepartureAction(
       actorUserId: user.id,
       actorDockId,
     });
+
+    if (result.notifications.length > 0) {
+      const pushPersonalNotifications = createPushPersonalNotifications({
+        push: new WebPushSender(),
+        schedule: (task) => after(task),
+      });
+      await pushPersonalNotifications(result.notifications);
+    }
 
     revalidatePath("/admin/operacion");
     revalidatePath(`/admin/operacion/${parsed.departureId}`);

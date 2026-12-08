@@ -20,10 +20,16 @@ import { pickNextInQueue, reorderQueue } from "@/domain/departures/queue";
 import type { FareCategory, VesselKind } from "@/domain/fares/fare";
 import type { FareOption } from "@/domain/fares/fare-strategy";
 import type { VehicleSpace as VehicleSpaceKind } from "@/domain/fleet/vehicle-space";
+import {
+  buildBoardingCancelledRefundNotification,
+  type NotificationDraft,
+  type PersonalNotification,
+} from "@/domain/notifications/notification";
 import { Money } from "@/domain/shared/money";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
+import { createNotificationIfEnabledInTx } from "@/infrastructure/notifications/prisma-notification-repository";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 
 type Tx = Prisma.TransactionClient;
@@ -339,9 +345,11 @@ export class PrismaBoardingStore
       deviceId: string;
       reason: string;
       at: Date;
+      notificationDraft?: NotificationDraft | null;
     },
-  ): Promise<void> {
+  ): Promise<{ notifications: PersonalNotification[] }> {
     const { boarding } = input;
+    const notifications: PersonalNotification[] = [];
     const changed = await tx.boarding.updateMany({
       where: { id: boarding.boardingId, status: "BOARDED" },
       data: { status: "CANCELLED", cancelReason: input.reason },
@@ -410,6 +418,20 @@ export class PrismaBoardingStore
           },
         },
       );
+      const draft =
+        input.notificationDraft ??
+        buildBoardingCancelledRefundNotification({
+          refundAmountCents: boarding.amount.cents,
+          reason: input.reason,
+        });
+      const createdNotification = await createNotificationIfEnabledInTx(tx, {
+        userId: boarding.passengerId,
+        draft,
+        createdAt: input.at,
+      });
+      if (createdNotification) {
+        notifications.push(createdNotification);
+      }
     } else {
       if (!boarding.cashShiftId) {
         throw new DomainError(
@@ -453,6 +475,8 @@ export class PrismaBoardingStore
         },
       }),
     });
+
+    return { notifications };
   }
 
   async findPassenger(tx: Tx, userId: string): Promise<BoardingPassenger | null> {

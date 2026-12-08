@@ -1,5 +1,6 @@
 import type { ChangeAudit } from "@/application/shared/ports";
 import type {
+  ProcessProviderPaymentResult,
   PaymentRepository,
   TopUpLimits,
   VerifiedProviderPayment,
@@ -61,6 +62,15 @@ export class InMemoryPaymentRepository implements PaymentRepository {
   }
 
   async processProviderPayment(
+    providerPayment: VerifiedProviderPayment,
+    confirmedAt: Date,
+  ): Promise<ProcessProviderPaymentResult> {
+    // En memoria no hay bandeja de notificaciones: solo se devuelve el estado.
+    const status = await this.processStatus(providerPayment, confirmedAt);
+    return { status, notifications: [] };
+  }
+
+  private async processStatus(
     providerPayment: VerifiedProviderPayment,
     confirmedAt: Date,
   ): Promise<"APPROVED" | "ALREADY_APPROVED" | "PENDING" | "REJECTED"> {

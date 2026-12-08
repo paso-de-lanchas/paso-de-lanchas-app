@@ -94,7 +94,7 @@ export interface IncidentUnitOfWork {
       title: string;
       body: string;
     },
-  ): Promise<void>;
+  ): Promise<boolean>;
   createAuditLog(tx: unknown, entry: AuditEntry): Promise<void>;
 }
 

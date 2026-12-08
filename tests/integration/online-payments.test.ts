@@ -80,7 +80,15 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
       repository.processProviderPayment(approved, new Date()),
     ]);
 
-    expect(results.sort()).toEqual(["ALREADY_APPROVED", "APPROVED"]);
+    expect(results.map((r) => r.status).sort()).toEqual(["ALREADY_APPROVED", "APPROVED"]);
+    const approvedOutcome = results.find((r) => r.status === "APPROVED");
+    const duplicateOutcome = results.find((r) => r.status === "ALREADY_APPROVED");
+    expect(approvedOutcome?.notifications).toHaveLength(1);
+    expect(approvedOutcome?.notifications[0]).toMatchObject({
+      userId: passengerId,
+      draft: { type: "RECHARGE_CREDITED", title: "Recarga acreditada" },
+    });
+    expect(duplicateOutcome?.notifications).toEqual([]);
     expect(await repository.getPaymentStatus(payment.id, passengerId)).toBe("APPROVED");
     const wallet = await db.wallet.findUniqueOrThrow({ where: { userId: passengerId } });
     const transactions = await db.walletTransaction.findMany({
@@ -117,7 +125,7 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
         },
         new Date(),
       ),
-    ).toBe("PENDING");
+    ).toEqual({ status: "PENDING", notifications: [] });
     expect(
       await repository.processProviderPayment(
         {
@@ -128,7 +136,7 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
         },
         new Date(),
       ),
-    ).toBe("REJECTED");
+    ).toEqual({ status: "REJECTED", notifications: [] });
 
     expect(await repository.getPaymentStatus(payment.id, passengerId)).toBe("REJECTED");
     expect(await db.walletTransaction.count({ where: { paymentId: payment.id } })).toBe(0);
@@ -160,7 +168,7 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
           },
           new Date(),
         ),
-      ).toBe(priorStatus);
+      ).toEqual({ status: priorStatus, notifications: [] });
 
       const walletBefore = await db.wallet.findUniqueOrThrow({ where: { userId: passengerId } });
       const retry = {
@@ -174,7 +182,7 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
         repository.processProviderPayment(retry, new Date()),
       ]);
 
-      expect(results.sort()).toEqual(["ALREADY_APPROVED", "APPROVED"]);
+      expect(results.map((r) => r.status).sort()).toEqual(["ALREADY_APPROVED", "APPROVED"]);
       expect(await repository.getPaymentStatus(payment.id, passengerId)).toBe("APPROVED");
       expect(await db.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({
         providerPaymentId: retryProviderPaymentId,
@@ -198,15 +206,17 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
     const amount = payment.amount;
 
     expect(
-      await repository.processProviderPayment(
-        {
-          providerPaymentId: approvedProviderPaymentId,
-          externalReference: payment.id,
-          status: "APPROVED",
-          amount,
-        },
-        new Date(),
-      ),
+      (
+        await repository.processProviderPayment(
+          {
+            providerPaymentId: approvedProviderPaymentId,
+            externalReference: payment.id,
+            status: "APPROVED",
+            amount,
+          },
+          new Date(),
+        )
+      ).status,
     ).toBe("APPROVED");
     const balanceAfterFirstApproval = await db.wallet.findUniqueOrThrow({
       where: { userId: passengerId },
@@ -222,7 +232,7 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
         },
         new Date(),
       ),
-    ).toBe("REJECTED");
+    ).toEqual({ status: "REJECTED", notifications: [] });
 
     const savedPayment = await db.payment.findUniqueOrThrow({ where: { id: payment.id } });
     const balanceAfterDuplicate = await db.wallet.findUniqueOrThrow({
@@ -282,7 +292,7 @@ describe.skipIf(!prisma)("recargas en línea con PostgreSQL", () => {
       },
     });
 
-    expect(result).toBe("REJECTED");
+    expect(result).toEqual({ status: "REJECTED", notifications: [] });
     expect(savedPayment.status).toBe("REFUNDED");
     expect(Number(balanceAfter.balance)).toBe(Number(balanceBefore.balance));
     expect(await db.walletTransaction.count({ where: { paymentId: payment.id } })).toBe(0);

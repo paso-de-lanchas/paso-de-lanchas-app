@@ -4,7 +4,11 @@ import type {
   NotificationRepository,
 } from "@/application/notifications/ports";
 import type { ChangeAudit } from "@/application/shared/ports";
-import type { NotificationDraft, NotificationItem } from "@/domain/notifications/notification";
+import type {
+  NotificationDraft,
+  NotificationItem,
+  PersonalNotification,
+} from "@/domain/notifications/notification";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
@@ -38,6 +42,43 @@ export async function createNotificationInTx(
     },
     select: notificationSelect,
   });
+}
+
+/**
+ * Crea una notificación dentro de una transacción solo si el usuario existe,
+ * está activo, no fue borrado y tiene `notificationsEnabled = true`.
+ * Devuelve la notificación creada para su envío push posterior o `null` si se omitió.
+ */
+export async function createNotificationIfEnabledInTx(
+  tx: Prisma.TransactionClient | PrismaClient,
+  params: {
+    userId: string;
+    draft: NotificationDraft;
+    createdAt?: Date;
+  },
+): Promise<PersonalNotification | null> {
+  const user = await tx.user.findFirst({
+    where: {
+      id: params.userId,
+      status: "ACTIVE",
+      deletedAt: null,
+      notificationsEnabled: true,
+    },
+    select: { id: true },
+  });
+  if (!user) return null;
+
+  await tx.notification.create({
+    data: {
+      userId: params.userId,
+      type: params.draft.type,
+      title: params.draft.title,
+      body: params.draft.body,
+      ...(params.createdAt ? { createdAt: params.createdAt } : {}),
+    },
+  });
+
+  return { userId: params.userId, draft: params.draft };
 }
 
 export class PrismaNotificationRepository implements NotificationRepository {

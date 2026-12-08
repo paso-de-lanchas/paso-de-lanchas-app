@@ -31,7 +31,7 @@ function buildIncidentRepo(params?: {
   const markBoardingCancelledByIncident = vi.fn(async () => undefined);
   const enqueuePriorityWaitlist = vi.fn(async () => undefined);
   const creditWalletRefund = vi.fn(async () => undefined);
-  const createNotification = vi.fn(async () => undefined);
+  const createNotification = vi.fn(async () => true);
   const createAuditLog = vi.fn(async () => undefined);
 
   const unitOfWork: IncidentUnitOfWork = {
@@ -147,6 +147,16 @@ describe("reportIncident (Decisión D19)", () => {
       }),
     );
     expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(res.notifications).toEqual([
+      {
+        userId: "pass-1",
+        draft: {
+          type: "INCIDENT_REASSIGNED",
+          title: "Reasignación prioritaria por incidente",
+          body: "Se reportó un incidente (Falla mecánica). Tu lugar #3 fue reasignado con prioridad en la lista de espera.",
+        },
+      },
+    ]);
     expect(createAuditLog).toHaveBeenCalledTimes(1);
   });
 
@@ -216,7 +226,57 @@ describe("reportIncident (Decisión D19)", () => {
       }),
     );
     expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(res.notifications).toEqual([
+      {
+        userId: "pass-10",
+        draft: {
+          type: "INCIDENT_REFUNDED",
+          title: "Salida cancelada por incidente",
+          body: "Se reportó un incidente (Clima adverso). Se reembolsaron $20.00 a tu monedero.",
+        },
+      },
+    ]);
     expect(createAuditLog).toHaveBeenCalledTimes(1);
+  });
+
+  it("omite notificaciones en el resultado cuando el pasajero tiene notificaciones desactivadas", async () => {
+    const { repo, createNotification } = buildIncidentRepo({
+      vesselExists: true,
+      departure: {
+        id: "dep-3",
+        vesselId: "vessel-3",
+        originDockId: "dock-coa",
+        status: "BOARDING",
+      },
+      boardings: [
+        {
+          id: "b-20",
+          departureId: "dep-3",
+          saleId: "sale-20",
+          saleChannel: "QR_BALANCE",
+          passengerId: "pass-muted",
+          passengerName: "María Ruiz",
+          seatNumber: 5,
+          amountCharged: "15.00",
+          status: "BOARDED",
+        },
+      ],
+    });
+    createNotification.mockResolvedValue(false);
+
+    const reportIncident = createReportIncident(repo, fixedClock);
+    const res = await reportIncident({
+      vesselId: "vessel-3",
+      departureId: "dep-3",
+      type: "Falla eléctrica",
+      description: "Batería descargada",
+      action: "REASSIGN",
+      actorUserId: "admin-1",
+      actorDockId: "dock-coa",
+    });
+
+    expect(res.reassignedCount).toBe(1);
+    expect(res.notifications).toEqual([]);
   });
 
   it("registra incidente informativo sin salida asociada y rechaza entradas inválidas", async () => {
@@ -249,6 +309,7 @@ describe("reportIncident (Decisión D19)", () => {
     });
 
     expect(infoRes.affectedBoardingsCount).toBe(0);
+    expect(infoRes.notifications).toEqual([]);
     expect(createIncident).toHaveBeenCalledTimes(1);
     expect(cancelDepartureForIncident).not.toHaveBeenCalled();
     expect(createAuditLog).toHaveBeenCalledTimes(1);

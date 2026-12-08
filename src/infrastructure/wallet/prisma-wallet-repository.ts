@@ -10,7 +10,10 @@ import type {
   WalletTransactionPage,
   WalletTransactionReceipt,
 } from "@/application/wallet/ports";
-import { buildRechargeCreditedNotification } from "@/domain/notifications/notification";
+import {
+  buildRechargeCreditedNotification,
+  type PersonalNotification,
+} from "@/domain/notifications/notification";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import {
@@ -362,7 +365,9 @@ export class PrismaWalletRepository implements WalletRepository<Prisma.Transacti
     tx: Prisma.TransactionClient,
     input: WalletMovementInput,
     audit: ChangeAudit,
-  ): Promise<WalletTransactionItem & { walletUserId: string }> {
+  ): Promise<
+    WalletTransactionItem & { walletUserId: string; notifications: PersonalNotification[] }
+  > {
     if (input.type === "FARE_CHARGE") {
       throw new DomainError("INVALID_TRANSACTION_TYPE", "Un cobro de cruce debe ser un débito.");
     }
@@ -379,7 +384,9 @@ export class PrismaWalletRepository implements WalletRepository<Prisma.Transacti
     tx: Prisma.TransactionClient,
     input: WalletMovementInput,
     audit: ChangeAudit,
-  ): Promise<WalletTransactionItem & { walletUserId: string }> {
+  ): Promise<
+    WalletTransactionItem & { walletUserId: string; notifications: PersonalNotification[] }
+  > {
     if (input.type !== "FARE_CHARGE" && input.type !== "ADJUSTMENT") {
       throw new DomainError(
         "INVALID_TRANSACTION_TYPE",
@@ -394,7 +401,9 @@ export class PrismaWalletRepository implements WalletRepository<Prisma.Transacti
     input: WalletMovementInput,
     direction: "CREDIT" | "DEBIT",
     audit: ChangeAudit,
-  ): Promise<WalletTransactionItem & { walletUserId: string }> {
+  ): Promise<
+    WalletTransactionItem & { walletUserId: string; notifications: PersonalNotification[] }
+  > {
     const wallet = await tx.wallet.findUnique({
       where: { userId: input.userId },
       select: {
@@ -468,22 +477,25 @@ export class PrismaWalletRepository implements WalletRepository<Prisma.Transacti
       }),
     });
 
+    const notifications: PersonalNotification[] = [];
     if (
       direction === "CREDIT" &&
       (input.type === "TOPUP_CASH" || input.type === "TOPUP_ONLINE") &&
       wallet.user.notificationsEnabled
     ) {
+      const draft = buildRechargeCreditedNotification({
+        amountCents: input.amount.cents,
+        method: input.type === "TOPUP_CASH" ? "CASH" : "ONLINE",
+        balanceAfterCents: balanceAfter.cents,
+      });
       await createNotificationInTx(tx, {
         userId: input.userId,
-        draft: buildRechargeCreditedNotification({
-          amountCents: input.amount.cents,
-          method: input.type === "TOPUP_CASH" ? "CASH" : "ONLINE",
-          balanceAfterCents: balanceAfter.cents,
-        }),
+        draft,
         createdAt: input.at,
       });
+      notifications.push({ userId: input.userId, draft });
     }
 
-    return { ...mapTransaction(transaction), walletUserId: input.userId };
+    return { ...mapTransaction(transaction), walletUserId: input.userId, notifications };
   }
 }

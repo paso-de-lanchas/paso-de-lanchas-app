@@ -1,6 +1,7 @@
 import type { ChangeAudit } from "@/application/shared/ports";
 import type {
   PaymentRepository,
+  ProcessProviderPaymentResult,
   TopUpLimits,
   VerifiedProviderPayment,
 } from "@/application/payments/ports";
@@ -146,7 +147,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
   async processProviderPayment(
     providerPayment: VerifiedProviderPayment,
     confirmedAt: Date,
-  ): Promise<"APPROVED" | "ALREADY_APPROVED" | "PENDING" | "REJECTED"> {
+  ): Promise<ProcessProviderPaymentResult> {
     try {
       return await this.db.$transaction(
         async (tx) => {
@@ -158,7 +159,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 details: { reason: "INVALID_EXTERNAL_REFERENCE" },
               }),
             });
-            return "REJECTED";
+            return { status: "REJECTED", notifications: [] };
           }
 
           await tx.$executeRaw`
@@ -182,7 +183,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 },
               }),
             });
-            return "REJECTED";
+            return { status: "REJECTED", notifications: [] };
           }
 
           const expectedAmount = Money.fromPesos(payment.amount);
@@ -203,7 +204,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 },
               }),
             });
-            return "REJECTED";
+            return { status: "REJECTED", notifications: [] };
           }
 
           const existingPayment = await tx.payment.findUnique({
@@ -221,12 +222,12 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 },
               }),
             });
-            return "REJECTED";
+            return { status: "REJECTED", notifications: [] };
           }
 
           if (payment.status === "APPROVED") {
             if (payment.providerPaymentId === providerPayment.providerPaymentId) {
-              return "ALREADY_APPROVED";
+              return { status: "ALREADY_APPROVED", notifications: [] };
             }
 
             const isAdditionalApprovedPayment = providerPayment.status === "APPROVED";
@@ -245,7 +246,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 },
               }),
             });
-            return "REJECTED";
+            return { status: "REJECTED", notifications: [] };
           }
 
           if (payment.status === "REFUNDED") {
@@ -256,7 +257,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 details: { reason: "PAYMENT_ALREADY_REFUNDED", paymentId: payment.id },
               }),
             });
-            return "REJECTED";
+            return { status: "REJECTED", notifications: [] };
           }
 
           if (providerPayment.status === "PENDING") {
@@ -268,7 +269,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 confirmedAt: null,
               },
             });
-            return "PENDING";
+            return { status: "PENDING", notifications: [] };
           }
 
           if (providerPayment.status === "REJECTED") {
@@ -291,7 +292,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
                 },
               }),
             });
-            return "REJECTED";
+            return { status: "REJECTED", notifications: [] };
           }
 
           await tx.payment.update({
@@ -302,7 +303,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
               confirmedAt,
             },
           });
-          await this.wallets.credit(
+          const creditResult = await this.wallets.credit(
             tx,
             {
               userId: payment.wallet.userId,
@@ -323,7 +324,10 @@ export class PrismaPaymentRepository implements PaymentRepository {
               },
             },
           );
-          return "APPROVED";
+          return {
+            status: "APPROVED",
+            notifications: creditResult.notifications,
+          };
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -338,7 +342,7 @@ export class PrismaPaymentRepository implements PaymentRepository {
         action: "WEBHOOK_REJECTED",
         details: { reason: "DUPLICATE_PROVIDER_PAYMENT_ID" },
       });
-      return "REJECTED";
+      return { status: "REJECTED", notifications: [] };
     }
   }
 
