@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { isActiveDiscountedBoarding, resolveDiscountForBoarding } from "./discount-eligibility";
+import { BoardingError } from "./boarding";
+import {
+  isActiveDiscountedBoarding,
+  resolveDiscountForBoarding,
+  resolvePhysicalCredentialDiscount,
+} from "./discount-eligibility";
 
 const NOW = new Date("2026-12-04T18:00:00.000Z");
 const ACTIVE_DISCOUNT = {
@@ -110,5 +115,64 @@ describe("discount-eligibility", () => {
         at: NOW,
       }),
     ).toEqual({ effectiveDiscount: ACTIVE_DISCOUNT, discountAlreadyInUse: false });
+  });
+
+  it("resuelve el descuento por credencial física en Lancha cuando no hay descuento de la app", () => {
+    const res = resolvePhysicalCredentialDiscount({
+      requested: "INAPAM",
+      appDiscountActive: false,
+      vesselKind: "BOAT",
+      hasActiveDiscountedBoarding: false,
+      at: NOW,
+    });
+    expect(res.discountAlreadyInUse).toBe(false);
+    expect(res.discount).toMatchObject({ type: "INAPAM", status: "APPROVED" });
+    expect(res.discount?.validUntil).toBeInstanceOf(Date);
+  });
+
+  it("ignora la credencial física si no se solicitó o si ya hay descuento activo en la app", () => {
+    expect(
+      resolvePhysicalCredentialDiscount({
+        requested: null,
+        appDiscountActive: false,
+        vesselKind: "BOAT",
+        hasActiveDiscountedBoarding: false,
+        at: NOW,
+      }),
+    ).toEqual({ discount: null, discountAlreadyInUse: false });
+
+    expect(
+      resolvePhysicalCredentialDiscount({
+        requested: "STUDENT",
+        appDiscountActive: true,
+        vesselKind: "BOAT",
+        hasActiveDiscountedBoarding: false,
+        at: NOW,
+      }),
+    ).toEqual({ discount: null, discountAlreadyInUse: false });
+  });
+
+  it("rechaza la credencial física en Transbordador", () => {
+    expect(() =>
+      resolvePhysicalCredentialDiscount({
+        requested: "STUDENT",
+        appDiscountActive: false,
+        vesselKind: "FERRY",
+        hasActiveDiscountedBoarding: false,
+        at: NOW,
+      }),
+    ).toThrowError(BoardingError);
+  });
+
+  it("si el descuento ya está en uso, la credencial física cobra tarifa normal y avisa", () => {
+    expect(
+      resolvePhysicalCredentialDiscount({
+        requested: "STUDENT",
+        appDiscountActive: false,
+        vesselKind: "BOAT",
+        hasActiveDiscountedBoarding: true,
+        at: NOW,
+      }),
+    ).toEqual({ discount: null, discountAlreadyInUse: true });
   });
 });

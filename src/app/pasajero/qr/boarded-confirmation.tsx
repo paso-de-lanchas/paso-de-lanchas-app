@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+import { formatSeatList } from "@/domain/boarding/boarding";
 import { DISCOUNT_IN_USE_NOTICE } from "@/domain/boarding/discount-eligibility";
 import {
   formatTripDurationLabel,
@@ -53,6 +54,14 @@ export function BoardedConfirmation({
   onDismissFinished?: (boardingId: string) => void;
 }) {
   const phase = mapDepartureStatusToPassengerPhase(boarding.departureStatus);
+  const seats =
+    boarding.seats && boarding.seats.length > 0 ? boarding.seats : [boarding.seatNumber];
+  const ticketCount = boarding.ticketCount ?? seats.length;
+  const isMulti = ticketCount > 1;
+  const displayTotalCents = isMulti
+    ? (boarding.totalCents ?? boarding.amountCents)
+    : boarding.amountCents;
+  const multiSeatsSummary = `${ticketCount} boletos · lugares ${formatSeatList(seats)}`;
 
   if (phase === "FINISHED") {
     const arrivedLabel = formatTime(boarding.arrivedAt);
@@ -95,8 +104,10 @@ export function BoardedConfirmation({
           </div>
 
           <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
-            <span className="text-ink-muted">Lugar</span>
-            <span className="text-ink font-bold tabular-nums">#{boarding.seatNumber}</span>
+            <span className="text-ink-muted">{isMulti ? "Lugares" : "Lugar"}</span>
+            <span className="text-ink text-right font-bold tabular-nums">
+              {isMulti ? multiSeatsSummary : `#${boarding.seatNumber}`}
+            </span>
           </div>
 
           {boarding.vehiclePlate && (
@@ -125,7 +136,7 @@ export function BoardedConfirmation({
           <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
             <span className="text-ink-muted">Monto pagado</span>
             <span className="text-ink font-bold tabular-nums">
-              {currency.format(boarding.amountCents / 100)}
+              {currency.format(displayTotalCents / 100)}
             </span>
           </div>
         </section>
@@ -264,13 +275,22 @@ export function BoardedConfirmation({
 
       {/* Tarjeta azul grande "Tu lugar" */}
       <section
-        aria-label="Tu lugar asignado"
+        aria-label={isMulti ? "Tus lugares asignados" : "Tu lugar asignado"}
         className="bg-brand flex flex-col items-center gap-1 rounded-[22px] p-5 text-center text-white shadow-[0_6px_20px_rgb(11_60_93/0.22)]"
       >
-        <span className="text-[15px] text-[#cfe3ec]">Tu lugar</span>
-        <span className="font-heading text-7xl leading-none font-bold tracking-[-0.02em] tabular-nums">
-          {boarding.seatNumber}
+        <span className="text-[15px] text-[#cfe3ec]">{isMulti ? "Tus lugares" : "Tu lugar"}</span>
+        <span
+          className={`font-heading leading-none font-bold tracking-[-0.02em] tabular-nums ${
+            isMulti ? "text-4xl" : "text-7xl"
+          }`}
+        >
+          {isMulti ? formatSeatList(seats) : boarding.seatNumber}
         </span>
+        {isMulti && (
+          <span className="mt-1 text-sm font-bold text-white tabular-nums">
+            {multiSeatsSummary}
+          </span>
+        )}
         <span className="mt-1 text-[15px] text-[#cfe3ec]">{vesselLabel}</span>
       </section>
 
@@ -318,10 +338,12 @@ export function BoardedConfirmation({
 
         <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
           <span className="text-ink-muted">
-            Cobro ({CATEGORY_LABELS[boarding.fareCategory] ?? boarding.fareCategory})
+            {isMulti
+              ? `Total cobrado (${ticketCount} boletos)`
+              : `Cobro (${CATEGORY_LABELS[boarding.fareCategory] ?? boarding.fareCategory})`}
           </span>
           <span className="text-ink font-bold tabular-nums">
-            {currency.format(boarding.amountCents / 100)}
+            {currency.format(displayTotalCents / 100)}
           </span>
         </div>
 

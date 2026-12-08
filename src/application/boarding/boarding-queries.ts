@@ -17,6 +17,12 @@ export interface DockBoardingSummary {
 export interface PassengerBoardingView {
   boardingId: string;
   seatNumber: number;
+  /** Cantidad de boletos activos en la misma venta (1 si viajó solo). */
+  ticketCount?: number;
+  /** Lugares activos de la misma venta, ordenados (p. ej. [12, 13, 14]). */
+  seats?: number[];
+  /** Total cobrado por los boletos activos de la venta en centavos. */
+  totalCents?: number;
   vesselName: string;
   vesselKind: VesselKind;
   vesselColor: string | null;

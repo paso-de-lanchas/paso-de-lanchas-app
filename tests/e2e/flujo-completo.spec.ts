@@ -95,6 +95,7 @@ test("recorrido completo: del registro al viaje terminado", async ({ browser, re
   const qrField = admin.getByRole("textbox", { name: /código qr/i });
   await qrField.fill(qr);
   await qrField.press("Enter");
+  await admin.getByRole("button", { name: "Cobrar 1 boleto" }).click();
   const boarded = admin.getByRole("status", { name: "Abordaje registrado" });
   await expect(boarded).toContainText("Pasajera de punta a punta");
   await expect(boarded).toContainText("Lugar 1");

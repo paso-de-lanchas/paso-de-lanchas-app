@@ -527,3 +527,10 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Superadministrador:** suspende, reanuda o abre servicio extraordinario para todo el cruce de una vez; las solicitudes pendientes del mismo tipo quedan resueltas.
 - **Salida cancelada:** la embarcación queda sin ninguna salida activa en ningún muelle; el chofer ve el aviso y vuelve a declarar en qué muelle está (decisión del PO: el chofer puede haber quedado en el otro muelle).
 - **Fila para el pasajero:** «Muelles ahora» muestra, por muelle y tipo, las embarcaciones en fila con su hora estimada de salida (según el ritmo de la que aborda o `max_boarding_minutes`), o «Servicio cerrado/suspendido».
+
+### 2026-12-08 — QR con varios boletos (parte 3, ADR 0007)
+- **Hasta 5 boletos con un QR:** al escanear, el admin ve una vista previa (sin cobrar) con el nombre, el saldo y un contador de boletos; confirma con «Cobrar N boletos». Todo se cobra del saldo del titular en una sola venta.
+- **Descuento solo para el titular:** los acompañantes pagan tarifa general (Lancha) o de peatón (Transbordador). Si el titular trae su credencial física y no la tiene validada en la app, el admin marca «Mostró credencial en taquilla» y elige Estudiante o INAPAM (solo Lancha, un descuento por viaje en curso).
+- **Boletos de acompañantes:** sin cuenta, con código de boleto propio e impresión; si se cancela uno, el reembolso va al saldo del titular.
+- **El pasajero** ve cuántos boletos pagó y sus lugares en «¡Listo, abordaste!».
+- **Cambio en la operación:** cada escaneo necesita confirmar (Enter) antes de cobrar; si pasa más de un minuto, el QR vence y se vuelve a escanear.

@@ -46,10 +46,11 @@ test("el admin escanea el QR: cobra, asigna lugar y el pasajero lo ve", async ({
     "QR no válido",
   );
 
-  // El QR vigente cobra y asigna el lugar 1.
+  // El QR vigente abre la vista previa y al confirmar cobra y asigna el lugar 1.
   const qr = boardingScript("--qr-only");
   await qrField.fill(qr);
   await qrField.press("Enter");
+  await page.getByRole("button", { name: "Cobrar 1 boleto" }).click();
   const confirmation = page.getByRole("status", { name: "Abordaje registrado" });
   await expect(confirmation).toContainText("Pasajera de abordaje");
   await expect(confirmation).toContainText("Lugar 1");

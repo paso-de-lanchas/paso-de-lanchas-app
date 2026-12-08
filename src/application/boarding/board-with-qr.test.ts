@@ -10,6 +10,7 @@ import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 
 import { createBoardWithQr, type BoardingActor } from "./board-with-qr";
+import { createPreviewQrBoarding } from "./preview-qr-boarding";
 import type {
   BoardingPassenger,
   BoardingStore,
@@ -24,13 +25,32 @@ const ADMIN: BoardingActor = { adminId: "admin-1", dockId: "dock-coa", deviceId:
 const CAR_ID = "11111111-1111-4111-8111-111111111111";
 const MOTO_ID = "22222222-2222-4222-8222-222222222222";
 
+interface StoredBoarding {
+  id: string;
+  saleId: string;
+  departureId: string;
+  passengerId: string | null;
+  vehicleId: string | null;
+  seatNumber: number;
+  fareId: string;
+  fareCategory: CreateBoardingData["fareCategory"];
+  amount: Money;
+  qrCredentialId: string | null;
+  qrTimeStep: number | null;
+  ticketCode: string | null;
+  registeredById: string;
+  deviceId: string;
+  status: "BOARDED" | "CANCELLED";
+}
+
 interface State {
   departure: (LockedDeparture & { dockId: string }) | null;
   passengers: Map<string, BoardingPassenger>;
   balances: Map<string, number>;
   vehicles: Map<string, BoardingVehicle[]>;
   vehicleSpace: Map<VehicleSpace, { capacity: number; occupied: number }>;
-  boardings: Array<CreateBoardingData & { id: string; status: "BOARDED" | "CANCELLED" }>;
+  boardings: StoredBoarding[];
+  sales: Array<{ id: string; passengerId: string; ticketCount: number; totalCents: number }>;
   activeDiscountedPassengerIds?: Set<string>;
   fares: FareOption[];
   closed: boolean;
@@ -68,6 +88,7 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
       balances: new Map(this.state.balances),
       vehicleSpace: new Map([...this.state.vehicleSpace].map(([k, v]) => [k, { ...v }])),
       boardings: [...this.state.boardings],
+      sales: [...this.state.sales],
       audits: [...this.state.audits],
     };
   }
@@ -88,6 +109,11 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
   }
 
   async lockBoardingDeparture(_tx: "tx", dockId: string) {
+    const d = this.state.departure;
+    return d && d.dockId === dockId && d.status === "BOARDING" ? { ...d } : null;
+  }
+
+  async findBoardingDeparture(_tx: "tx", dockId: string) {
     const d = this.state.departure;
     return d && d.dockId === dockId && d.status === "BOARDING" ? { ...d } : null;
   }
@@ -132,22 +158,85 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
 
   async createBoarding(_tx: "tx", data: CreateBoardingData, audit: ChangeAudit) {
     if (this.failOn === "createBoarding") throw new Error("falla simulada");
-    const balance = this.state.balances.get(data.passengerId)! - data.amount.cents;
+    const companions = data.companions ?? [];
+    const total = data.totalAmount ?? data.amount;
+    const balance = this.state.balances.get(data.passengerId)! - total.cents;
     this.state.balances.set(data.passengerId, balance);
+    const saleId = `sale-${this.state.sales.length + 1}`;
+    this.state.sales.push({
+      id: saleId,
+      passengerId: data.passengerId,
+      ticketCount: 1 + companions.length,
+      totalCents: total.cents,
+    });
     const id = `boarding-${this.state.boardings.length + 1}`;
-    this.state.boardings.push({ ...data, id, status: "BOARDED" });
+    this.state.boardings.push({
+      id,
+      saleId,
+      departureId: data.departureId,
+      passengerId: data.passengerId,
+      vehicleId: data.vehicleId,
+      seatNumber: data.seatNumber,
+      fareId: data.fareId,
+      fareCategory: data.fareCategory,
+      amount: data.amount,
+      qrCredentialId: data.qrCredentialId,
+      qrTimeStep: data.qrTimeStep,
+      ticketCode: null,
+      registeredById: data.registeredById,
+      deviceId: data.deviceId,
+      status: "BOARDED",
+    });
+    const companionBoardings: Array<{
+      boardingId: string;
+      seatNumber: number;
+      ticketCode: string;
+      amount: Money;
+    }> = [];
+    for (const c of companions) {
+      const cid = `boarding-${this.state.boardings.length + 1}`;
+      this.state.boardings.push({
+        id: cid,
+        saleId,
+        departureId: data.departureId,
+        passengerId: null,
+        vehicleId: null,
+        seatNumber: c.seatNumber,
+        fareId: c.fareId,
+        fareCategory: c.fareCategory,
+        amount: c.amount,
+        qrCredentialId: null,
+        qrTimeStep: null,
+        ticketCode: c.ticketCode,
+        registeredById: data.registeredById,
+        deviceId: data.deviceId,
+        status: "BOARDED",
+      });
+      companionBoardings.push({
+        boardingId: cid,
+        seatNumber: c.seatNumber,
+        ticketCode: c.ticketCode,
+        amount: c.amount,
+      });
+    }
     this.state.audits.push(audit);
-    return { saleId: `sale-${id}`, boardingId: id, balanceAfter: Money.fromCents(balance) };
+    return {
+      saleId,
+      boardingId: id,
+      balanceAfter: Money.fromCents(balance),
+      companionBoardings,
+    };
   }
 
   async occupySeat(
     _tx: "tx",
-    input: { vehicleSpace: VehicleSpace | null; closeWhenFull: boolean },
+    input: { vehicleSpace: VehicleSpace | null; seats?: number; closeWhenFull: boolean },
   ) {
     if (this.failOn === "occupySeat") throw new Error("falla simulada");
+    const seats = input.seats ?? 1;
     const d = this.state.departure!;
-    d.occupiedSeats += 1;
-    d.highestSeat = (d.highestSeat ?? 0) + 1;
+    d.occupiedSeats += seats;
+    d.highestSeat = (d.highestSeat ?? 0) + seats;
     if (input.vehicleSpace !== null) {
       this.state.vehicleSpace.get(input.vehicleSpace)!.occupied += 1;
     }
@@ -169,11 +258,17 @@ class FakeVerifier {
 let store: InMemoryBoardingStore;
 let rejectedAudits: AuditEntry[];
 let board: ReturnType<typeof createBoardWithQr<"tx">>;
+let preview: ReturnType<typeof createPreviewQrBoarding<"tx">>;
+let ticketCodeSeq = 0;
+const fakeTicketCodes = {
+  generate: () => `TKT-${String(++ticketCodeSeq).padStart(4, "0")}`,
+};
 
 const ana: BoardingPassenger = { id: "ana", fullName: "Ana Pérez", active: true, discount: null };
 const qrAna: ScannedQr = { userId: "ana", credentialId: "cred-ana", timeStep: 100 };
 
 function setup(overrides: Partial<State> = {}) {
+  ticketCodeSeq = 0;
   store = new InMemoryBoardingStore({
     departure: {
       id: "dep-1",
@@ -191,19 +286,30 @@ function setup(overrides: Partial<State> = {}) {
     vehicles: new Map(),
     vehicleSpace: new Map(),
     boardings: [],
+    sales: [],
     fares: [
       fare({}),
       fare({ id: "fare-student", category: "STUDENT", amount: Money.fromPesos("5.00") }),
+      fare({ id: "fare-inapam", category: "INAPAM", amount: Money.fromPesos("6.00") }),
     ],
     closed: false,
     audits: [],
     ...overrides,
   });
   rejectedAudits = [];
+  const verifier = new FakeVerifier(new Map([["QR-ANA", qrAna]]));
+  const auditLogger = { log: async (entry: AuditEntry) => void rejectedAudits.push(entry) };
   board = createBoardWithQr<"tx">({
-    verifier: new FakeVerifier(new Map([["QR-ANA", qrAna]])),
+    verifier,
     store,
-    auditLogger: { log: async (entry) => void rejectedAudits.push(entry) },
+    auditLogger,
+    ticketCodes: fakeTicketCodes,
+    clock: { now: () => NOW },
+  });
+  preview = createPreviewQrBoarding<"tx">({
+    verifier,
+    store,
+    auditLogger,
     clock: { now: () => NOW },
   });
 }
@@ -600,5 +706,227 @@ describe("abordar el transbordador con vehículo", () => {
     );
     expect(store.state.balances.get("ana")).toBe(10_000);
     expect(store.state.boardings).toHaveLength(0);
+  });
+});
+
+describe("QR con varios boletos (hasta 5) y credencial física", () => {
+  beforeEach(() => {
+    setup();
+    store.state.departure!.passengerCapacity = 10;
+  });
+
+  it("cobra 3 boletos en una sola venta aplicando el descuento solo al titular", async () => {
+    store.state.passengers.set("ana", {
+      ...ana,
+      discount: {
+        type: "STUDENT",
+        status: "APPROVED",
+        validUntil: new Date("2026-12-31T00:00:00.000Z"),
+      },
+    });
+
+    const result = await board({ qr: "QR-ANA", ticketCount: 3 }, ADMIN);
+
+    expect(result).toMatchObject({
+      seatNumber: 1,
+      seats: [1, 2, 3],
+      ticketCount: 3,
+      fareCategory: "STUDENT",
+      amountCents: 500,
+      totalCents: 2500, // $5 titular + 2 × $10 acompañantes
+      balanceAfterCents: 7500,
+      discountType: "STUDENT",
+      physicalCredential: null,
+      companionTickets: [
+        { seatNumber: 2, ticketCode: "TKT-0001", amountCents: 1000 },
+        { seatNumber: 3, ticketCode: "TKT-0002", amountCents: 1000 },
+      ],
+    });
+    expect(store.state.sales).toHaveLength(1);
+    expect(store.state.sales[0]).toMatchObject({ ticketCount: 3, totalCents: 2500 });
+    expect(store.state.boardings).toHaveLength(3);
+    expect(store.state.boardings[0]).toMatchObject({
+      passengerId: "ana",
+      seatNumber: 1,
+      qrCredentialId: "cred-ana",
+      ticketCode: null,
+    });
+    expect(store.state.boardings[1]).toMatchObject({
+      passengerId: null,
+      vehicleId: null,
+      seatNumber: 2,
+      qrCredentialId: null,
+      qrTimeStep: null,
+      ticketCode: "TKT-0001",
+      fareCategory: "GENERAL",
+    });
+    expect(store.state.departure!.occupiedSeats).toBe(3);
+  });
+
+  it("rechaza 6 boletos o 0 boletos con Zod", async () => {
+    await expect(board({ qr: "QR-ANA", ticketCount: 6 }, ADMIN)).rejects.toBeInstanceOf(InputError);
+    await expect(board({ qr: "QR-ANA", ticketCount: 0 }, ADMIN)).rejects.toBeInstanceOf(InputError);
+    expect(store.runs).toBe(0);
+  });
+
+  it("rechaza si el cupo restante no alcanza para todos los boletos", async () => {
+    store.state.departure!.occupiedSeats = 8; // quedan 2 lugares
+    const error = await errorOf(board({ qr: "QR-ANA", ticketCount: 3 }, ADMIN));
+    expect(error.code).toBe("NOT_ENOUGH_SEATS");
+    expect(error.message).toBe("Solo quedan 2 lugares.");
+    expect(store.state.balances.get("ana")).toBe(10_000);
+    expect(store.state.boardings).toHaveLength(0);
+  });
+
+  it("rechaza si el saldo no alcanza para el total de los boletos y muestra el total", async () => {
+    store.state.balances.set("ana", 2500); // $25 < $30 (3 × $10)
+    const error = await errorOf(board({ qr: "QR-ANA", ticketCount: 3 }, ADMIN));
+    expect(error.code).toBe("INSUFFICIENT_BALANCE");
+    expect(error.message).toContain("30.00");
+    expect(error.message).toContain("5.00");
+    expect(store.state.balances.get("ana")).toBe(2500);
+    expect(store.state.boardings).toHaveLength(0);
+  });
+
+  it("aplica descuento por credencial física en Lancha solo al titular", async () => {
+    const result = await board(
+      { qr: "QR-ANA", ticketCount: 2, physicalCredential: "INAPAM" },
+      ADMIN,
+    );
+    expect(result).toMatchObject({
+      fareCategory: "INAPAM",
+      amountCents: 600,
+      totalCents: 1600, // $6 titular + $10 acompañante
+      discountType: "INAPAM",
+      physicalCredential: "INAPAM",
+      discountAlreadyInUse: false,
+    });
+    expect(store.state.audits[0]?.details).toMatchObject({
+      ticketCount: 2,
+      seatNumbers: [1, 2],
+      totalCents: 1600,
+      physicalCredential: "INAPAM",
+    });
+  });
+
+  it("rechaza credencial física en Transbordador", async () => {
+    store.state.departure!.vesselKind = "FERRY";
+    store.state.fares = [
+      fare({
+        id: "fare-ped",
+        vesselKind: "FERRY",
+        category: "PEDESTRIAN",
+        amount: Money.fromPesos("1.00"),
+      }),
+    ];
+    const error = await errorOf(board({ qr: "QR-ANA", physicalCredential: "STUDENT" }, ADMIN));
+    expect(error.code).toBe("PHYSICAL_CREDENTIAL_NOT_ALLOWED");
+    expect(store.state.balances.get("ana")).toBe(10_000);
+  });
+
+  it("si el descuento ya está en uso, la credencial física cobra tarifa general y avisa", async () => {
+    store.state.activeDiscountedPassengerIds = new Set(["ana"]);
+    const result = await board(
+      { qr: "QR-ANA", ticketCount: 2, physicalCredential: "STUDENT" },
+      ADMIN,
+    );
+    expect(result).toMatchObject({
+      fareCategory: "GENERAL",
+      amountCents: 1000,
+      totalCents: 2000,
+      discountType: null,
+      physicalCredential: null,
+      discountAlreadyInUse: true,
+    });
+  });
+
+  it("en Transbordador con vehículo, los acompañantes pagan tarifa PEDESTRIAN", async () => {
+    const car: BoardingVehicle = {
+      id: CAR_ID,
+      vehicleTypeId: 1,
+      vehicleTypeName: "Automóvil",
+      vehicleSpace: "CAR",
+      plate: "YZA-123",
+      description: "Nissan Versa gris",
+    };
+    store.state.departure!.vesselKind = "FERRY";
+    store.state.fares = [
+      fare({
+        id: "fare-ped",
+        vesselKind: "FERRY",
+        category: "PEDESTRIAN",
+        amount: Money.fromPesos("1.00"),
+      }),
+      fare({
+        id: "fare-car",
+        vesselKind: "FERRY",
+        category: "VEHICLE",
+        vehicleTypeId: 1,
+        amount: Money.fromPesos("15.00"),
+      }),
+    ];
+    store.state.vehicles.set("ana", [car]);
+    store.state.vehicleSpace.set("CAR", { capacity: 5, occupied: 0 });
+
+    const result = await board(
+      { qr: "QR-ANA", mode: "VEHICLE", vehicleId: CAR_ID, ticketCount: 3 },
+      ADMIN,
+    );
+    expect(result).toMatchObject({
+      ticketCount: 3,
+      fareCategory: "VEHICLE",
+      amountCents: 1500,
+      totalCents: 1700, // $15 auto + 2 × $1 peatón
+      seats: [1, 2, 3],
+    });
+    expect(store.state.vehicleSpace.get("CAR")?.occupied).toBe(1);
+    expect(store.state.departure!.occupiedSeats).toBe(3);
+  });
+});
+
+describe("vista previa del QR (previewQrBoarding)", () => {
+  beforeEach(() => {
+    setup();
+    store.state.departure!.passengerCapacity = 4;
+    store.state.departure!.occupiedSeats = 1; // 3 lugares libres
+  });
+
+  it("devuelve titular, saldo, tarifas, maxTickets y NO cobra ni crea abordajes", async () => {
+    const result = await preview({ qr: "QR-ANA" }, ADMIN);
+
+    expect(result).toMatchObject({
+      passengerName: "Ana Pérez",
+      balanceCents: 10_000,
+      vesselKind: "BOAT",
+      holderFare: { category: "GENERAL", amountCents: 1000 },
+      companionFare: { category: "GENERAL", amountCents: 1000 },
+      hasAppDiscount: false,
+      discountAlreadyInUse: false,
+      physicalCredentialFares: { STUDENT: 500, INAPAM: 600 },
+      maxTickets: 3,
+      departure: {
+        vesselName: "Lancha 1",
+        destinationDockName: "Villa Allende",
+        availableSeats: 3,
+      },
+    });
+    expect(store.state.balances.get("ana")).toBe(10_000);
+    expect(store.state.boardings).toHaveLength(0);
+    expect(store.state.departure!.occupiedSeats).toBe(1);
+  });
+
+  it("limita maxTickets a 5 aunque queden más lugares", async () => {
+    store.state.departure!.passengerCapacity = 20;
+    store.state.departure!.occupiedSeats = 0;
+    const result = await preview({ qr: "QR-ANA" }, ADMIN);
+    expect(result.maxTickets).toBe(5);
+  });
+
+  it("rechaza QR inválido dejando bitácora BOARDING_QR_REJECTED", async () => {
+    const error = await errorOf(preview({ qr: "PL1.invalido.000000" }, ADMIN));
+    expect(error.code).toBe("QR_REJECTED");
+    expect(rejectedAudits).toEqual([
+      expect.objectContaining({ action: "BOARDING_QR_REJECTED", userId: "admin-1" }),
+    ]);
   });
 });

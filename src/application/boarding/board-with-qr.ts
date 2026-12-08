@@ -5,19 +5,29 @@ import { systemClock, type AuditLogger, type Clock } from "@/application/shared/
 import { retryConcurrentUpdate } from "@/application/wallet/retry-concurrent-update";
 import {
   assertEnoughBalance,
-  assertSeatAvailable,
+  assertSeatsAvailable,
   assertVehicleSpace,
   BoardingError,
   isFullAfterBoarding,
+  MAX_QR_TICKETS,
   nextSeatNumber,
 } from "@/domain/boarding/boarding";
-import { resolveDiscountForBoarding } from "@/domain/boarding/discount-eligibility";
+import {
+  resolveDiscountForBoarding,
+  resolvePhysicalCredentialDiscount,
+} from "@/domain/boarding/discount-eligibility";
 import type { FareCategory } from "@/domain/fares/fare";
 import { createFareStrategy } from "@/domain/fares/fare-strategy-factory";
-import type { DiscountType } from "@/domain/account/discount";
+import { isDiscountActive, type DiscountType } from "@/domain/account/discount";
 import { parseQrPayload } from "@/domain/qr/qr-payload";
 
-import type { BoardingStore, BoardingVehicle, QrScanVerifier } from "./ports";
+import type {
+  BoardingStore,
+  BoardingVehicle,
+  CompanionBoardingData,
+  QrScanVerifier,
+  TicketCodeGenerator,
+} from "./ports";
 
 /** Lo que llega de la pantalla del admin (el lector "escribe" el QR en un campo). */
 export const boardWithQrSchema = z
@@ -26,6 +36,13 @@ export const boardWithQrSchema = z
     vesselKind: z.enum(["BOAT", "FERRY"]).optional(),
     mode: z.enum(["PEDESTRIAN", "VEHICLE"]).default("PEDESTRIAN"),
     vehicleId: z.string().uuid("Elige un vehículo válido.").optional(),
+    ticketCount: z
+      .number()
+      .int("La cantidad de boletos debe ser un número entero.")
+      .min(1, "Debe ser al menos 1 boleto.")
+      .max(MAX_QR_TICKETS, `Máximo ${MAX_QR_TICKETS} boletos por QR.`)
+      .default(1),
+    physicalCredential: z.enum(["STUDENT", "INAPAM"]).optional(),
   })
   .refine((data) => data.mode === "VEHICLE" || data.vehicleId === undefined, {
     message: "Solo se elige vehículo al abordar con vehículo.",
@@ -39,6 +56,12 @@ export interface BoardingActor {
   deviceId: string | null;
 }
 
+export interface CompanionTicketConfirmation {
+  seatNumber: number;
+  ticketCode: string;
+  amountCents: number;
+}
+
 export interface BoardingConfirmation {
   boardingId: string;
   saleId: string;
@@ -46,13 +69,19 @@ export interface BoardingConfirmation {
   vesselName: string;
   destinationDockName: string;
   seatNumber: number;
+  seats: number[];
+  ticketCount: number;
   fareCategory: FareCategory;
   amountCents: number;
+  totalCents: number;
   balanceAfterCents: number;
   /** Si se cobró con descuento, para que el admin revise la credencial (RF-050). */
   discountType: DiscountType | null;
-  /** true si tenía descuento vigente pero ya estaba en uso en otro viaje en curso. */
+  /** true si tenía descuento vigente (o pidió credencial física) pero ya estaba en uso en otro viaje en curso. */
   discountAlreadyInUse: boolean;
+  /** Si el descuento del titular se otorgó por credencial física mostrada en taquilla. */
+  physicalCredential: DiscountType | null;
+  companionTickets: CompanionTicketConfirmation[];
   vehicle: { plate: string; vehicleTypeName: string; color?: string | null } | null;
   departureClosed: boolean;
 }
@@ -61,6 +90,7 @@ export interface BoardWithQrDeps<Tx> {
   verifier: QrScanVerifier;
   store: BoardingStore<Tx>;
   auditLogger: AuditLogger;
+  ticketCodes?: TicketCodeGenerator;
   clock?: Clock;
 }
 
@@ -100,10 +130,10 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
       );
     }
 
-    const input = parseInput<"qr" | "vesselKind" | "mode" | "vehicleId", typeof boardWithQrSchema>(
-      boardWithQrSchema,
-      rawInput,
-    );
+    const input = parseInput<
+      "qr" | "vesselKind" | "mode" | "vehicleId" | "ticketCount" | "physicalCredential",
+      typeof boardWithQrSchema
+    >(boardWithQrSchema, rawInput);
 
     const scanned = await deps.verifier.verify(input.qr);
     if (!scanned) {
@@ -143,7 +173,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             `No hay ${kindLabel} abordando en este muelle.`,
           );
         }
-        assertSeatAvailable(departure);
+        assertSeatsAvailable(departure, input.ticketCount);
 
         const passenger = await deps.store.findPassenger(tx, scanned.userId);
         if (!passenger || !passenger.active) {
@@ -194,33 +224,92 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           );
         }
 
+        const appDiscountActive =
+          passenger.discount !== null && isDiscountActive(passenger.discount, at);
+
+        if (input.physicalCredential && departure.vesselKind !== "BOAT") {
+          throw new BoardingError(
+            "PHYSICAL_CREDENTIAL_NOT_ALLOWED",
+            "El descuento por credencial en taquilla solo aplica en Lancha.",
+          );
+        }
+
         const hasActiveDiscounted =
-          departure.vesselKind === "BOAT" && passenger.discount !== null
+          departure.vesselKind === "BOAT" &&
+          (appDiscountActive || input.physicalCredential !== undefined)
             ? await deps.store.hasActiveDiscountedBoarding(tx, passenger.id)
             : false;
-        const discountResolution = resolveDiscountForBoarding({
+
+        const appDiscountResolution = resolveDiscountForBoarding({
           discount: passenger.discount,
           hasActiveDiscountedBoarding: hasActiveDiscounted,
           vesselKind: departure.vesselKind,
           at,
         });
 
-        const fare = createFareStrategy(departure.vesselKind).resolve(
+        const physicalResolution = resolvePhysicalCredentialDiscount({
+          requested: input.physicalCredential ?? null,
+          appDiscountActive,
+          vesselKind: departure.vesselKind,
+          hasActiveDiscountedBoarding: hasActiveDiscounted,
+          at,
+        });
+
+        const effectiveDiscount =
+          appDiscountResolution.effectiveDiscount ?? physicalResolution.discount;
+        const discountAlreadyInUse =
+          appDiscountResolution.discountAlreadyInUse || physicalResolution.discountAlreadyInUse;
+        const appliedPhysicalCredential: DiscountType | null =
+          !appDiscountActive && physicalResolution.discount !== null
+            ? (input.physicalCredential ?? null)
+            : null;
+
+        const fares = await deps.store.listFares(tx, departure.vesselKind, at);
+        const strategy = createFareStrategy(departure.vesselKind);
+
+        const holderFare = strategy.resolve(
           {
             vehicleTypeId: vehicle?.vehicleTypeId ?? null,
-            discount: discountResolution.effectiveDiscount,
+            discount: effectiveDiscount,
           },
-          await deps.store.listFares(tx, departure.vesselKind, at),
+          fares,
           at,
         );
+
+        const companionCount = input.ticketCount - 1;
+        const companionFare =
+          companionCount > 0
+            ? strategy.resolve({ vehicleTypeId: null, discount: null }, fares, at)
+            : null;
+
+        const total = companionFare
+          ? holderFare.amount.add(companionFare.amount.multiply(companionCount))
+          : holderFare.amount;
 
         const balance = await deps.store.getBalance(tx, passenger.id);
         if (!balance) {
           throw new BoardingError("PASSENGER_NOT_ACTIVE", "El pasajero no tiene monedero.");
         }
-        assertEnoughBalance(balance, fare.amount);
+        assertEnoughBalance(balance, total);
 
         const seatNumber = nextSeatNumber(departure.highestSeat);
+        const seats = Array.from({ length: input.ticketCount }, (_, idx) => seatNumber + idx);
+        const companions: CompanionBoardingData[] = [];
+        if (companionFare && companionCount > 0) {
+          if (!deps.ticketCodes) {
+            throw new Error("TicketCodeGenerator es requerido para boletos de acompañantes.");
+          }
+          for (let i = 1; i < input.ticketCount; i += 1) {
+            companions.push({
+              seatNumber: seatNumber + i,
+              fareId: companionFare.fareId,
+              fareCategory: companionFare.category,
+              amount: companionFare.amount,
+              ticketCode: deps.ticketCodes.generate(),
+            });
+          }
+        }
+
         const created = await deps.store.createBoarding(
           tx,
           {
@@ -228,9 +317,11 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             passengerId: passenger.id,
             vehicleId: vehicle?.id ?? null,
             seatNumber,
-            fareId: fare.fareId,
-            fareCategory: fare.category,
-            amount: fare.amount,
+            fareId: holderFare.fareId,
+            fareCategory: holderFare.category,
+            amount: holderFare.amount,
+            companions,
+            totalAmount: total,
             qrCredentialId: scanned.credentialId,
             qrTimeStep: scanned.timeStep,
             registeredById: actor.adminId,
@@ -244,10 +335,14 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
               departureId: departure.id,
               passengerId: passenger.id,
               seatNumber,
-              fareId: fare.fareId,
-              fareCategory: fare.category,
-              amountCents: fare.amount.cents,
-              discountAlreadyInUse: discountResolution.discountAlreadyInUse,
+              seatNumbers: seats,
+              ticketCount: input.ticketCount,
+              fareId: holderFare.fareId,
+              fareCategory: holderFare.category,
+              amountCents: holderFare.amount.cents,
+              totalCents: total.cents,
+              discountAlreadyInUse,
+              physicalCredential: appliedPhysicalCredential,
               vehicleId: vehicle?.id ?? null,
               dockId,
               deviceId,
@@ -258,12 +353,15 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
         const occupied = await deps.store.occupySeat(tx, {
           departureId: departure.id,
           vehicleSpace: vehicle?.vehicleSpace ?? null,
-          closeWhenFull: isFullAfterBoarding(departure),
+          seats: input.ticketCount,
+          closeWhenFull: isFullAfterBoarding(departure, input.ticketCount),
           at,
         });
 
         const discountType =
-          fare.category === "STUDENT" || fare.category === "INAPAM" ? fare.category : null;
+          holderFare.category === "STUDENT" || holderFare.category === "INAPAM"
+            ? holderFare.category
+            : null;
 
         return {
           boardingId: created.boardingId,
@@ -272,11 +370,20 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           vesselName: departure.vesselName,
           destinationDockName: departure.destinationDockName,
           seatNumber,
-          fareCategory: fare.category,
-          amountCents: fare.amount.cents,
+          seats,
+          ticketCount: input.ticketCount,
+          fareCategory: holderFare.category,
+          amountCents: holderFare.amount.cents,
+          totalCents: total.cents,
           balanceAfterCents: created.balanceAfter.cents,
           discountType,
-          discountAlreadyInUse: discountResolution.discountAlreadyInUse,
+          discountAlreadyInUse,
+          physicalCredential: appliedPhysicalCredential,
+          companionTickets: companions.map((c) => ({
+            seatNumber: c.seatNumber,
+            ticketCode: c.ticketCode,
+            amountCents: c.amount.cents,
+          })),
           vehicle: vehicle
             ? {
                 plate: vehicle.plate,

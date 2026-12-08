@@ -13,7 +13,9 @@ import { Money } from "@/domain/shared/money";
 import { DomainError } from "@/domain/shared/domain-error";
 import { retryConcurrentUpdate } from "@/application/wallet/retry-concurrent-update";
 
-import type { TicketOfficeStore } from "./ports";
+import type { TicketCodeGenerator, TicketOfficeStore } from "./ports";
+
+export type { TicketCodeGenerator };
 
 const ticketSelectionSchema = z.object({
   fareId: z.string().uuid(),
@@ -28,10 +30,6 @@ export interface TicketOfficeActor {
   adminId: string;
   dockId: string | null;
   deviceId: string | null;
-}
-
-export interface TicketCodeGenerator {
-  generate(): string;
 }
 
 export function createSellTickets<Tx>(deps: {

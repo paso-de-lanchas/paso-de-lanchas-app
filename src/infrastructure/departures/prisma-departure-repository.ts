@@ -288,22 +288,24 @@ export class PrismaDepartureRepository implements DepartureRepository {
           saleIds.length > 0
             ? await client.sale.findMany({
                 where: { id: { in: saleIds } },
-                select: { id: true, channel: true },
+                select: { id: true, channel: true, passengerId: true },
               })
             : [];
-        const saleChannelMap = new Map(sales.map((s) => [s.id, s.channel]));
+        const saleMap = new Map(sales.map((s) => [s.id, s]));
 
-        return rows.map((b) => ({
-          id: b.id,
-          departureId: b.departureId,
-          saleId: b.saleId,
-          saleChannel:
-            saleChannelMap.get(b.saleId) === "QR_BALANCE" ? "QR_BALANCE" : "TICKET_OFFICE",
-          passengerId: b.passengerId,
-          seatNumber: b.seatNumber,
-          amountCharged: b.amountCharged.toString(),
-          status: b.status as DepartureBoardingForCancel["status"],
-        }));
+        return rows.map((b) => {
+          const sale = saleMap.get(b.saleId);
+          return {
+            id: b.id,
+            departureId: b.departureId,
+            saleId: b.saleId,
+            saleChannel: sale?.channel === "QR_BALANCE" ? "QR_BALANCE" : "TICKET_OFFICE",
+            passengerId: b.passengerId ?? sale?.passengerId ?? null,
+            seatNumber: b.seatNumber,
+            amountCharged: b.amountCharged.toString(),
+            status: b.status as DepartureBoardingForCancel["status"],
+          };
+        });
       },
 
       markBoardingCancelled: async (
@@ -1376,7 +1378,13 @@ export class PrismaDepartureRepository implements DepartureRepository {
       saleIds.length > 0
         ? this.prisma.sale.findMany({
             where: { id: { in: saleIds } },
-            select: { id: true, channel: true, paymentMethod: true },
+            select: {
+              id: true,
+              channel: true,
+              paymentMethod: true,
+              passengerId: true,
+              passenger: { select: { fullName: true } },
+            },
           })
         : Promise.resolve([]),
       passengerIds.length > 0
@@ -1406,10 +1414,16 @@ export class PrismaDepartureRepository implements DepartureRepository {
 
     return rows.map((row) => {
       const sale = saleMap.get(row.saleId);
-      const isTicketOffice = sale?.channel === "TICKET_OFFICE" || row.passengerId === null;
+      const isTicketOffice = sale?.channel === "TICKET_OFFICE";
       const passenger = row.passengerId ? passengerMap.get(row.passengerId) : null;
-      const passengerName =
-        passenger?.fullName.trim() || (isTicketOffice ? "Sin cuenta (boleto)" : "Pasajero");
+      const saleHolderName = sale?.passenger?.fullName?.trim() || null;
+      const passengerName = passenger?.fullName.trim()
+        ? passenger.fullName.trim()
+        : row.passengerId === null && sale?.passengerId && saleHolderName
+          ? `Acompañante de ${saleHolderName}`
+          : isTicketOffice
+            ? "Sin cuenta (boleto)"
+            : "Pasajero";
       const vehicle = row.vehicleId ? vehicleMap.get(row.vehicleId) : null;
       const vehicleLabel = vehicle ? `${vehicle.brand} ${vehicle.model}`.trim() : null;
 

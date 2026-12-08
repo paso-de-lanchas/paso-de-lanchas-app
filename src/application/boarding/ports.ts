@@ -51,6 +51,18 @@ export interface BoardingVehicle {
   description: string;
 }
 
+export interface TicketCodeGenerator {
+  generate(): string;
+}
+
+export interface CompanionBoardingData {
+  seatNumber: number;
+  fareId: string;
+  fareCategory: FareCategory;
+  amount: Money;
+  ticketCode: string;
+}
+
 export interface CreateBoardingData {
   departureId: string;
   passengerId: string;
@@ -64,12 +76,20 @@ export interface CreateBoardingData {
   registeredById: string;
   deviceId: string;
   at: Date;
+  companions?: CompanionBoardingData[];
+  totalAmount?: Money;
 }
 
 export interface CreatedBoarding {
   saleId: string;
   boardingId: string;
   balanceAfter: Money;
+  companionBoardings?: Array<{
+    boardingId: string;
+    seatNumber: number;
+    ticketCode: string;
+    amount: Money;
+  }>;
 }
 
 export interface OccupySeatResult {
@@ -174,10 +194,20 @@ export interface BoardingStore<Tx = unknown> {
     dockId: string,
     vesselKind?: VesselKind,
   ): Promise<LockedDeparture | null>;
+  /** Lectura sin bloqueo (`FOR UPDATE`) de la salida abordando, para vista previa de QR. */
+  findBoardingDeparture?(
+    tx: Tx,
+    dockId: string,
+    vesselKind?: VesselKind,
+  ): Promise<LockedDeparture | null>;
   findPassenger(tx: Tx, userId: string): Promise<BoardingPassenger | null>;
   hasActiveBoarding(tx: Tx, departureId: string, passengerId: string): Promise<boolean>;
   /** True si el pasajero ya tiene un abordaje con descuento (Estudiante/INAPAM) en un viaje en curso. */
-  hasActiveDiscountedBoarding(tx: Tx, passengerId: string): Promise<boolean>;
+  hasActiveDiscountedBoarding(
+    tx: Tx,
+    passengerId: string,
+    options?: { lock?: boolean },
+  ): Promise<boolean>;
   listPassengerVehicles(tx: Tx, ownerId: string): Promise<BoardingVehicle[]>;
   getVehicleSpace(
     tx: Tx,
@@ -186,16 +216,32 @@ export interface BoardingStore<Tx = unknown> {
   ): Promise<VehicleSpace | null>;
   listFares(tx: Tx, vesselKind: VesselKind, at: Date): Promise<FareOption[]>;
   getBalance(tx: Tx, userId: string): Promise<Money | null>;
-  /** Crea la venta (canal QR_BALANCE), cobra del saldo (FARE_CHARGE) y crea el abordaje. */
+  /** Crea la venta (canal QR_BALANCE), cobra del saldo (FARE_CHARGE) y crea el/los abordajes. */
   createBoarding(tx: Tx, data: CreateBoardingData, audit: ChangeAudit): Promise<CreatedBoarding>;
-  /** Ocupa el lugar (y el espacio del vehículo); si se llena, cierra y pasa la siguiente. */
+  /** Ocupa los lugares (y el espacio del vehículo); si se llena, cierra y pasa la siguiente. */
   occupySeat(
     tx: Tx,
     input: {
       departureId: string;
       vehicleSpace: VehicleSpaceKind | null;
+      seats?: number;
       closeWhenFull: boolean;
       at: Date;
     },
   ): Promise<OccupySeatResult>;
 }
+
+/** Subconjunto de solo lectura usado por `previewQrBoarding`. */
+export type BoardingPreviewStore<Tx = unknown> = Pick<
+  BoardingStore<Tx>,
+  | "run"
+  | "lockBoardingDeparture"
+  | "findBoardingDeparture"
+  | "findPassenger"
+  | "hasActiveBoarding"
+  | "hasActiveDiscountedBoarding"
+  | "listPassengerVehicles"
+  | "getVehicleSpace"
+  | "listFares"
+  | "getBalance"
+>;

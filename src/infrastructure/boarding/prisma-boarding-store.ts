@@ -14,7 +14,7 @@ import type {
   TicketOfficeTicketData,
 } from "@/application/boarding/ports";
 import type { ChangeAudit } from "@/application/shared/ports";
-import { BoardingError } from "@/domain/boarding/boarding";
+import { BoardingError, formatSeatRange } from "@/domain/boarding/boarding";
 import { DomainError } from "@/domain/shared/domain-error";
 import { pickNextInQueue, reorderQueue } from "@/domain/departures/queue";
 import type { FareCategory, VesselKind } from "@/domain/fares/fare";
@@ -162,6 +162,47 @@ export class PrismaBoardingStore
     };
   }
 
+  async findBoardingDeparture(
+    tx: Tx,
+    dockId: string,
+    vesselKind?: VesselKind,
+  ): Promise<LockedDeparture | null> {
+    const departure = await tx.departure.findFirst({
+      where: {
+        originDockId: dockId,
+        status: "BOARDING",
+        ...(vesselKind ? { vesselKind } : {}),
+      },
+      orderBy: { boardingStartedAt: "asc" },
+      select: {
+        id: true,
+        status: true,
+        vesselKind: true,
+        passengerCapacity: true,
+        occupiedSeats: true,
+        vessel: { select: { name: true } },
+        destinationDock: { select: { name: true } },
+      },
+    });
+    if (!departure) return null;
+
+    const seats = await tx.boarding.aggregate({
+      where: { departureId: departure.id },
+      _max: { seatNumber: true },
+    });
+
+    return {
+      id: departure.id,
+      status: departure.status,
+      vesselKind: departure.vesselKind,
+      vesselName: departure.vessel.name,
+      destinationDockName: departure.destinationDock.name,
+      passengerCapacity: departure.passengerCapacity,
+      occupiedSeats: departure.occupiedSeats,
+      highestSeat: seats._max.seatNumber ?? null,
+    };
+  }
+
   async getMaxTicketsPerSale(tx: Tx): Promise<number> {
     const setting = await tx.systemSetting.findUnique({
       where: { key: "max_tickets_per_sale" },
@@ -256,7 +297,8 @@ export class PrismaBoardingStore
     const rows = await tx.$queryRaw<LockedCancellationRow[]>`
       SELECT b.id AS boarding_id, d.id AS departure_id, d.status::text AS departure_status,
              d.occupied_seats, d.passenger_capacity, b.status::text AS boarding_status,
-             b.passenger_id, s.id AS sale_id, s.payment_method::text AS payment_method,
+             COALESCE(b.passenger_id, s.passenger_id) AS passenger_id,
+             s.id AS sale_id, s.payment_method::text AS payment_method,
              s.cash_shift_id, b.seat_number, f.vehicle_type_id,
              vt.space::text AS vehicle_space,
              b.amount_charged::text AS amount_charged, b.fare_category::text AS fare_category
@@ -448,10 +490,16 @@ export class PrismaBoardingStore
     return count > 0;
   }
 
-  async hasActiveDiscountedBoarding(tx: Tx, passengerId: string): Promise<boolean> {
-    // Bloquea la fila del pasajero dentro de la transacción para serializar dos escaneos
-    // simultáneos (incluso en muelles distintos) y evitar que ambos obtengan descuento.
-    await tx.$executeRaw`SELECT id FROM users WHERE id = ${passengerId}::uuid FOR UPDATE`;
+  async hasActiveDiscountedBoarding(
+    tx: Tx,
+    passengerId: string,
+    options?: { lock?: boolean },
+  ): Promise<boolean> {
+    if (options?.lock !== false) {
+      // Bloquea la fila del pasajero dentro de la transacción para serializar dos escaneos
+      // simultáneos (incluso en muelles distintos) y evitar que ambos obtengan descuento.
+      await tx.$executeRaw`SELECT id FROM users WHERE id = ${passengerId}::uuid FOR UPDATE`;
+    }
     const count = await tx.boarding.count({
       where: {
         passengerId,
@@ -525,6 +573,15 @@ export class PrismaBoardingStore
     data: CreateBoardingData,
     audit: ChangeAudit,
   ): Promise<CreatedBoarding> {
+    const companions = data.companions ?? [];
+    const ticketCount = 1 + companions.length;
+    const totalAmount = data.totalAmount ?? data.amount;
+    const seatNumbers = [data.seatNumber, ...companions.map((c) => c.seatNumber)];
+    const debitReason =
+      ticketCount === 1
+        ? `Cruce · lugar ${data.seatNumber}`
+        : `Cruce · ${ticketCount} boletos · lugares ${formatSeatRange(seatNumbers)}`;
+
     const sale = await tx.sale.create({
       data: {
         channel: "QR_BALANCE",
@@ -532,8 +589,8 @@ export class PrismaBoardingStore
         registeredById: data.registeredById,
         deviceId: data.deviceId,
         paymentMethod: "BALANCE",
-        ticketCount: 1,
-        totalAmount: data.amount.toDecimalString(),
+        ticketCount,
+        totalAmount: totalAmount.toDecimalString(),
         createdAt: data.at,
       },
       select: { id: true },
@@ -544,11 +601,11 @@ export class PrismaBoardingStore
       tx,
       {
         userId: data.passengerId,
-        amount: data.amount,
+        amount: totalAmount,
         type: "FARE_CHARGE",
         performedById: data.registeredById,
         at: data.at,
-        reason: `Cruce · lugar ${data.seatNumber}`,
+        reason: debitReason,
         saleId: sale.id,
       },
       { userId: audit.userId, action: "WALLET_FARE_CHARGE", details: { saleId: sale.id } },
@@ -571,6 +628,33 @@ export class PrismaBoardingStore
       select: { id: true },
     });
 
+    const companionBoardings: NonNullable<CreatedBoarding["companionBoardings"]> = [];
+    for (const companion of companions) {
+      const createdCompanion = await tx.boarding.create({
+        data: {
+          departureId: data.departureId,
+          saleId: sale.id,
+          passengerId: null,
+          vehicleId: null,
+          seatNumber: companion.seatNumber,
+          fareId: companion.fareId,
+          fareCategory: companion.fareCategory,
+          amountCharged: companion.amount.toDecimalString(),
+          qrCredentialId: null,
+          qrTimeStep: null,
+          ticketCode: companion.ticketCode,
+          createdAt: data.at,
+        },
+        select: { id: true },
+      });
+      companionBoardings.push({
+        boardingId: createdCompanion.id,
+        seatNumber: companion.seatNumber,
+        ticketCode: companion.ticketCode,
+        amount: companion.amount,
+      });
+    }
+
     await tx.auditLog.create({
       data: auditLogData({
         ...audit,
@@ -584,6 +668,7 @@ export class PrismaBoardingStore
       saleId: sale.id,
       boardingId: boarding.id,
       balanceAfter: Money.fromCents(charge.balanceAfterCents),
+      companionBoardings,
     };
   }
 
@@ -592,14 +677,16 @@ export class PrismaBoardingStore
     input: {
       departureId: string;
       vehicleSpace: VehicleSpaceKind | null;
+      seats?: number;
       closeWhenFull: boolean;
       at: Date;
     },
   ): Promise<OccupySeatResult> {
+    const seats = input.seats ?? 1;
     const departure = await tx.departure.update({
       where: { id: input.departureId },
       data: {
-        occupiedSeats: { increment: 1 },
+        occupiedSeats: { increment: seats },
         version: { increment: 1 },
         ...(input.closeWhenFull ? { status: "BOARDING_CLOSED", boardingClosedAt: input.at } : {}),
       },
