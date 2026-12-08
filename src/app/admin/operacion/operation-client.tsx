@@ -23,6 +23,7 @@ import type {
   EligibleVessel,
   WaitlistEntryRecord,
 } from "@/application/departures/ports";
+import type { ServiceRequestKind, ServiceRequestStatus } from "@/application/schedule/ports";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { canOperateKind, type StaffArea } from "@/domain/auth/staff-area";
 import type { VesselKind } from "@/domain/fleet/vessel";
@@ -35,6 +36,7 @@ import {
 
 import {
   addToWaitlistAction,
+  cancelServiceChangeRequestAction,
   closeBoardingAction,
   confirmArrivalAction,
   confirmTripStartAction,
@@ -43,9 +45,52 @@ import {
   rejectTripStartAction,
   reorderQueueAction,
   reportIncidentAction,
-  setExtraServiceAction,
+  requestServiceChangeAction,
+  respondServiceChangeRequestAction,
   startNextBoardingAction,
 } from "./actions";
+
+export interface ServiceRequestView {
+  id: string;
+  kind: ServiceRequestKind;
+  reason: string;
+  extraEndsAtLabel: string | null;
+  requestingDockName: string;
+  targetDockName: string;
+  requestedByName: string;
+  status: ServiceRequestStatus;
+  respondedByName: string | null;
+  respondedAtIso: string | null;
+  responseReason: string | null;
+  createdAtIso: string;
+}
+
+function describeServiceRequestKind(
+  kind: ServiceRequestKind,
+  extraEndsAtLabel: string | null,
+): string {
+  switch (kind) {
+    case "SUSPEND":
+      return "suspender el servicio";
+    case "RESUME":
+      return "reanudar el servicio";
+    case "EXTRA_ON":
+      return extraEndsAtLabel
+        ? `servicio extraordinario hasta ${extraEndsAtLabel}`
+        : "servicio extraordinario";
+    case "EXTRA_OFF":
+      return "quitar el servicio extraordinario";
+  }
+}
+
+const SERVICE_REQUEST_ACTION_LABEL: Record<ServiceRequestKind, string> = {
+  SUSPEND: "Solicitar suspensión",
+  RESUME: "Solicitar reanudación",
+  EXTRA_ON: "Solicitar servicio extraordinario",
+  EXTRA_OFF: "Solicitar quitar servicio extraordinario",
+};
+
+const DISMISSED_REJECT_STORAGE_KEY = "pl:dismissed-service-reject";
 
 export interface PendingArrivalItem {
   departureId: string;
@@ -90,8 +135,13 @@ interface OperationClientProps {
   waitlist: WaitlistEntryRecord[];
   activeDepartures?: DepartureRecord[];
   serviceOpen?: boolean;
+  serviceSuspended?: boolean;
   serviceReason?: string | null;
   extraServiceActive?: boolean;
+  extraServiceEndsAtLabel?: string | null;
+  incomingServiceRequests?: ServiceRequestView[];
+  outgoingPendingRequest?: ServiceRequestView | null;
+  recentRejectedRequest?: ServiceRequestView | null;
   boatBoardingTimeout?: BoardingTimeoutInfo;
   ferryBoardingTimeout?: BoardingTimeoutInfo;
   tripsSlot?: ReactNode;
@@ -125,8 +175,13 @@ export function OperationClient({
   waitlist,
   activeDepartures = [],
   serviceOpen = true,
+  serviceSuspended = false,
   serviceReason = null,
   extraServiceActive = false,
+  extraServiceEndsAtLabel = null,
+  incomingServiceRequests = [],
+  outgoingPendingRequest = null,
+  recentRejectedRequest = null,
   boatBoardingTimeout = { overdue: false, elapsedMinutes: 0, maxMinutes: 20 },
   ferryBoardingTimeout = { overdue: false, elapsedMinutes: 0, maxMinutes: 20 },
   tripsSlot,
@@ -136,7 +191,16 @@ export function OperationClient({
   const defaultDest = docks.find((d) => d.id !== selectedDockId)?.id ?? docks[0]?.id ?? "";
   const [destinationDockId, setDestinationDockId] = useState(defaultDest);
   const [waitlistLabel, setWaitlistLabel] = useState("");
-  const [extraReason, setExtraReason] = useState("");
+  const [serviceDraftKind, setServiceDraftKind] = useState<ServiceRequestKind | null>(null);
+  const [serviceReasonInput, setServiceReasonInput] = useState("");
+  const [serviceExtraEndsAtTime, setServiceExtraEndsAtTime] = useState("23:00");
+  const [confirmSendServiceOpen, setConfirmSendServiceOpen] = useState(false);
+  const [confirmWithdrawOpen, setConfirmWithdrawOpen] = useState(false);
+  const [acceptServiceTarget, setAcceptServiceTarget] = useState<ServiceRequestView | null>(null);
+  const [rejectServiceTarget, setRejectServiceTarget] = useState<ServiceRequestView | null>(null);
+  const [rejectServiceReason, setRejectServiceReason] = useState("");
+  const [confirmRejectServiceOpen, setConfirmRejectServiceOpen] = useState(false);
+  const [dismissedRejectId, setDismissedRejectId] = useState<string | null>(null);
   const [incidentVesselId, setIncidentVesselId] = useState(vessels[0]?.id ?? "");
   const [incidentDepartureId, setIncidentDepartureId] = useState("");
   const [incidentType, setIncidentType] = useState("FALLA_MECANICA");
@@ -150,6 +214,16 @@ export function OperationClient({
   const [rejectDraft, setRejectDraft] = useState<RejectTarget>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [confirmRejectOpen, setConfirmRejectOpen] = useState(false);
+
+  // Recordar si el admin ya vio el último rechazo reciente en este navegador.
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(DISMISSED_REJECT_STORAGE_KEY);
+      if (saved) queueMicrotask(() => setDismissedRejectId(saved));
+    } catch {
+      // Sin acceso a localStorage: se conserva visible hasta refrescar.
+    }
+  }, []);
 
   // Actualización periódica silenciosa cada 7 s mientras la pestaña esté visible.
   useEffect(() => {
@@ -255,18 +329,68 @@ export function OperationClient({
     });
   }
 
-  function handleToggleExtraService(e: React.FormEvent) {
-    e.preventDefault();
-    if (!extraReason.trim()) return;
+  function executeSendServiceRequest() {
+    if (!serviceDraftKind || !serviceReasonInput.trim()) return;
+    const kind = serviceDraftKind;
+    const reason = serviceReasonInput.trim();
+    const extraEndsAtTime = kind === "EXTRA_ON" ? serviceExtraEndsAtTime : null;
+    setConfirmSendServiceOpen(false);
     startTransition(async () => {
-      const res = await setExtraServiceAction({
-        dockId: selectedDockId,
-        enabled: !extraServiceActive,
-        reason: extraReason.trim(),
-      });
-      if (res.ok) setExtraReason("");
+      const res = await requestServiceChangeAction({ kind, reason, extraEndsAtTime });
+      if (res.ok) {
+        setServiceDraftKind(null);
+        setServiceReasonInput("");
+      }
       setFeedback({ ok: res.ok, text: res.message });
     });
+  }
+
+  function executeWithdrawServiceRequest() {
+    if (!outgoingPendingRequest) return;
+    const requestId = outgoingPendingRequest.id;
+    setConfirmWithdrawOpen(false);
+    startTransition(async () => {
+      const res = await cancelServiceChangeRequestAction({ requestId });
+      setFeedback({ ok: res.ok, text: res.message });
+    });
+  }
+
+  function executeAcceptServiceRequest() {
+    if (!acceptServiceTarget) return;
+    const requestId = acceptServiceTarget.id;
+    setAcceptServiceTarget(null);
+    startTransition(async () => {
+      const res = await respondServiceChangeRequestAction({ requestId, accept: true });
+      setFeedback({ ok: res.ok, text: res.message });
+    });
+  }
+
+  function executeRejectServiceRequest() {
+    if (!rejectServiceTarget || !rejectServiceReason.trim()) return;
+    const requestId = rejectServiceTarget.id;
+    const responseReason = rejectServiceReason.trim();
+    setConfirmRejectServiceOpen(false);
+    startTransition(async () => {
+      const res = await respondServiceChangeRequestAction({
+        requestId,
+        accept: false,
+        responseReason,
+      });
+      if (res.ok) {
+        setRejectServiceTarget(null);
+        setRejectServiceReason("");
+      }
+      setFeedback({ ok: res.ok, text: res.message });
+    });
+  }
+
+  function handleDismissRecentRejection(requestId: string) {
+    setDismissedRejectId(requestId);
+    try {
+      window.localStorage.setItem(DISMISSED_REJECT_STORAGE_KEY, requestId);
+    } catch {
+      // Sin persistencia local: ya quedó oculto en estado.
+    }
   }
 
   function handleReportIncident(e: React.FormEvent) {
@@ -344,6 +468,124 @@ export function OperationClient({
           </div>
         )}
       </div>
+
+      {/* Solicitudes de servicio recibidas del otro muelle */}
+      {incomingServiceRequests.length > 0 && (
+        <section
+          aria-labelledby="solicitudes-servicio-heading"
+          className="bg-warning-bg/80 space-y-3 rounded-2xl border-2 border-[#c27803] p-5 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BellRing className="size-5 text-[#9a5b00]" aria-hidden="true" />
+              <h2
+                id="solicitudes-servicio-heading"
+                className="font-heading text-ink text-xl font-bold"
+              >
+                Solicitudes recibidas
+              </h2>
+            </div>
+            <span className="rounded-full bg-[#9a5b00] px-3 py-0.5 text-xs font-bold text-white tabular-nums">
+              {incomingServiceRequests.length}{" "}
+              {incomingServiceRequests.length === 1 ? "pendiente" : "pendientes"}
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            {incomingServiceRequests.map((req) => {
+              const isRejecting = rejectServiceTarget?.id === req.id;
+              return (
+                <article
+                  key={req.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-[#c27803]/40 bg-white p-4 shadow-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="bg-warning-bg text-warning-ink rounded-full px-2.5 py-0.5 text-xs font-bold">
+                        Solicitud de servicio · {req.requestingDockName}
+                      </span>
+                      <span className="text-ink-muted text-xs font-semibold tabular-nums">
+                        {timeFormat.format(new Date(req.createdAtIso))}
+                      </span>
+                    </div>
+                    <p className="font-heading text-ink text-base font-bold">
+                      {req.requestingDockName} solicita{" "}
+                      {describeServiceRequestKind(req.kind, req.extraEndsAtLabel)}: {req.reason}
+                    </p>
+                    <p className="text-ink-muted text-xs">
+                      Solicitó: {req.requestedByName}. Al aceptar se aplicará a ambos muelles.
+                    </p>
+                  </div>
+
+                  {isRejecting ? (
+                    <div className="space-y-2 border-t border-amber-200 pt-3">
+                      <label
+                        htmlFor={`reject-service-${req.id}`}
+                        className="text-ink block text-xs font-bold"
+                      >
+                        Motivo del rechazo (obligatorio)
+                      </label>
+                      <input
+                        id={`reject-service-${req.id}`}
+                        type="text"
+                        {...SHORT_REASON_INPUT_PROPS}
+                        value={rejectServiceReason}
+                        onChange={(e) => setRejectServiceReason(e.target.value)}
+                        placeholder="Ej. Todavía hay pasajeros esperando abordar"
+                        className="border-line-strong text-ink min-h-11 w-full rounded-xl border bg-white px-3 text-sm"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={isPending || !rejectServiceReason.trim()}
+                          onClick={() => setConfirmRejectServiceOpen(true)}
+                          className="bg-danger-ink min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                        >
+                          Confirmar rechazo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectServiceTarget(null);
+                            setRejectServiceReason("");
+                          }}
+                          className="border-line-strong text-ink min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => setAcceptServiceTarget(req)}
+                        className="bg-brand hover:bg-brand-hover inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                        Aceptar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => {
+                          setRejectServiceTarget(req);
+                          setRejectServiceReason("");
+                        }}
+                        className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                      >
+                        <XCircle className="size-4" aria-hidden="true" />
+                        Rechazar
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Sección destacada "Por confirmar" (llegadas y solicitudes de salida del chofer) */}
       {pendingTotal > 0 && (
@@ -775,41 +1017,228 @@ export function OperationClient({
         </aside>
       </div>
 
-      {/* Herramientas operativas secundarias: servicio extraordinario e incidentes */}
+      {/* Herramientas operativas secundarias: servicio del muelle e incidentes */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="border-line rounded-2xl border bg-white p-5 shadow-xs">
-          <div className="flex items-center gap-2">
-            <Clock className="text-brand-accent size-5" aria-hidden="true" />
-            <h2 className="font-heading text-ink text-lg font-bold">Servicio extraordinario</h2>
-          </div>
-          <p className="text-ink-muted mt-1 text-xs">
-            Permite abrir o cerrar operación fuera del horario regular indicando el motivo.
-          </p>
-          <form onSubmit={handleToggleExtraService} className="mt-4 space-y-3">
-            <div>
-              <label htmlFor="extra-service-reason" className="text-ink block text-sm font-bold">
-                Motivo
-              </label>
-              <input
-                id="extra-service-reason"
-                type="text"
-                {...SHORT_REASON_INPUT_PROPS}
-                value={extraReason}
-                onChange={(e) => setExtraReason(e.target.value)}
-                placeholder="Ej. Demanda extraordinaria por evento"
-                className="border-line-strong text-ink mt-1 min-h-11 w-full rounded-xl border bg-white px-3 text-sm"
-              />
+        <section
+          aria-label="Servicio del muelle"
+          className="border-line space-y-4 rounded-2xl border bg-white p-5 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="text-brand-accent size-5" aria-hidden="true" />
+              <h2 className="font-heading text-ink text-lg font-bold">Servicio del muelle</h2>
             </div>
-            <button
-              type="submit"
-              disabled={isPending || !extraReason.trim()}
-              className="bg-brand hover:bg-brand-hover min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                serviceSuspended
+                  ? "bg-danger-bg text-danger-ink"
+                  : extraServiceActive
+                    ? "bg-sky-100 text-sky-900"
+                    : serviceOpen
+                      ? "bg-success-bg text-success-ink"
+                      : "bg-warning-bg text-warning-ink"
+              }`}
             >
-              {extraServiceActive
-                ? "Deshabilitar servicio extraordinario"
-                : "Habilitar servicio extraordinario"}
-            </button>
-          </form>
+              {serviceSuspended
+                ? "Suspendido"
+                : extraServiceActive
+                  ? extraServiceEndsAtLabel
+                    ? `Servicio extraordinario hasta ${extraServiceEndsAtLabel}`
+                    : "Servicio extraordinario activo"
+                  : serviceOpen
+                    ? "Abierto"
+                    : "Fuera de horario"}
+            </span>
+          </div>
+
+          <p className="text-ink-muted text-xs">
+            Los cambios de suspensión o servicio extraordinario requieren confirmación del otro
+            muelle y se aplican a ambos al aceptarse.
+          </p>
+
+          {recentRejectedRequest && dismissedRejectId !== recentRejectedRequest.id && (
+            <div
+              role="status"
+              className="bg-danger-bg/80 text-danger-ink flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#a32020]/30 p-3.5 text-xs"
+            >
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  Solicitud rechazada por {recentRejectedRequest.targetDockName}
+                </p>
+                <p>
+                  {describeServiceRequestKind(
+                    recentRejectedRequest.kind,
+                    recentRejectedRequest.extraEndsAtLabel,
+                  )}
+                  {recentRejectedRequest.responseReason
+                    ? ` — Motivo: ${recentRejectedRequest.responseReason}`
+                    : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleDismissRecentRejection(recentRejectedRequest.id)}
+                className="border-danger-ink/40 text-danger-ink min-h-9 cursor-pointer rounded-lg border bg-white px-3 text-xs font-bold hover:bg-red-50"
+              >
+                Entendido
+              </button>
+            </div>
+          )}
+
+          {outgoingPendingRequest ? (
+            <div className="bg-warning-bg/70 text-warning-ink space-y-3 rounded-xl border border-amber-300 p-4 text-sm">
+              <div className="space-y-1">
+                <p className="font-heading font-bold">
+                  Esperando respuesta de {outgoingPendingRequest.targetDockName}
+                </p>
+                <p className="text-xs">
+                  Solicitaste{" "}
+                  {describeServiceRequestKind(
+                    outgoingPendingRequest.kind,
+                    outgoingPendingRequest.extraEndsAtLabel,
+                  )}
+                  : {outgoingPendingRequest.reason}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => setConfirmWithdrawOpen(true)}
+                className="border-warning-ink/40 text-warning-ink min-h-10 cursor-pointer rounded-xl border bg-white px-4 text-xs font-bold hover:bg-amber-50 disabled:opacity-50"
+              >
+                Retirar solicitud
+              </button>
+            </div>
+          ) : serviceDraftKind ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!serviceReasonInput.trim()) return;
+                setConfirmSendServiceOpen(true);
+              }}
+              className="bg-surface/60 space-y-3 rounded-xl p-4"
+            >
+              <p className="font-heading text-ink text-sm font-bold">
+                {SERVICE_REQUEST_ACTION_LABEL[serviceDraftKind]}
+              </p>
+
+              {serviceDraftKind === "EXTRA_ON" && (
+                <div>
+                  <label
+                    htmlFor="service-extra-ends-at"
+                    className="text-ink block text-xs font-bold"
+                  >
+                    Hora de término (hora de México)
+                  </label>
+                  <input
+                    id="service-extra-ends-at"
+                    type="time"
+                    required
+                    value={serviceExtraEndsAtTime}
+                    onChange={(e) => setServiceExtraEndsAtTime(e.target.value)}
+                    className="border-line-strong text-ink mt-1 min-h-11 w-full rounded-xl border bg-white px-3 text-sm tabular-nums"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="service-request-reason"
+                  className="text-ink block text-xs font-bold"
+                >
+                  Motivo
+                </label>
+                <input
+                  id="service-request-reason"
+                  type="text"
+                  required
+                  {...SHORT_REASON_INPUT_PROPS}
+                  value={serviceReasonInput}
+                  onChange={(e) => setServiceReasonInput(e.target.value)}
+                  placeholder="Ej. Demanda extraordinaria o condiciones climáticas"
+                  className="border-line-strong text-ink mt-1 min-h-11 w-full rounded-xl border bg-white px-3 text-sm"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={
+                    isPending ||
+                    !serviceReasonInput.trim() ||
+                    (serviceDraftKind === "EXTRA_ON" && !serviceExtraEndsAtTime)
+                  }
+                  className="bg-brand hover:bg-brand-hover min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  Enviar solicitud
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServiceDraftKind(null);
+                    setServiceReasonInput("");
+                  }}
+                  className="border-line-strong text-ink min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {!serviceSuspended ? (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    setServiceDraftKind("SUSPEND");
+                    setServiceReasonInput("");
+                  }}
+                  className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                >
+                  Solicitar suspensión
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    setServiceDraftKind("RESUME");
+                    setServiceReasonInput("");
+                  }}
+                  className="bg-brand hover:bg-brand-hover min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  Solicitar reanudación
+                </button>
+              )}
+
+              {!extraServiceActive ? (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    setServiceDraftKind("EXTRA_ON");
+                    setServiceReasonInput("");
+                  }}
+                  className="border-line-strong text-ink hover:bg-surface min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                >
+                  Solicitar servicio extraordinario
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    setServiceDraftKind("EXTRA_OFF");
+                    setServiceReasonInput("");
+                  }}
+                  className="border-line-strong text-ink hover:bg-surface min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                >
+                  Solicitar quitar servicio extraordinario
+                </button>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="border-line rounded-2xl border bg-white p-5 shadow-xs">
@@ -933,6 +1362,58 @@ export function OperationClient({
         pending={isPending}
         onConfirm={executeReject}
         onCancel={() => setConfirmRejectOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmSendServiceOpen && serviceDraftKind !== null}
+        title={
+          serviceDraftKind
+            ? `¿${SERVICE_REQUEST_ACTION_LABEL[serviceDraftKind]}?`
+            : "¿Enviar solicitud?"
+        }
+        description={`Se enviará al otro muelle con el motivo: «${serviceReasonInput.trim()}». Solo se aplicará a ambos muelles cuando el otro administrador la acepte.`}
+        confirmLabel="Sí, enviar solicitud"
+        tone={serviceDraftKind === "SUSPEND" ? "danger" : "default"}
+        pending={isPending}
+        onConfirm={executeSendServiceRequest}
+        onCancel={() => setConfirmSendServiceOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmWithdrawOpen && outgoingPendingRequest !== null}
+        title="¿Retirar solicitud pendiente?"
+        description="Se cancelará tu solicitud enviada al otro muelle y no se aplicará ningún cambio al servicio."
+        confirmLabel="Sí, retirar"
+        tone="danger"
+        pending={isPending}
+        onConfirm={executeWithdrawServiceRequest}
+        onCancel={() => setConfirmWithdrawOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={acceptServiceTarget !== null}
+        title="¿Aceptar solicitud del otro muelle?"
+        description={
+          acceptServiceTarget
+            ? `${acceptServiceTarget.requestingDockName} solicita ${describeServiceRequestKind(acceptServiceTarget.kind, acceptServiceTarget.extraEndsAtLabel)} («${acceptServiceTarget.reason}»). Al aceptar, el cambio se aplicará a ambos muelles.`
+            : ""
+        }
+        confirmLabel="Sí, aceptar y aplicar"
+        tone={acceptServiceTarget?.kind === "SUSPEND" ? "danger" : "default"}
+        pending={isPending}
+        onConfirm={executeAcceptServiceRequest}
+        onCancel={() => setAcceptServiceTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmRejectServiceOpen && rejectServiceTarget !== null}
+        title="¿Rechazar solicitud del otro muelle?"
+        description={`Se rechazará la solicitud de ${rejectServiceTarget?.requestingDockName ?? ""} con el motivo: «${rejectServiceReason.trim()}». No se aplicará ningún cambio al servicio.`}
+        confirmLabel="Sí, rechazar"
+        tone="danger"
+        pending={isPending}
+        onConfirm={executeRejectServiceRequest}
+        onCancel={() => setConfirmRejectServiceOpen(false)}
       />
     </div>
   );

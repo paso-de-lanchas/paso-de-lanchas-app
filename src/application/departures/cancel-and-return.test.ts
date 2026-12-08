@@ -53,6 +53,7 @@ function makeRepo(overrides: Partial<DepartureRepository> = {}): DepartureReposi
       status: "CANCELLED",
       cancelReason: "Falla mecánica",
     }),
+    cancelOtherActiveDeparturesForVessel: vi.fn().mockResolvedValue(0),
     listBoardingsForDeparture: vi.fn().mockResolvedValue([
       {
         id: "brd-1",
@@ -228,5 +229,33 @@ describe("cancelDeparture, createReturnDeparture y listDepartureBoardings (#46)"
     expect(res.returnDeparture.destinationDockId).toBe("dock-coa");
     expect(res.returnDeparture.status).toBe("QUEUED");
     expect(repo.unitOfWork.recordAudit).toHaveBeenCalledTimes(1);
+  });
+
+  it("al cancelar deja la embarcación sin salidas activas en ningún muelle y no crea ninguna salida nueva", async () => {
+    const repo = makeRepo();
+    const audit = { log: vi.fn().mockResolvedValue(undefined) };
+    const cancelDeparture = createCancelDeparture(repo, clock, audit);
+
+    const res = await cancelDeparture({
+      departureId: "dep-1",
+      cancelReason: "Falla en bomba de achique",
+      actorUserId: "admin-1",
+      actorDockId: "dock-coa",
+    });
+
+    expect(res.departure.status).toBe("CANCELLED");
+    expect(repo.unitOfWork.cancelOtherActiveDeparturesForVessel).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        vesselId: "ves-1",
+        excludeDepartureId: "dep-1",
+        cancelReason: "Falla en bomba de achique",
+      },
+    );
+    expect(repo.createDeparture).not.toHaveBeenCalled();
+    expect(repo.enqueueDepartureInTx).not.toHaveBeenCalled();
+    expect(repo.unitOfWork.createReturnQueuedDeparture).not.toHaveBeenCalled();
+    // La siguiente en abordar es otra embarcación (ves-2), nunca la cancelada (ves-1).
+    expect(res.nextBoarding?.vesselId).toBe("ves-2");
   });
 });

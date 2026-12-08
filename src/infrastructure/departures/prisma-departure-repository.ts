@@ -5,6 +5,7 @@ import { DomainError } from "@/domain/shared/domain-error";
 import { maskPhone } from "@/domain/shared/mask-contact";
 import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import { reorderQueue } from "@/domain/departures/queue";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
 import type {
@@ -183,7 +184,94 @@ export class PrismaDepartureRepository implements DepartureRepository {
         if (!record) {
           throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida tras cancelarla.");
         }
+        if (params.fromStatus === "QUEUED") {
+          const remaining = await client.departure.findMany({
+            where: {
+              originDockId: record.originDockId,
+              vesselKind: record.vesselKind,
+              status: "QUEUED",
+            },
+            orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+            select: { id: true, queuePosition: true },
+          });
+          const reordered = reorderQueue(remaining);
+          for (const item of reordered) {
+            await client.departure.update({
+              where: { id: item.id },
+              data: { queuePosition: item.queuePosition },
+            });
+          }
+        }
         return record;
+      },
+
+      cancelOtherActiveDeparturesForVessel: async (
+        tx: unknown,
+        params: {
+          vesselId: string;
+          excludeDepartureId: string;
+          cancelReason: string;
+        },
+      ): Promise<number> => {
+        const client = asTx(tx, this.prisma);
+        const others = await client.departure.findMany({
+          where: {
+            vesselId: params.vesselId,
+            id: { not: params.excludeDepartureId },
+            status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED"] },
+          },
+          select: {
+            id: true,
+            originDockId: true,
+            vesselKind: true,
+          },
+        });
+        if (others.length === 0) return 0;
+
+        await client.departure.updateMany({
+          where: {
+            id: { in: others.map((d) => d.id) },
+            status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED"] },
+          },
+          data: {
+            status: "CANCELLED",
+            queuePosition: null,
+            cancelReason: params.cancelReason,
+            version: { increment: 1 },
+          },
+        });
+
+        const affectedPairs = new Map<string, { dockId: string; vesselKind: VesselKind }>();
+        for (const other of others) {
+          const key = `${other.originDockId}:${other.vesselKind}`;
+          if (!affectedPairs.has(key)) {
+            affectedPairs.set(key, {
+              dockId: other.originDockId,
+              vesselKind: other.vesselKind as VesselKind,
+            });
+          }
+        }
+
+        for (const { dockId, vesselKind } of affectedPairs.values()) {
+          const remaining = await client.departure.findMany({
+            where: {
+              originDockId: dockId,
+              vesselKind,
+              status: "QUEUED",
+            },
+            orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+            select: { id: true, queuePosition: true },
+          });
+          const reordered = reorderQueue(remaining);
+          for (const item of reordered) {
+            await client.departure.update({
+              where: { id: item.id },
+              data: { queuePosition: item.queuePosition },
+            });
+          }
+        }
+
+        return others.length;
       },
 
       listBoardingsForDeparture: async (

@@ -92,6 +92,15 @@ export function createCancelDeparture(
         cancelReason,
       });
 
+      // Garantiza explícitamente que la embarcación no conserve salidas activas en ningún muelle.
+      const cancelledOtherDeparturesCount = uow.cancelOtherActiveDeparturesForVessel
+        ? await uow.cancelOtherActiveDeparturesForVessel(tx, {
+            vesselId: current.vesselId,
+            excludeDepartureId: current.id,
+            cancelReason,
+          })
+        : 0;
+
       const boardings = await uow.listBoardingsForDeparture(tx, current.id);
       const refundSummary = await processBoardingRefunds(
         tx,
@@ -115,6 +124,7 @@ export function createCancelDeparture(
       return {
         departure: updatedDeparture,
         wasBoarding: current.status === "BOARDING",
+        cancelledOtherDeparturesCount,
         ...refundSummary,
       };
     });
@@ -140,6 +150,7 @@ export function createCancelDeparture(
         refundsByBoarding: txResult.refundsByBoarding,
         cashRefundsCount: txResult.cashRefundsReady.length,
         notifiedPassengersCount: txResult.notifiedPassengersCount,
+        cancelledOtherDeparturesCount: txResult.cancelledOtherDeparturesCount,
         nextBoardingId: nextBoarding?.id ?? null,
         cancelledAt: now.toISOString(),
       },

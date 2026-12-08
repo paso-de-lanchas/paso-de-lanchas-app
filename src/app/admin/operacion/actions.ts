@@ -14,7 +14,9 @@ import { createRejectArrival } from "@/application/departures/reject-arrival";
 import { createReorderQueue } from "@/application/departures/reorder-queue";
 import { createStartNextBoarding } from "@/application/departures/start-next-boarding";
 import { createReportIncident } from "@/application/incidents/report-incident";
-import { createSetExtraService } from "@/application/schedule/set-extra-service";
+import { createCancelServiceChangeRequest } from "@/application/schedule/cancel-service-change-request";
+import { createRequestServiceChange } from "@/application/schedule/request-service-change";
+import { createRespondServiceChangeRequest } from "@/application/schedule/respond-service-change-request";
 import { systemClock } from "@/application/shared/ports";
 import { createRejectTripStart } from "@/application/trips/reject-trip-start";
 import { createStartTrip } from "@/application/trips/start-trip";
@@ -26,6 +28,7 @@ import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
+import { PrismaServiceRequestRepository } from "@/infrastructure/schedule/prisma-service-request-repository";
 import { PrismaTripRepository } from "@/infrastructure/trips/prisma-trip-repository";
 import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
@@ -77,11 +80,54 @@ const waitlistSchema = z.object({
   label: shortTextSchema({ min: 1, max: 80 }).optional().nullable(),
 });
 
-const extraServiceSchema = z.object({
-  dockId: uuidSchema(),
-  enabled: z.boolean(),
+const requestServiceChangeSchema = z.object({
+  kind: z.enum(["SUSPEND", "RESUME", "EXTRA_ON", "EXTRA_OFF"]),
   reason: shortTextSchema({ min: 1, max: 300, requiredMessage: "El motivo es obligatorio." }),
+  extraEndsAtTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, "Indica una hora de término válida (HH:MM).")
+    .optional()
+    .nullable(),
 });
+
+const cancelServiceChangeSchema = z.object({
+  requestId: uuidSchema(),
+});
+
+const respondServiceChangeSchema = z.object({
+  requestId: uuidSchema(),
+  accept: z.boolean(),
+  responseReason: shortTextSchema({
+    min: 1,
+    max: 300,
+    requiredMessage: "El motivo es obligatorio.",
+  })
+    .optional()
+    .nullable(),
+});
+
+function resolveFutureMexicoTime(hhmm: string, now: Date): Date {
+  const [hStr, mStr] = hhmm.split(":");
+  const hours = Number(hStr);
+  const minutes = Number(mStr);
+  const MEXICO_OFFSET_MS = 6 * 60 * 60 * 1000;
+  const localNow = new Date(now.getTime() - MEXICO_OFFSET_MS);
+  let candidate = new Date(
+    Date.UTC(
+      localNow.getUTCFullYear(),
+      localNow.getUTCMonth(),
+      localNow.getUTCDate(),
+      hours + 6,
+      minutes,
+      0,
+      0,
+    ),
+  );
+  if (candidate.getTime() <= now.getTime()) {
+    candidate = new Date(candidate.getTime() + 24 * 60 * 60 * 1000);
+  }
+  return candidate;
+}
 
 const incidentSchema = z.object({
   vesselId: uuidSchema(),
@@ -364,29 +410,84 @@ export async function addToWaitlistAction(
   }
 }
 
-export async function setExtraServiceAction(
-  input: z.infer<typeof extraServiceSchema>,
+export async function requestServiceChangeAction(
+  input: z.infer<typeof requestServiceChangeSchema>,
 ): Promise<OperationActionState> {
   const user = await assertRole("ADMIN");
   try {
-    const parsed = extraServiceSchema.parse(input);
-    const actorDockId = await getUserDockId(user.id);
-    const repo = new PrismaScheduleIncidentRepository(prisma);
-    const setExtra = createSetExtraService(repo, systemClock, auditLogger);
-    const res = await setExtra({
-      dockId: parsed.dockId,
-      enabled: parsed.enabled,
+    const parsed = requestServiceChangeSchema.parse(input);
+    const post = await getCurrentStaffPost(user.id);
+    const now = systemClock.now();
+    const extraEndsAt =
+      parsed.kind === "EXTRA_ON" && parsed.extraEndsAtTime
+        ? resolveFutureMexicoTime(parsed.extraEndsAtTime, now)
+        : null;
+
+    const repo = new PrismaServiceRequestRepository(prisma);
+    const requestChange = createRequestServiceChange(repo, { now: () => now });
+    await requestChange({
+      kind: parsed.kind,
       reason: parsed.reason,
+      extraEndsAt,
       actorUserId: user.id,
-      actorDockId,
-      actorRole: "ADMIN",
+      actorDockId: post.dockId,
     });
     revalidateOperationViews();
+    revalidatePath("/superadmin/avisos");
     return {
       ok: true,
-      message: res.enabled
-        ? "Servicio extraordinario habilitado."
-        : "Servicio extraordinario deshabilitado.",
+      message: "Solicitud enviada al otro muelle. Se aplicará a ambos muelles cuando la acepten.",
+    };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function cancelServiceChangeRequestAction(
+  input: z.infer<typeof cancelServiceChangeSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = cancelServiceChangeSchema.parse(input);
+    const post = await getCurrentStaffPost(user.id);
+    const repo = new PrismaServiceRequestRepository(prisma);
+    const cancelRequest = createCancelServiceChangeRequest(repo, systemClock);
+    await cancelRequest({
+      requestId: parsed.requestId,
+      actorUserId: user.id,
+      actorDockId: post.dockId,
+    });
+    revalidateOperationViews();
+    return { ok: true, message: "Solicitud retirada." };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function respondServiceChangeRequestAction(
+  input: z.infer<typeof respondServiceChangeSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = respondServiceChangeSchema.parse(input);
+    const post = await getCurrentStaffPost(user.id);
+    const repo = new PrismaServiceRequestRepository(prisma);
+    const respondRequest = createRespondServiceChangeRequest(repo, systemClock);
+    await respondRequest({
+      requestId: parsed.requestId,
+      accept: parsed.accept,
+      responseReason: parsed.responseReason ?? null,
+      actorUserId: user.id,
+      actorDockId: post.dockId,
+    });
+    revalidateOperationViews();
+    revalidatePath("/pasajero");
+    revalidatePath("/superadmin/avisos");
+    return {
+      ok: true,
+      message: parsed.accept
+        ? "Solicitud aceptada. El cambio se aplicó a ambos muelles."
+        : "Solicitud rechazada; se avisó al otro muelle.",
     };
   } catch (err) {
     return { ok: false, message: formatError(err) };

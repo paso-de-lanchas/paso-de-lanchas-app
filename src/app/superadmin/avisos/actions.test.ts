@@ -57,7 +57,19 @@ vi.mock("@/infrastructure/notifications/prisma-notification-repository", () => (
   },
 }));
 
-import { publishAnnouncementAction } from "./actions";
+const mockApplyGlobalServiceChangeInTx = vi.fn();
+
+vi.mock("@/infrastructure/schedule/prisma-service-request-repository", () => ({
+  PrismaServiceRequestRepository: class {
+    applyGlobalServiceChangeInTx = mockApplyGlobalServiceChangeInTx;
+  },
+}));
+
+import {
+  publishAnnouncementAction,
+  toggleExtraServiceAction,
+  toggleServiceSuspensionAction,
+} from "./actions";
 
 const SUPERADMIN_ID = "11111111-1111-4111-8111-111111111111";
 const DOCK_ID = "22222222-2222-4222-8222-222222222222";
@@ -140,5 +152,56 @@ describe("publishAnnouncementAction (RF-107)", () => {
     expect(result.status).toBe("success");
     expect(result.message).toContain("programado");
     expect(mockNotificationRepo.createForEnabledPassengers).not.toHaveBeenCalled();
+  });
+});
+
+describe("toggleServiceSuspensionAction y toggleExtraServiceAction (general)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAssertRole.mockResolvedValue({ id: SUPERADMIN_ID, role: "SUPERADMIN" });
+    mockApplyGlobalServiceChangeInTx.mockResolvedValue({
+      dockIds: [DOCK_ID, "99999999-9999-4999-8999-999999999999"],
+      closedCount: 0,
+      createdOverrideIds: ["ov-1", "ov-2"],
+      cancelledPendingRequestsCount: 0,
+    });
+  });
+
+  it("suspende el servicio en ambos muelles sin requerir dockId", async () => {
+    const formData = new FormData();
+    formData.set("suspended", "true");
+    formData.set("reason", "Viento del norte");
+
+    const result = await toggleServiceSuspensionAction({ status: "idle" }, formData);
+
+    expect(mockAssertRole).toHaveBeenCalledWith("SUPERADMIN");
+    expect(result.status).toBe("success");
+    expect(result.message).toContain("ambos muelles");
+    expect(mockApplyGlobalServiceChangeInTx).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "SUSPEND",
+        reason: "Viento del norte",
+        auditAction: "SERVICE_SUSPENDED",
+      }),
+    );
+  });
+
+  it("activa el servicio extraordinario en ambos muelles sin requerir dockId", async () => {
+    const formData = new FormData();
+    formData.set("enabled", "true");
+    formData.set("reason", "Evento local");
+
+    const result = await toggleExtraServiceAction({ status: "idle" }, formData);
+
+    expect(mockAssertRole).toHaveBeenCalledWith("SUPERADMIN");
+    expect(result.status).toBe("success");
+    expect(result.message).toContain("ambos muelles");
+    expect(mockApplyGlobalServiceChangeInTx).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "EXTRA_ON",
+        reason: "Evento local",
+        auditAction: "EXTRA_SERVICE_ENABLED",
+      }),
+    );
   });
 });

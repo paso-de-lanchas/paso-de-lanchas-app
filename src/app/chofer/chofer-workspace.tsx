@@ -499,6 +499,20 @@ export function ChoferWorkspace({
                 ) : !dep ? (
                   /* 2) Sin muelle: declarar en qué muelle está */
                   <div className="space-y-3">
+                    {vessel.lastCancelledDeparture && (
+                      <div
+                        role="status"
+                        className="bg-warning-bg text-warning-ink flex items-start gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-semibold"
+                      >
+                        <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                        <p>
+                          Tu salida desde{" "}
+                          <strong>{vessel.lastCancelledDeparture.originDockName}</strong> fue
+                          cancelada: {vessel.lastCancelledDeparture.cancelReason}. Declara en qué
+                          muelle estás para volver a la fila.
+                        </p>
+                      </div>
+                    )}
                     <p className="font-heading text-ink text-base font-bold">
                       ¿En qué muelle estás?
                     </p>

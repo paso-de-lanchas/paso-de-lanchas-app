@@ -292,6 +292,16 @@ repositorio:
   (`form-issues.ts`: «Falta color.», «Placas: solo letras, números y guiones…»). Marca y modelo con lista blanca de
   caracteres (`productNameSchema`), etiqueta de lista de espera con `shortTextSchema`, y botón «Ampliar mapa» también en
   `/admin/mapa` y `/superadmin/mapa` (`expandable` en `LiveMap`).
+- **Solicitudes de servicio entre muelles, salida cancelada y fila del pasajero (ADR 0006, 2026-12-08):** el admin de un
+  muelle ya no suspende ni abre servicio extraordinario por su cuenta: desde `/admin/operacion` («Servicio del muelle»)
+  envía una solicitud (`dock_service_requests`, migración `20261208120000_solicitudes_de_servicio_entre_muelles`, una
+  pendiente por muelle) que el admin del otro muelle acepta o rechaza con motivo («Solicitudes recibidas», conteo en
+  `/admin`); al aceptar se aplica a **ambos muelles** en una transacción con `SELECT … FOR UPDATE` y bitácora. El
+  superadmin suspende, reanuda y abre servicio extraordinario de forma **general** en `/superadmin/avisos`
+  (`applyGlobalServiceChange`, cancela pendientes del mismo tipo). Cancelar una salida cancela también cualquier otra
+  salida activa de esa embarcación y no crea ninguna nueva: el chofer ve un aviso ámbar y vuelve a declarar su muelle.
+  En «Muelles ahora» el pasajero ve las embarcaciones **en fila** por tipo con hora estimada de salida
+  (`estimateQueueDepartures` en `src/domain/passenger-info/eta.ts`, «Servicio cerrado/suspendido» si aplica).
 
 ## Stack (versiones instaladas)
 
@@ -459,6 +469,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-07 | Omar (con Claude y Antigravity) | Área del administrador (ADR 0004): `vessel_scope` en `users` y `authorized_devices` (migración `20261207120000_area_del_administrador`), reglas `staff-area.ts`, rechazo `WRONG_AREA` al iniciar sesión, área efectiva en `getCurrentStaffPost`, taquilla/operación/tablero filtrados y verificados en servidor (`OUT_OF_AREA`), selector de área en cuentas del personal y computadoras con bitácora (`STAFF_AREA_CHANGED`, `DEVICE_AREA_CHANGED`), cuentas `admin.coa.lanchas`/`admin.coa.transbordador` en el seed y E2E `area-admin.spec.ts` |
 | 2026-12-07 | Omar (con Claude y Antigravity) | Flota, choferes, recargas y navegación (ADR 0005): espacios compartidos de vehículos en el transbordador (`vehicle_space`, migración `20261207130000_espacios_vehiculos_y_embarcacion_en_uso`), códigos de flota `L-NN`/`T-NN` con lista de libres, embarcación en uso del chofer (`active_since`, `takeVessel`/`releaseVessel`, `VESSEL_IN_USE`, `VESSEL_NOT_IN_USE`, `CURRENT_VESSEL_BUSY`), visor ampliado de credenciales de descuento, recarga mínima de $1 y `HomeBackGuard` con login reemplazando el historial; E2E `flota-codigos.spec.ts` |
 | 2026-12-08 | Omar (con Claude) | Formularios, fotos y mapa: reducción de fotos en el navegador (`prepare-image.ts`, `ImageFileInput`) y `bodySizeLimit` de 4 MB; colores por lista (`COLOR_OPTIONS`, `ColorSelect`) validados en servidor; `useFormValidation` sin la letra perdida en placas y motivos del botón deshabilitado (`form-issues.ts`); `productNameSchema` para marca/modelo; «Ampliar mapa» para admin y superadmin; E2E `vehiculos-formulario.spec.ts` |
+| 2026-12-08 | Omar (con Claude y Antigravity) | Parte 2 de la ronda de ajustes (ADR 0006): solicitudes de suspensión/reanudación y servicio extraordinario entre muelles (`dock_service_requests`, `requestServiceChange`, `cancelServiceChangeRequest`, `respondServiceChangeRequest`, bitácora `SERVICE_CHANGE_*`), cambios generales del superadmin (`applyGlobalServiceChange`), salida cancelada sin otra salida activa de la embarcación y aviso al chofer, fila con salida estimada en «Muelles ahora» (`estimateQueueDepartures`), validación de formularios con `setTimeout(0)`; pruebas `service-requests.test.ts` (unitaria e integración) y E2E `solicitudes-servicio.spec.ts` |
 
 ## Registro de errores y soluciones
 
@@ -518,7 +529,9 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-07 | Antigravity se detenía sin cambiar nada ("a tool required the command permission") | Sus reglas solo permiten comandos exactos (`npx tsc`, no `npx tsc --noEmit`) y sin pantalla rechaza cualquier otro | En la especificación: no ejecutar ningún comando; Claude hace migraciones, `prisma generate`, formato y pruebas, y le pasa la lista de errores de tipos |
 | 2026-12-07 | `flujo-completo` y `taquilla.spec.ts` fallan a veces con "Escanea el QR del pasajero" | Con la suite completa en `next dev`, el QR se envía antes de hidratar la página y llega vacío | Pasan al repetirlas solas; pendiente esperar la hidratación antes de escanear |
 | 2026-12-08 | En producción, subir una foto tomada con la cámara mostraba "This page couldn't load"; capturas y fotos de WhatsApp sí subían | Las Server Actions aceptan 1 MB por defecto (y Vercel corta en 4.5 MB); una foto de cámara pesa 3–12 MB | Reducir la foto en el navegador antes de enviarla (`prepare-image.ts`) y `bodySizeLimit: "4mb"` |
-| 2026-12-08 | Al teclear la placa se perdía la tercera letra (justo cuando el formulario pasaba a ser válido) | `useFormValidity` hacía `setState` dentro del mismo evento `input`, antes del `onChange` de React: el re-render devolvía el campo controlado a su valor anterior | Calcular la validez con `requestAnimationFrame`; nunca actualizar estado de forma síncrona desde un listener nativo del formulario |
+| 2026-12-08 | Al teclear la placa se perdía la tercera letra (justo cuando el formulario pasaba a ser válido) | `useFormValidity` hacía `setState` dentro del mismo evento `input`, antes del `onChange` de React: el re-render devolvía el campo controlado a su valor anterior | Calcular la validez después del evento (hoy con `setTimeout(0)`); nunca actualizar estado de forma síncrona desde un listener nativo del formulario |
+| 2026-12-08 | En el navegador integrado, Enter en el login no enviaba aunque los campos estaban llenos | `requestAnimationFrame` se pausa en pestañas o paneles ocultos: la validez no se recalculaba y el botón seguía deshabilitado | `useFormValidation` usa `setTimeout(0)` en lugar de `requestAnimationFrame` |
+| 2026-12-08 | Una salida en fila no aparecía en «Muelles ahora» | La embarcación de la prueba estaba `SEIZED` y la fila solo muestra embarcaciones `ACTIVE` (comportamiento correcto) | Al probar a mano, usar una embarcación activa |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 
 ## Datos pendientes de confirmar en campo

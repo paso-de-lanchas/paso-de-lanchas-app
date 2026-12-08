@@ -106,7 +106,7 @@ export function SchedulePanel({
         </nav>
       )}
 
-      {/* Alerta de suspensión activa */}
+      {/* Alerta de suspensión activa (general para ambos muelles) */}
       {activeSuspension && (
         <div
           role="alert"
@@ -116,23 +116,18 @@ export function SchedulePanel({
             <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-heading text-base font-bold">
-                Servicio suspendido · Muelle {dockName}
+                Servicio suspendido · Ambos muelles
               </p>
               <p className="mt-0.5 text-sm">
                 {activeSuspension.reason} · desde {activeSuspension.startsAtLabel}. Los abordajes
-                están bloqueados y los pasajeros ven el aviso.
+                están bloqueados y los pasajeros ven el aviso. Se aplica a los dos muelles.
               </p>
             </div>
           </div>
 
           <form action={suspensionAction} className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="dockId" value={dockId} />
             <input type="hidden" name="suspended" value="false" />
-            <input
-              type="hidden"
-              name="reason"
-              value={`Condiciones normalizadas en Muelle ${dockName}`}
-            />
+            <input type="hidden" name="reason" value="Condiciones normalizadas en ambos muelles" />
             <button
               type="submit"
               disabled={isUpdatingSuspension}
@@ -144,27 +139,25 @@ export function SchedulePanel({
         </div>
       )}
 
-      {/* Alerta de servicio extraordinario activo */}
+      {/* Alerta de servicio extraordinario activo (general para ambos muelles) */}
       {activeExtraService && (
         <div className="bg-warning-bg text-warning-ink space-y-2.5 rounded-2xl border border-amber-300 p-4">
           <div className="flex items-start gap-2">
             <Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div>
-              <p className="text-sm font-bold">
-                Servicio extraordinario activo · Muelle {dockName}
-              </p>
+              <p className="text-sm font-bold">Servicio extraordinario activo · Ambos muelles</p>
               <p className="text-xs">
-                {activeExtraService.reason} · desde {activeExtraService.startsAtLabel}
+                {activeExtraService.reason} · desde {activeExtraService.startsAtLabel}. Se aplica a
+                los dos muelles.
               </p>
             </div>
           </div>
           <form action={extraAction}>
-            <input type="hidden" name="dockId" value={dockId} />
             <input type="hidden" name="enabled" value="false" />
             <input
               type="hidden"
               name="reason"
-              value={`Cierre de servicio extraordinario en Muelle ${dockName}`}
+              value="Cierre de servicio extraordinario en ambos muelles"
             />
             <button
               type="submit"
@@ -253,18 +246,16 @@ export function SchedulePanel({
         </form>
       </section>
 
-      {/* Suspensión por clima / emergencia */}
+      {/* Suspensión por clima / emergencia (general) */}
       {!activeSuspension && (
         <section
-          aria-label="Suspender servicio del muelle"
+          aria-label="Suspender servicio"
           className="border-line space-y-3 rounded-2xl border bg-white p-5 shadow-xs"
         >
           <div>
-            <h2 className="font-heading text-ink text-base font-bold">
-              Suspender servicio · Muelle {dockName}
-            </h2>
+            <h2 className="font-heading text-ink text-base font-bold">Suspender servicio</h2>
             <p className="text-ink-muted mt-0.5 text-xs">
-              Bloquea el abordaje en Muelle {dockName} y muestra una alerta automática a los
+              Se aplica a los dos muelles. Bloquea el abordaje y muestra una alerta automática a los
               pasajeros.
             </p>
           </div>
@@ -287,7 +278,6 @@ export function SchedulePanel({
           )}
 
           <form action={suspensionAction} className="space-y-3">
-            <input type="hidden" name="dockId" value={dockId} />
             <input type="hidden" name="suspended" value="true" />
             <div>
               <label htmlFor="suspension-reason" className="text-ink mb-1 block text-xs font-bold">
@@ -314,17 +304,15 @@ export function SchedulePanel({
         </section>
       )}
 
-      {/* Servicio extraordinario */}
+      {/* Servicio extraordinario (general) */}
       {!activeExtraService && (
         <section
           aria-label="Servicio extraordinario"
           className="border-line space-y-3 rounded-2xl border bg-white p-5 shadow-xs"
         >
-          <h2 className="font-heading text-ink text-base font-bold">
-            Servicio extraordinario · Muelle {dockName}
-          </h2>
+          <h2 className="font-heading text-ink text-base font-bold">Servicio extraordinario</h2>
           <p className="text-ink-muted text-xs">
-            Permite abrir salidas y abordar fuera del horario regular de Muelle {dockName}.
+            Se aplica a los dos muelles. Permite abrir salidas y abordar fuera del horario regular.
           </p>
 
           {extraState.status === "error" && extraState.message && (
@@ -345,7 +333,6 @@ export function SchedulePanel({
           )}
 
           <form action={extraAction} className="space-y-3">
-            <input type="hidden" name="dockId" value={dockId} />
             <input type="hidden" name="enabled" value="true" />
             <div>
               <label htmlFor="extra-reason" className="text-ink mb-1 block text-xs font-bold">

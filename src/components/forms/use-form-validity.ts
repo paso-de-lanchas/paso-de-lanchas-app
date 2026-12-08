@@ -23,10 +23,12 @@ function sameValidation(a: FormValidation, b: FormValidation): boolean {
 /**
  * Observa la validez HTML nativa de un `<form>` en vivo y explica qué falta.
  *
- * El cálculo se programa con `requestAnimationFrame` y nunca dentro del mismo evento `input`: si
+ * El cálculo se programa con `setTimeout(0)` y nunca dentro del mismo evento `input`: si
  * se actualizara el estado de forma síncrona, React volvería a dibujar el formulario **antes** de
  * procesar el `onChange` del campo y regresaría un campo controlado a su valor anterior (así se
- * perdía la tercera letra de las placas justo cuando el formulario pasaba a ser válido).
+ * perdía la tercera letra de las placas justo cuando el formulario pasaba a ser válido). No se usa
+ * `requestAnimationFrame` porque el navegador lo pausa en pestañas ocultas y el Enter llegaba con
+ * el botón aún deshabilitado.
  */
 export function useFormValidation(
   formRef: RefObject<HTMLFormElement | null>,
@@ -38,16 +40,16 @@ export function useFormValidation(
     const form = formRef.current;
     if (!form) return;
 
-    let rafId = 0;
+    let timerId = 0;
     const schedule = () => {
-      window.cancelAnimationFrame(rafId);
-      rafId = window.requestAnimationFrame(() => {
+      window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
         const next: FormValidation = {
           isValid: form.checkValidity(),
           issues: describeFormIssues(form),
         };
         setValidation((prev) => (sameValidation(prev, next) ? prev : next));
-      });
+      }, 0);
     };
 
     schedule();
@@ -57,7 +59,7 @@ export function useFormValidation(
     form.addEventListener("focusin", schedule);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
       form.removeEventListener("input", schedule);
       form.removeEventListener("change", schedule);
       form.removeEventListener("animationstart", schedule);

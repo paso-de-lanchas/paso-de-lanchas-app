@@ -1,3 +1,5 @@
+import type { ServiceHourWindow, ServiceOverrideWindow } from "@/domain/schedule/service-hours";
+
 export type VesselKindCode = "BOAT" | "FERRY";
 export type BoardingDepartureStatusCode = "BOARDING" | "BOARDING_CLOSED";
 export type FareCategoryCode = "GENERAL" | "STUDENT" | "INAPAM" | "PEDESTRIAN" | "VEHICLE";
@@ -34,11 +36,35 @@ export interface ActiveInboundDepartureRow {
   departedAt: Date | null;
 }
 
+export interface ActiveQueuedDepartureRow {
+  id: string;
+  originDockId: string;
+  queuePosition: number;
+  vesselCode: string;
+  vesselName: string;
+  vesselKind: VesselKindCode;
+  vesselColor: string | null;
+  passengerCapacity: number;
+  arrivalConfirmedAt: Date | null;
+}
+
+export interface DockServiceHourSnapshotRow extends ServiceHourWindow {
+  dockId: string;
+}
+
+export interface DockServiceOverrideSnapshotRow extends ServiceOverrideWindow {
+  dockId: string;
+}
+
 export interface DocksLiveSnapshot {
   docks: DockBasicInfo[];
   boardingDepartures: ActiveBoardingDepartureRow[];
+  queuedDepartures?: ActiveQueuedDepartureRow[];
   inboundDepartures: ActiveInboundDepartureRow[];
   crossingMinutes: number;
+  maxBoardingMinutes?: number;
+  serviceHours?: DockServiceHourSnapshotRow[];
+  activeOverrides?: DockServiceOverrideSnapshotRow[];
 }
 
 export interface DockServiceHourRow {
@@ -79,7 +105,7 @@ export interface PaginatedTripsResult {
 }
 
 export interface PassengerInfoRepository {
-  getDocksLiveSnapshot(): Promise<DocksLiveSnapshot>;
+  getDocksLiveSnapshot(now?: Date): Promise<DocksLiveSnapshot>;
   getServiceHours(): Promise<DockServiceHourRow[]>;
   getCurrentFares(at: Date): Promise<CurrentFareRow[]>;
   listPassengerTrips(

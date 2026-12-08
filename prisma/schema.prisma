@@ -192,6 +192,25 @@ enum OverrideType {
   @@map("override_type")
 }
 
+/// Qué pide un muelle al otro (ADR 0006): suspender, reanudar o activar/quitar servicio extraordinario.
+enum ServiceRequestKind {
+  SUSPEND
+  RESUME
+  EXTRA_ON
+  EXTRA_OFF
+
+  @@map("service_request_kind")
+}
+
+enum ServiceRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+
+  @@map("service_request_status")
+}
+
 enum AnnouncementIcon {
   INFO
   RAIN
@@ -265,9 +284,11 @@ model User {
   waitlistAsPassenger        WaitlistEntry[]       @relation("WaitlistPassenger")
   waitlistCreated            WaitlistEntry[]       @relation("WaitlistCreator")
 
-  faresCreated         Fare[]
-  serviceOverrides     DockServiceOverride[]
-  announcementsCreated Announcement[]
+  faresCreated            Fare[]
+  serviceOverrides        DockServiceOverride[]
+  serviceRequestsMade     DockServiceRequest[]  @relation("ServiceRequestRequester")
+  serviceRequestsAnswered DockServiceRequest[]  @relation("ServiceRequestResponder")
+  announcementsCreated    Announcement[]
 
   @@index([role, status])
   @@map("users")
@@ -409,6 +430,31 @@ model DockServiceOverride {
 
   @@index([dockId, startsAt])
   @@map("dock_service_overrides")
+}
+
+/// Solicitud de un admin de muelle para suspender/reanudar o activar/quitar servicio extraordinario.
+/// Solo se aplica (a ambos muelles) cuando el admin del otro muelle la acepta (ADR 0006).
+model DockServiceRequest {
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind             ServiceRequestKind
+  reason           String               @db.VarChar(300)
+  extraEndsAt      DateTime?            @map("extra_ends_at") @db.Timestamptz(6)
+  requestingDockId String               @map("requesting_dock_id") @db.Uuid
+  targetDockId     String               @map("target_dock_id") @db.Uuid
+  requestedById    String               @map("requested_by") @db.Uuid
+  status           ServiceRequestStatus @default(PENDING)
+  respondedById    String?              @map("responded_by") @db.Uuid
+  respondedAt      DateTime?            @map("responded_at") @db.Timestamptz(6)
+  responseReason   String?              @map("response_reason") @db.VarChar(300)
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  requestingDock Dock  @relation("ServiceRequestFromDock", fields: [requestingDockId], references: [id], onDelete: Cascade)
+  targetDock     Dock  @relation("ServiceRequestToDock", fields: [targetDockId], references: [id], onDelete: Cascade)
+  requestedBy    User  @relation("ServiceRequestRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  respondedBy    User? @relation("ServiceRequestResponder", fields: [respondedById], references: [id], onDelete: Restrict)
+
+  @@index([targetDockId, status])
+  @@map("dock_service_requests")
 }
 
 model Announcement {
@@ -630,15 +676,17 @@ model Dock {
   latitude  Decimal @db.Decimal(9, 6)
   longitude Decimal @db.Decimal(9, 6)
 
-  admins           User[]
-  devices          AuthorizedDevice[]
-  cashShifts       CashShift[]
-  departuresOrigin Departure[]           @relation("DepartureOrigin")
-  departuresDest   Departure[]           @relation("DepartureDestination")
-  waitlist         WaitlistEntry[]
-  serviceHours     ServiceHour[]
-  serviceOverrides DockServiceOverride[]
-  announcements    Announcement[]
+  admins                  User[]
+  devices                 AuthorizedDevice[]
+  cashShifts              CashShift[]
+  departuresOrigin        Departure[]           @relation("DepartureOrigin")
+  departuresDest          Departure[]           @relation("DepartureDestination")
+  waitlist                WaitlistEntry[]
+  serviceHours            ServiceHour[]
+  serviceOverrides        DockServiceOverride[]
+  announcements           Announcement[]
+  serviceRequestsSent     DockServiceRequest[]  @relation("ServiceRequestFromDock")
+  serviceRequestsReceived DockServiceRequest[]  @relation("ServiceRequestToDock")
 
   @@map("docks")
 }

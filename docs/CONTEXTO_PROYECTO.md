@@ -521,3 +521,9 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Placas:** se corrigió la letra que se perdía al teclear; el botón deshabilitado ahora dice exactamente qué falta o qué carácter no se permite.
 - **Seguridad de formularios:** revisadas las 23 Server Actions y rutas API: todas validan con Zod en el caso de uso, no hay SQL crudo inseguro y las redirecciones del login solo aceptan rutas internas. Se agregó lista blanca de caracteres a marca y modelo, y validación de texto seguro a la etiqueta de la lista de espera.
 - **Mapa ampliado** también para administrador y superadministrador.
+
+### 2026-12-08 — Servicio entre muelles, salida cancelada y fila del pasajero (parte 2, ADR 0006)
+- **Suspensión y servicio extraordinario de común acuerdo:** el administrador de un muelle ya no puede dejar un muelle abierto y el otro cerrado. Envía una solicitud al otro muelle; si el otro administrador la acepta, el cambio se aplica a los dos muelles; si la rechaza (con motivo), no cambia nada. Solo puede haber una solicitud pendiente por muelle.
+- **Superadministrador:** suspende, reanuda o abre servicio extraordinario para todo el cruce de una vez; las solicitudes pendientes del mismo tipo quedan resueltas.
+- **Salida cancelada:** la embarcación queda sin ninguna salida activa en ningún muelle; el chofer ve el aviso y vuelve a declarar en qué muelle está (decisión del PO: el chofer puede haber quedado en el otro muelle).
+- **Fila para el pasajero:** «Muelles ahora» muestra, por muelle y tipo, las embarcaciones en fila con su hora estimada de salida (según el ritmo de la que aborda o `max_boarding_minutes`), o «Servicio cerrado/suspendido».

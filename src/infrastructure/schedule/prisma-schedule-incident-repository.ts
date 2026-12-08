@@ -4,6 +4,7 @@ import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
 import type { AuditEntry } from "@/application/shared/ports";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
+import { closeActiveOverridesInTx } from "@/infrastructure/schedule/apply-service-override";
 import { DEFAULT_MAX_BOARDING_MINUTES } from "@/domain/schedule/boarding-timeout";
 import type { ServiceHourWindow, ServiceOverrideType } from "@/domain/schedule/service-hours";
 import type {
@@ -438,18 +439,11 @@ export class PrismaScheduleIncidentRepository implements ScheduleRepository, Inc
     type: ServiceOverrideType;
     endedAt: Date;
   }): Promise<number> {
-    const res = await this.prisma.dockServiceOverride.updateMany({
-      where: {
-        dockId: params.dockId,
-        type: params.type,
-        startsAt: { lte: params.endedAt },
-        OR: [{ endsAt: null }, { endsAt: { gt: params.endedAt } }],
-      },
-      data: {
-        endsAt: params.endedAt,
-      },
+    return closeActiveOverridesInTx(this.prisma, {
+      dockIds: [params.dockId],
+      type: params.type,
+      endedAt: params.endedAt,
     });
-    return res.count;
   }
 
   async getMaxBoardingMinutes(): Promise<number> {

@@ -66,12 +66,16 @@ async function AnnouncementsAndScheduleContent({ searchParams }: SuperadminAnnou
   const selectedDockId = selectedDock?.id ?? null;
   const selectedDockName = selectedDock?.name ?? null;
 
-  const [serviceHours, activeOverrides] = selectedDockId
-    ? await Promise.all([
-        scheduleRepo.listServiceHoursByDock(selectedDockId),
-        scheduleRepo.listActiveOverridesByDock(selectedDockId, now),
-      ])
-    : [[], []];
+  const [serviceHours, activeOverrides] = await Promise.all([
+    selectedDockId ? scheduleRepo.listServiceHoursByDock(selectedDockId) : Promise.resolve([]),
+    prisma.dockServiceOverride.findMany({
+      where: {
+        startsAt: { lte: now },
+        OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+      },
+      orderBy: { startsAt: "desc" },
+    }),
+  ]);
 
   const hoursMap = new Map(serviceHours.map((h) => [h.weekday, h]));
   const days: ServiceHourDayView[] = WEEKDAY_ORDER.map((item) => {

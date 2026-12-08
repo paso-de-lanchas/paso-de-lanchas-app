@@ -55,6 +55,10 @@ export interface DriverVesselView {
   canStart: boolean;
   canFinish: boolean;
   departure: DriverVesselDepartureView | null;
+  lastCancelledDeparture: {
+    originDockName: string;
+    cancelReason: string;
+  } | null;
 }
 
 export interface DriverTodayTripView {
@@ -121,6 +125,7 @@ export function toDriverVesselView(vessel: MyVessel): DriverVesselView {
           vehicleCapacities: vessel.departure.vehicleCapacities,
         }
       : null,
+    lastCancelledDeparture: vessel.lastCancelledDeparture ?? null,
   };
 }
 
