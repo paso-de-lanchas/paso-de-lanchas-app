@@ -5,11 +5,12 @@ import {
   isValidPlate,
   normalizePlate,
   VEHICLE_BRAND_MAX_LENGTH,
-  VEHICLE_COLOR_MAX_LENGTH,
   VEHICLE_MODEL_MAX_LENGTH,
   VEHICLE_PLATE_MAX_LENGTH,
   VEHICLE_PLATE_MIN_LENGTH,
 } from "@/domain/vehicles/vehicle";
+import { productNameSchema } from "@/domain/shared/validators";
+import { isColorOption } from "@/domain/vehicles/vehicle-appearance";
 
 export const vehicleSchema = z.object({
   vehicleTypeId: z
@@ -18,30 +19,23 @@ export const vehicleSchema = z.object({
     .refine((value) => Number.isInteger(value) && value > 0, {
       message: "Selecciona un tipo de vehículo.",
     }),
-  brand: z
-    .string({ error: "La marca es obligatoria." })
-    .trim()
-    .min(1, "La marca es obligatoria.")
-    .max(
-      VEHICLE_BRAND_MAX_LENGTH,
-      `La marca no puede exceder ${VEHICLE_BRAND_MAX_LENGTH} caracteres.`,
-    ),
-  model: z
-    .string({ error: "El modelo es obligatorio." })
-    .trim()
-    .min(1, "El modelo es obligatorio.")
-    .max(
-      VEHICLE_MODEL_MAX_LENGTH,
-      `El modelo no puede exceder ${VEHICLE_MODEL_MAX_LENGTH} caracteres.`,
-    ),
+  brand: productNameSchema({
+    max: VEHICLE_BRAND_MAX_LENGTH,
+    requiredMessage: "La marca es obligatoria.",
+    tooLongMessage: `La marca no puede exceder ${VEHICLE_BRAND_MAX_LENGTH} caracteres.`,
+    unsafeMessage: "La marca solo admite letras, números, espacios y . - ' & / +",
+  }),
+  model: productNameSchema({
+    max: VEHICLE_MODEL_MAX_LENGTH,
+    requiredMessage: "El modelo es obligatorio.",
+    tooLongMessage: `El modelo no puede exceder ${VEHICLE_MODEL_MAX_LENGTH} caracteres.`,
+    unsafeMessage: "El modelo solo admite letras, números, espacios y . - ' & / +",
+  }),
   color: z
     .string({ error: "El color es obligatorio." })
     .trim()
     .min(1, "El color es obligatorio.")
-    .max(
-      VEHICLE_COLOR_MAX_LENGTH,
-      `El color no puede exceder ${VEHICLE_COLOR_MAX_LENGTH} caracteres.`,
-    ),
+    .refine(isColorOption, "Elige un color de la lista."),
   plate: z
     .string({ error: "Las placas son obligatorias." })
     .transform((value) => normalizePlate(value))

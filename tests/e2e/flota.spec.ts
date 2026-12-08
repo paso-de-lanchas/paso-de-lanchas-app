@@ -34,7 +34,7 @@ test("el superadmin registra una nueva embarcación y cambia su estado a manteni
   await page.getByLabel(/Matrícula/i).fill(registration);
   await page.getByLabel(/Nombre de la embarcación/i).fill(name);
   await page.getByLabel(/Capacidad de pasajeros/i).fill("40");
-  await page.getByLabel(/Color/i).fill("Azul marino");
+  await page.getByLabel(/Color/i).selectOption("Azul marino");
   await page.getByRole("button", { name: "Registrar embarcación" }).click();
 
   // 3. Verificar que aparece en la lista de flota y abrir su detalle

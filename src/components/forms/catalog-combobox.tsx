@@ -22,6 +22,9 @@ export interface CatalogComboboxProps {
   otherLabel: string;
   placeholder: string;
   maxLength?: number;
+  /** Patrón HTML y su explicación (se muestra como motivo si no se cumple). */
+  pattern?: string;
+  title?: string;
   required?: boolean;
   invalid?: boolean;
   describedBy?: string;
@@ -40,6 +43,8 @@ export function CatalogCombobox({
   otherLabel,
   placeholder,
   maxLength = 40,
+  pattern,
+  title,
   required = false,
   invalid = false,
   describedBy,
@@ -161,6 +166,8 @@ export function CatalogCombobox({
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
         maxLength={maxLength}
+        pattern={pattern}
+        title={title}
         required={required}
         aria-invalid={invalid}
         aria-describedby={describedBy}

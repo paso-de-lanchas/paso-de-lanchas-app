@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useState, useTransition } from "react";
 
+import { ImageFileInput } from "@/components/forms/image-file-input";
 import type { AssignableVessel } from "@/application/drivers/ports";
 import { PhoneInput } from "@/components/forms/phone-input";
 import { resolveDisplayPhotoSrc } from "@/domain/files/image-validation";
@@ -92,8 +93,7 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
   );
   const displayPhotoSrc = selectedPreviewUrl ?? savedPhotoSrc;
 
-  function handlePhotoFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  function handlePhotoFileChange(file: File | null) {
     if (selectedPreviewUrl) {
       URL.revokeObjectURL(selectedPreviewUrl);
     }
@@ -163,17 +163,16 @@ export function DriverDetailClient({ driver, vessels }: DriverDetailClientProps)
                 {photoState.success}
               </p>
             ) : null}
-            <input
+            <ImageFileInput
               id="driver-photo"
               name="photo"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={handlePhotoFileChange}
+              onFileReady={handlePhotoFileChange}
               aria-describedby="driver-photo-hint"
               className="border-line-strong text-ink file:bg-brand/10 file:text-brand hover:file:bg-brand/20 block w-full cursor-pointer rounded-xl border bg-white px-3 py-2 text-xs file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:px-2.5 file:py-1 file:text-xs file:font-semibold"
             />
             <p id="driver-photo-hint" className="text-ink-muted text-[11px]">
-              JPEG, PNG o WebP (máximo 5 MB). Se guarda de forma privada.
+              JPEG, PNG o WebP de hasta 5 MB (las fotos grandes se reducen solas). Se guarda de
+              forma privada.
             </p>
             <div className="flex flex-wrap gap-2">
               <button

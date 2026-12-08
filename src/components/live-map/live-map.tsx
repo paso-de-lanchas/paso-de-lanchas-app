@@ -181,6 +181,7 @@ export function LiveMap({
   embedded = false,
   layout = "stack",
   inModal = false,
+  expandable,
   externalData,
   externalOffline,
 }: {
@@ -192,11 +193,14 @@ export function LiveMap({
   layout?: "stack" | "sidebar";
   /** true cuando se monta dentro del modal ampliado (ocupa todo el alto disponible). */
   inModal?: boolean;
+  /** Muestra el botón "Ampliar mapa" (por defecto solo en el mapa incrustado del pasajero). */
+  expandable?: boolean;
   /** Datos compartidos desde el mapa padre para evitar consultas duplicadas en el modal. */
   externalData?: LiveMapData;
   /** Estado sin conexión compartido desde el mapa padre cuando `externalData` está presente. */
   externalOffline?: boolean;
 }) {
+  const canExpand = (expandable ?? embedded) && !inModal;
   const [polledData, setPolledData] = useState(initial);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
@@ -509,7 +513,7 @@ export function LiveMap({
           </div>
 
           {/* Botón "Ampliar mapa" en el mapa incrustado */}
-          {embedded && !inModal && (
+          {canExpand && (
             <button
               ref={expandButtonRef}
               type="button"
@@ -755,7 +759,7 @@ export function LiveMap({
         </>
       )}
 
-      {embedded && !inModal && (
+      {canExpand && (
         <dialog
           ref={dialogRef}
           aria-labelledby={modalTitleId}
@@ -768,7 +772,11 @@ export function LiveMap({
               setExpanded(false);
             }
           }}
-          className="map-modal-dialog border-line text-ink m-auto h-[80dvh] w-[min(92vw,960px)] max-w-none overflow-hidden rounded-2xl border bg-white p-0 shadow-2xl open:flex open:flex-col"
+          className={`map-modal-dialog border-line text-ink m-auto max-w-none overflow-hidden rounded-2xl border bg-white p-0 shadow-2xl open:flex open:flex-col ${
+            layout === "sidebar"
+              ? "h-[90dvh] w-[min(96vw,1400px)]"
+              : "h-[80dvh] w-[min(92vw,960px)]"
+          }`}
         >
           <div className="border-line flex items-center justify-between gap-3 border-b px-4 py-3">
             <div className="min-w-0">

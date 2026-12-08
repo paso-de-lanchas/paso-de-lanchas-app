@@ -13,7 +13,7 @@ import {
   SubmitButton,
 } from "@/components/form-fields";
 import { PasswordInput } from "@/components/forms/password-input";
-import { useFormValidity } from "@/components/forms/use-form-validity";
+import { useFormValidation } from "@/components/forms/use-form-validity";
 import { EMAIL_INPUT_PROPS } from "@/domain/shared/input-limits";
 import { clearOfflineData } from "@/lib/offline-storage";
 
@@ -38,7 +38,7 @@ export function LoginForm() {
       : null;
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
   const formRef = useRef<HTMLFormElement>(null);
-  const isValid = useFormValidity(formRef, state);
+  const { isValid, issues } = useFormValidation(formRef, state);
 
   return (
     <form ref={formRef} action={formAction} className="flex w-full flex-col gap-5">
@@ -126,7 +126,7 @@ export function LoginForm() {
 
       <FormAlert message={state.error} tone={state.tone} />
 
-      <SubmitButton pending={pending} pendingLabel="Entrando…" disabled={!isValid}>
+      <SubmitButton pending={pending} pendingLabel="Entrando…" disabled={!isValid} issues={issues}>
         Iniciar sesión
       </SubmitButton>
 

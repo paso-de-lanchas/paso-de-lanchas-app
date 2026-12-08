@@ -259,7 +259,7 @@ describe("vehicles application use cases", () => {
       vehicleTypeId: 3,
       brand: "Nissan",
       model: "NP300",
-      color: "Plata",
+      color: "Gris plata",
       plate: "zzz-9999",
       photoUrl: "https://ejemplo.test/np300.jpg",
     });

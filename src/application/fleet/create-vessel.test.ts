@@ -39,7 +39,7 @@ describe("createCreateVessel", () => {
       name: "Transbordador Allende",
       kind: "FERRY",
       registration: "ver-501",
-      color: "Blanco y azul",
+      color: "Blanco",
       photoUrl: "",
       passengerCapacity: 150,
       vehicleCapacities: [

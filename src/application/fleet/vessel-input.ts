@@ -5,7 +5,6 @@ import { VEHICLE_SPACES } from "@/domain/fleet/vehicle-space";
 import { VESSEL_KINDS, VESSEL_STATUSES } from "@/domain/fleet/vessel";
 import {
   VESSEL_CODE_MAX_LENGTH,
-  VESSEL_COLOR_MAX_LENGTH,
   VESSEL_NAME_MAX_LENGTH,
   VESSEL_PASSENGER_CAPACITY_MAX,
   VESSEL_PASSENGER_CAPACITY_MIN,
@@ -14,6 +13,7 @@ import {
   VESSEL_VEHICLE_CAPACITY_MIN,
 } from "@/domain/shared/input-limits";
 import { shortTextSchema } from "@/domain/shared/validators";
+import { isColorOption } from "@/domain/vehicles/vehicle-appearance";
 
 export const vehicleCapacitySchema = z.object({
   space: z.enum(VEHICLE_SPACES),
@@ -51,10 +51,7 @@ export const vesselFormSchema = z.object({
     .union([z.string(), z.null(), z.undefined()])
     .optional()
     .transform((value) => (typeof value === "string" ? value.trim() : ""))
-    .refine(
-      (value) => value === "" || value.length <= VESSEL_COLOR_MAX_LENGTH,
-      `El color no puede exceder ${VESSEL_COLOR_MAX_LENGTH} caracteres.`,
-    )
+    .refine((value) => value === "" || isColorOption(value), "Elige un color de la lista.")
     .transform((value) => (value === "" ? null : value)),
   photoUrl: z
     .union([z.string(), z.null(), z.undefined()])

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 
+import { ImageFileInput } from "@/components/forms/image-file-input";
 import type { ActiveVehicleType } from "@/application/vehicles/ports";
 import {
   FieldError,
@@ -12,15 +13,18 @@ import {
   SubmitButton,
 } from "@/components/form-fields";
 import { CatalogCombobox } from "@/components/forms/catalog-combobox";
-import { useFormValidity } from "@/components/forms/use-form-validity";
+import { ColorSelect } from "@/components/forms/color-select";
+import { useFormValidation } from "@/components/forms/use-form-validity";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import {
   PLATE_INPUT_PROPS,
   VEHICLE_BRAND_INPUT_PROPS,
-  VEHICLE_COLOR_INPUT_PROPS,
   VEHICLE_MODEL_INPUT_PROPS,
 } from "@/domain/shared/input-limits";
-import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
+import {
+  canonicalColorOption,
+  vehicleKindFromTypeName,
+} from "@/domain/vehicles/vehicle-appearance";
 import { bodyStyleFor, listBrands, listModels } from "@/domain/vehicles/vehicle-catalog";
 
 import {
@@ -59,11 +63,14 @@ export function VehicleForm({
   const [selectedTypeId, setSelectedTypeId] = useState(defaultTypeId);
   const [brand, setBrand] = useState(initialValues?.brand ?? "");
   const [model, setModel] = useState(initialValues?.model ?? "");
-  const [color, setColor] = useState(initialValues?.color ?? "");
+  const [color, setColor] = useState<string>(canonicalColorOption(initialValues?.color));
   const [plate, setPlate] = useState(initialValues?.plate ?? "");
   const [photoLoadFailed, setPhotoLoadFailed] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const isValid = useFormValidity(formRef, `${selectedTypeId}|${brand}|${model}|${color}|${plate}`);
+  const { isValid, issues } = useFormValidation(
+    formRef,
+    `${selectedTypeId}|${brand}|${model}|${color}|${plate}`,
+  );
 
   const selectedType =
     vehicleTypes.find((type) => String(type.id) === selectedTypeId) ?? vehicleTypes[0] ?? null;
@@ -177,7 +184,7 @@ export function VehicleForm({
             options={brandOptions}
             otherLabel="Otra marca"
             placeholder={brandPlaceholder}
-            maxLength={VEHICLE_BRAND_INPUT_PROPS.maxLength}
+            {...VEHICLE_BRAND_INPUT_PROPS}
             required
             invalid={!!errors.brand}
             describedBy={errors.brand ? "brand-error" : undefined}
@@ -197,7 +204,7 @@ export function VehicleForm({
             options={modelOptions}
             otherLabel="Otro modelo"
             placeholder={modelPlaceholder}
-            maxLength={VEHICLE_MODEL_INPUT_PROPS.maxLength}
+            {...VEHICLE_MODEL_INPUT_PROPS}
             required
             invalid={!!errors.model}
             describedBy={errors.model ? "model-error" : undefined}
@@ -209,17 +216,15 @@ export function VehicleForm({
           <label htmlFor="color" className={labelClass}>
             Color
           </label>
-          <input
+          <ColorSelect
             id="color"
             name="color"
-            {...VEHICLE_COLOR_INPUT_PROPS}
             value={color}
-            onChange={(event) => setColor(event.target.value)}
-            placeholder="Ej. Blanco"
+            onChange={setColor}
             required
-            aria-invalid={!!errors.color}
-            aria-describedby={errors.color ? "color-error" : undefined}
-            className={inputClass}
+            size="lg"
+            invalid={!!errors.color}
+            describedBy={errors.color ? "color-error" : undefined}
           />
           <FieldError id="color-error" message={errors.color} />
         </div>
@@ -275,16 +280,15 @@ export function VehicleForm({
             </label>
           </div>
         )}
-        <input
+        <ImageFileInput
           id="photo"
           name="photo"
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/*"
           aria-describedby="photo-help"
           className="border-line-strong text-ink file:bg-brand/10 file:text-brand hover:file:bg-brand/20 block w-full cursor-pointer rounded-xl border bg-white px-3 py-2 text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:px-3 file:py-1.5 file:text-xs file:font-bold"
         />
         <p id="photo-help" className="text-ink-muted text-xs">
-          Sube una foto desde tu cámara o galería (JPEG, PNG o WebP, máximo 5 MB).
+          Sube una foto desde tu cámara o galería (JPEG, PNG o WebP, hasta 5 MB; las fotos grandes
+          se reducen solas).
         </p>
       </div>
 
@@ -295,6 +299,7 @@ export function VehicleForm({
           pending={isPending}
           pendingLabel={mode === "edit" ? "Guardando cambios…" : "Guardando vehículo…"}
           disabled={!isValid}
+          issues={issues}
         >
           {mode === "edit" ? "Guardar cambios" : "Guardar vehículo"}
         </SubmitButton>

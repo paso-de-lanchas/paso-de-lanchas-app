@@ -32,11 +32,14 @@ export function SubmitButton({
   pending,
   pendingLabel,
   disabled,
+  issues,
   children,
 }: {
   pending: boolean;
   pendingLabel: string;
   disabled?: boolean;
+  /** Motivos por los que el botón está deshabilitado (de `useFormValidation`). */
+  issues?: readonly string[];
   children: React.ReactNode;
 }) {
   const helpId = useId();
@@ -55,11 +58,21 @@ export function SubmitButton({
         {pending && <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />}
         {pending ? pendingLabel : children}
       </BoatButton>
-      {isInvalidDisabled && (
-        <p id={helpId} className="text-ink-muted text-center text-xs">
-          Completa los campos obligatorios para continuar.
-        </p>
-      )}
+      {isInvalidDisabled &&
+        (issues && issues.length > 0 ? (
+          <div id={helpId} className="text-ink-muted text-xs" aria-live="polite">
+            <p className="text-center">Para continuar:</p>
+            <ul className="mx-auto mt-1 flex max-w-sm list-disc flex-col gap-0.5 pl-5">
+              {issues.map((issue) => (
+                <li key={issue}>{issue}</li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p id={helpId} className="text-ink-muted text-center text-xs">
+            Completa los campos obligatorios para continuar.
+          </p>
+        ))}
     </div>
   );
 }

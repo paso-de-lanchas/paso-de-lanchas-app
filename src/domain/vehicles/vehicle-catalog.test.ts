@@ -106,3 +106,18 @@ describe("bodyStyleFor", () => {
     expect(bodyStyleFor({ kind: "CAR", brand: null, model: null })).toBe("SEDAN");
   });
 });
+
+describe("catálogo y lista blanca de marca/modelo", () => {
+  it("todas las marcas y modelos del catálogo pasan productNameSchema", async () => {
+    const { productNameSchema } = await import("@/domain/shared/validators");
+    const schema = productNameSchema({ max: 40 });
+    for (const kind of ["CAR", "PICKUP", "MOTORCYCLE", "BICYCLE"] as const) {
+      for (const brand of listBrands(kind)) {
+        expect(schema.safeParse(brand).success, brand).toBe(true);
+        for (const model of listModels(kind, brand)) {
+          expect(schema.safeParse(model).success, `${brand} ${model}`).toBe(true);
+        }
+      }
+    }
+  });
+});

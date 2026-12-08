@@ -18,7 +18,7 @@ interface StaffLiveMapViewProps {
 async function StaffLiveMapContent({ role }: { role: "ADMIN" | "SUPERADMIN" }) {
   await requireRole(role);
   const initial = await createGetLiveMap({ repo: createPrismaLiveMapRepository() })();
-  return <LiveMap initial={initial} showOccupancy layout="sidebar" />;
+  return <LiveMap initial={initial} showOccupancy layout="sidebar" expandable />;
 }
 
 /** Vista compartida del mapa en vivo para personal (admin y superadmin), con ocupación y alertas (RF-081). */

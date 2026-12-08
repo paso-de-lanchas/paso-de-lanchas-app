@@ -2,6 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 
+import { ImageFileInput } from "@/components/forms/image-file-input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   type DiscountRequest,
@@ -159,13 +160,11 @@ export function DiscountForm({ passengerName, latestRequest }: DiscountFormProps
             <label htmlFor="credentialPhoto" className="text-ink block text-xs font-bold">
               Fotografía de credencial vigente (JPG, PNG o WebP, máx. 5 MB)
             </label>
-            <input
+            <ImageFileInput
               id="credentialPhoto"
               name="credentialPhoto"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
               required
-              onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
+              onFileReady={(file) => setFileName(file?.name ?? "")}
               className="text-ink block w-full cursor-pointer rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs"
             />
             {fileName && <p className="text-ink-muted text-[11px]">Archivo: {fileName}</p>}
@@ -212,13 +211,11 @@ export function DiscountForm({ passengerName, latestRequest }: DiscountFormProps
               <label htmlFor="replaceCredentialPhoto" className="text-ink block text-xs font-bold">
                 Cambiar fotografía de credencial (JPG, PNG o WebP, máx. 5 MB)
               </label>
-              <input
+              <ImageFileInput
                 id="replaceCredentialPhoto"
                 name="credentialPhoto"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
                 required
-                onChange={(e) => setReplaceFileName(e.target.files?.[0]?.name ?? "")}
+                onFileReady={(file) => setReplaceFileName(file?.name ?? "")}
                 className="text-ink block w-full cursor-pointer rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs"
               />
               {replaceFileName && (

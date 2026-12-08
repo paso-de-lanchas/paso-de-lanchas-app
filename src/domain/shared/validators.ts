@@ -226,6 +226,16 @@ export function shortTextSchema(options: TextValidatorOptions) {
     });
 }
 
+/** Letras (con acentos), números, espacios y los signos `. - ' & / +` (marcas, modelos, nombres de producto). */
+const PRODUCT_NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} .'&/+-]*$/u;
+
+/** Marca o modelo de un vehículo: lista blanca de caracteres, sin HTML ni símbolos raros. */
+export function productNameSchema(options: TextValidatorOptions) {
+  return shortTextSchema(options).refine((value) => PRODUCT_NAME_PATTERN.test(value), {
+    message: options.unsafeMessage ?? "Usa solo letras, números, espacios y los signos . - ' & / +",
+  });
+}
+
 /** Texto libre largo (mensajes de avisos, notas): permite saltos de línea, sin control ni HTML. */
 export function longTextSchema(options: TextValidatorOptions) {
   const min = options.min ?? 1;

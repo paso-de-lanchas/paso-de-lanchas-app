@@ -13,7 +13,7 @@ import {
   SubmitButton,
   SuccessBox,
 } from "@/components/form-fields";
-import { useFormValidity } from "@/components/forms/use-form-validity";
+import { useFormValidation } from "@/components/forms/use-form-validity";
 
 import { resetPasswordAction, type ResetState } from "../actions";
 
@@ -23,7 +23,7 @@ export function ResetForm({ token }: { token: string }) {
     {},
   );
   const formRef = useRef<HTMLFormElement>(null);
-  const isValid = useFormValidity(formRef, state);
+  const { isValid, issues } = useFormValidation(formRef, state);
   const errors = state.fieldErrors ?? {};
 
   if (state.done) {
@@ -67,7 +67,7 @@ export function ResetForm({ token }: { token: string }) {
           </Link>
         </div>
       )}
-      <SubmitButton pending={pending} pendingLabel="Guardando…" disabled={!isValid}>
+      <SubmitButton pending={pending} pendingLabel="Guardando…" disabled={!isValid} issues={issues}>
         Guardar contraseña
       </SubmitButton>
     </form>

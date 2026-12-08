@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { DomainError } from "@/domain/shared/domain-error";
+import { shortTextSchema } from "@/domain/shared/validators";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
 import type { DepartureRepository, WaitlistEntryRecord } from "./ports";
 
 const addToWaitlistSchema = z.object({
   dockId: z.string().trim().min(1),
   passengerId: z.string().trim().min(1).nullable().optional(),
-  label: z.string().trim().min(1).max(80).nullable().optional(),
+  label: shortTextSchema({ max: 80 }).nullable().optional(),
   actorUserId: z.string().trim().min(1),
   actorDockId: z.string().trim().min(1).nullable().optional(),
 });

@@ -18,7 +18,7 @@ import {
   SuccessBox,
 } from "@/components/form-fields";
 import { PhoneInput } from "@/components/forms/phone-input";
-import { useFormValidity } from "@/components/forms/use-form-validity";
+import { useFormValidation } from "@/components/forms/use-form-validity";
 import { EMAIL_INPUT_PROPS, PERSON_NAME_INPUT_PROPS } from "@/domain/shared/input-limits";
 
 import { registerAction, type RegisterState } from "./actions";
@@ -26,7 +26,7 @@ import { registerAction, type RegisterState } from "./actions";
 export function RegisterForm() {
   const [state, formAction, pending] = useActionState<RegisterState, FormData>(registerAction, {});
   const formRef = useRef<HTMLFormElement>(null);
-  const isValid = useFormValidity(formRef, state);
+  const { isValid, issues } = useFormValidation(formRef, state);
   const errors = state.fieldErrors ?? {};
 
   if (state.sentTo) {
@@ -138,7 +138,12 @@ export function RegisterForm() {
 
       {state.error && !state.fieldErrors && <FormAlert message={state.error} />}
 
-      <SubmitButton pending={pending} pendingLabel="Creando tu cuenta…" disabled={!isValid}>
+      <SubmitButton
+        pending={pending}
+        pendingLabel="Creando tu cuenta…"
+        disabled={!isValid}
+        issues={issues}
+      >
         Crear cuenta
       </SubmitButton>
 
