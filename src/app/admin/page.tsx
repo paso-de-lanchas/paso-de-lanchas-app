@@ -62,6 +62,7 @@ async function AdminDashboardContent() {
     board,
     maxTripMinutes,
     announcements,
+    pendingServiceRequestsCount,
   ] = await Promise.all([
     post.dockId
       ? prisma.dock.findUnique({ where: { id: post.dockId }, select: { id: true, name: true } })
@@ -86,6 +87,11 @@ async function AdminDashboardContent() {
       take: 4,
       select: { id: true, title: true, message: true, dockId: true },
     }),
+    post.dockId
+      ? prisma.dockServiceRequest.count({
+          where: { targetDockId: post.dockId, status: "PENDING" },
+        })
+      : 0,
   ]);
 
   const boarding = boatBoarding ?? ferryBoarding;
@@ -107,7 +113,19 @@ async function AdminDashboardContent() {
     (d) =>
       (d.status === "BOARDING" || d.status === "BOARDING_CLOSED") && d.startRequestedAt !== null,
   ).length;
-  const pendingConfirmationsCount = pendingArrivalsCount + pendingStartsCount;
+  const pendingConfirmationsCount =
+    pendingArrivalsCount + pendingStartsCount + pendingServiceRequestsCount;
+  const pendingSummaryParts = [
+    pendingArrivalsCount > 0
+      ? `${pendingArrivalsCount} ${pendingArrivalsCount === 1 ? "llegada" : "llegadas"}`
+      : null,
+    pendingStartsCount > 0
+      ? `${pendingStartsCount} ${pendingStartsCount === 1 ? "solicitud de salida" : "solicitudes de salida"}`
+      : null,
+    pendingServiceRequestsCount > 0
+      ? `${pendingServiceRequestsCount} ${pendingServiceRequestsCount === 1 ? "solicitud de servicio entre muelles" : "solicitudes de servicio entre muelles"}`
+      : null,
+  ].filter((part): part is string => part !== null);
   const inTransitTrips = trips.filter((t) => t.status === "IN_TRANSIT");
   const overdueTrips = inTransitTrips.filter((t) => t.overdue);
 
@@ -168,14 +186,7 @@ async function AdminDashboardContent() {
                 : "solicitudes pendientes por confirmar"}
             </p>
             <p className="text-xs">
-              {pendingArrivalsCount > 0
-                ? `${pendingArrivalsCount} ${pendingArrivalsCount === 1 ? "llegada" : "llegadas"}`
-                : ""}
-              {pendingArrivalsCount > 0 && pendingStartsCount > 0 ? " y " : ""}
-              {pendingStartsCount > 0
-                ? `${pendingStartsCount} ${pendingStartsCount === 1 ? "solicitud de salida" : "solicitudes de salida"}`
-                : ""}
-              . Confirma en Operación del muelle.
+              {pendingSummaryParts.join(" · ")}. Confirma en Operación del muelle.
             </p>
           </div>
           <Link

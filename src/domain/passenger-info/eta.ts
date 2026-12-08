@@ -99,6 +99,93 @@ export function estimateArrival(
   };
 }
 
+export interface QueueBoardingInput {
+  capacity: number;
+  occupied: number;
+  boardingStartedAt: Date | null;
+}
+
+export interface QueuedVesselInput {
+  capacity: number;
+  arrivalConfirmed: boolean;
+}
+
+export interface QueueDepartureEstimate {
+  minutesRemaining: number | null;
+  estimatedAt: Date | null;
+  label: string;
+}
+
+export interface EstimateQueueDeparturesInput {
+  boarding: QueueBoardingInput | null;
+  queued: readonly QueuedVesselInput[];
+  now: Date;
+  fallbackBoardingMinutes: number;
+}
+
+/**
+ * Estima la salida de cada embarcación en fila de un mismo muelle y tipo.
+ * - Si la embarcación que aborda ahora tiene ritmo medible (ocupados / minutos abordando),
+ *   cada unidad en fila tarda `ceil(capacidad / ritmo)` minutos; si no, tarda `fallbackBoardingMinutes`.
+ * - La 1.ª confirmada en fila suma su llenado al tiempo restante de la actual (o empieza ahora si no hay abordaje).
+ * - Las embarcaciones sin llegada confirmada se devuelven con "Por confirmar llegada" y sin hora.
+ */
+export function estimateQueueDepartures(
+  input: EstimateQueueDeparturesInput,
+): QueueDepartureEstimate[] {
+  const { boarding, queued, now } = input;
+  const fallbackMinutes =
+    Number.isFinite(input.fallbackBoardingMinutes) && input.fallbackBoardingMinutes > 0
+      ? Math.max(1, Math.round(input.fallbackBoardingMinutes))
+      : 20;
+
+  let measuredRatePerMinute: number | null = null;
+  let accumulatedMinutes = 0;
+
+  if (boarding) {
+    const boardingEta = estimateDeparture(
+      boarding.capacity,
+      boarding.occupied,
+      boarding.boardingStartedAt,
+      now,
+    );
+
+    if (boarding.boardingStartedAt && boarding.occupied > 0 && boarding.capacity > 0) {
+      const elapsedMinutes = (now.getTime() - boarding.boardingStartedAt.getTime()) / 60_000;
+      if (elapsedMinutes > 0) {
+        measuredRatePerMinute = boarding.occupied / elapsedMinutes;
+      }
+    }
+
+    accumulatedMinutes =
+      boardingEta.minutesRemaining !== null ? boardingEta.minutesRemaining : fallbackMinutes;
+  }
+
+  return queued.map((item) => {
+    if (!item.arrivalConfirmed) {
+      return {
+        minutesRemaining: null,
+        estimatedAt: null,
+        label: "Por confirmar llegada",
+      };
+    }
+
+    const fillMinutes =
+      measuredRatePerMinute !== null && item.capacity > 0
+        ? Math.max(1, Math.ceil(item.capacity / measuredRatePerMinute))
+        : fallbackMinutes;
+
+    accumulatedMinutes += fillMinutes;
+    const estimatedAt = new Date(now.getTime() + accumulatedMinutes * 60_000);
+
+    return {
+      minutesRemaining: accumulatedMinutes,
+      estimatedAt,
+      label: `≈ ${formatMinutesLabel(accumulatedMinutes)}`,
+    };
+  });
+}
+
 /** Formatea una hora almacenada como TIME(0) en UTC (ej. 1970-01-01T06:00:00Z -> "06:00"). */
 export function formatUtcTime(time: Date): string {
   const hours = String(time.getUTCHours()).padStart(2, "0");

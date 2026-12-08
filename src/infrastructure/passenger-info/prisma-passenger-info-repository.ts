@@ -5,86 +5,154 @@ import type {
   PaginatedTripsResult,
   PassengerInfoRepository,
 } from "@/application/passenger-info/ports";
+import { DEFAULT_MAX_BOARDING_MINUTES } from "@/domain/schedule/boarding-timeout";
+import type { ServiceOverrideType } from "@/domain/schedule/service-hours";
 import { Money } from "@/domain/shared/money";
 import { prisma } from "@/infrastructure/db/prisma";
 
 const DEFAULT_CROSSING_MINUTES = 10;
 
-export class PrismaPassengerInfoRepository implements PassengerInfoRepository {
-  async getDocksLiveSnapshot(): Promise<DocksLiveSnapshot> {
-    const [docks, boardingRows, inboundRows, crossingSetting] = await Promise.all([
-      prisma.dock.findMany({
-        select: {
-          id: true,
-          code: true,
-          name: true,
-        },
-        orderBy: { code: "asc" },
-      }),
-      prisma.departure.findMany({
-        where: {
-          status: { in: ["BOARDING", "BOARDING_CLOSED"] },
-          vessel: { status: "ACTIVE" },
-        },
-        select: {
-          id: true,
-          originDockId: true,
-          status: true,
-          passengerCapacity: true,
-          occupiedSeats: true,
-          boardingStartedAt: true,
-          vessel: {
-            select: {
-              name: true,
-              kind: true,
-              color: true,
-              photoUrl: true,
-            },
-          },
-          driver: {
-            select: {
-              fullName: true,
-            },
-          },
-        },
-        orderBy: [{ boardingStartedAt: "asc" }, { createdAt: "asc" }],
-      }),
-      prisma.departure.findMany({
-        where: {
-          status: "IN_TRANSIT",
-          vessel: { status: "ACTIVE" },
-        },
-        select: {
-          id: true,
-          destinationDockId: true,
-          departedAt: true,
-          originDock: {
-            select: {
-              name: true,
-            },
-          },
-          vessel: {
-            select: {
-              name: true,
-              kind: true,
-              color: true,
-              photoUrl: true,
-            },
-          },
-        },
-        orderBy: [{ departedAt: "asc" }, { createdAt: "asc" }],
-      }),
-      prisma.systemSetting.findUnique({
-        where: { key: "crossing_minutes" },
-        select: { value: true },
-      }),
-    ]);
+function parsePositiveMinutesSetting(raw: unknown, fallback: number): number {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return Math.round(raw);
+  }
+  if (raw && typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    const candidate = obj.minutes ?? obj.value ?? obj.maxBoardingMinutes;
+    if (typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0) {
+      return Math.round(candidate);
+    }
+  }
+  const asNum = Number(raw);
+  if (Number.isFinite(asNum) && asNum > 0) {
+    return Math.round(asNum);
+  }
+  return fallback;
+}
 
-    const rawMinutes = Number(crossingSetting?.value);
-    const crossingMinutes =
-      Number.isFinite(rawMinutes) && rawMinutes > 0
-        ? Math.round(rawMinutes)
-        : DEFAULT_CROSSING_MINUTES;
+export class PrismaPassengerInfoRepository implements PassengerInfoRepository {
+  async getDocksLiveSnapshot(now = new Date()): Promise<DocksLiveSnapshot> {
+    const [docks, boardingRows, queuedRows, inboundRows, settings, serviceHours, activeOverrides] =
+      await Promise.all([
+        prisma.dock.findMany({
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
+          orderBy: { code: "asc" },
+        }),
+        prisma.departure.findMany({
+          where: {
+            status: { in: ["BOARDING", "BOARDING_CLOSED"] },
+            vessel: { status: "ACTIVE" },
+          },
+          select: {
+            id: true,
+            originDockId: true,
+            status: true,
+            passengerCapacity: true,
+            occupiedSeats: true,
+            boardingStartedAt: true,
+            vessel: {
+              select: {
+                name: true,
+                kind: true,
+                color: true,
+                photoUrl: true,
+              },
+            },
+            driver: {
+              select: {
+                fullName: true,
+              },
+            },
+          },
+          orderBy: [{ boardingStartedAt: "asc" }, { createdAt: "asc" }],
+        }),
+        prisma.departure.findMany({
+          where: {
+            status: "QUEUED",
+            vessel: { status: "ACTIVE" },
+          },
+          select: {
+            id: true,
+            originDockId: true,
+            queuePosition: true,
+            passengerCapacity: true,
+            arrivalConfirmedAt: true,
+            vessel: {
+              select: {
+                code: true,
+                name: true,
+                kind: true,
+                color: true,
+              },
+            },
+          },
+          orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+        }),
+        prisma.departure.findMany({
+          where: {
+            status: "IN_TRANSIT",
+            vessel: { status: "ACTIVE" },
+          },
+          select: {
+            id: true,
+            destinationDockId: true,
+            departedAt: true,
+            originDock: {
+              select: {
+                name: true,
+              },
+            },
+            vessel: {
+              select: {
+                name: true,
+                kind: true,
+                color: true,
+                photoUrl: true,
+              },
+            },
+          },
+          orderBy: [{ departedAt: "asc" }, { createdAt: "asc" }],
+        }),
+        prisma.systemSetting.findMany({
+          where: { key: { in: ["crossing_minutes", "max_boarding_minutes"] } },
+          select: { key: true, value: true },
+        }),
+        prisma.serviceHour.findMany({
+          select: {
+            dockId: true,
+            weekday: true,
+            opensAt: true,
+            closesAt: true,
+          },
+        }),
+        prisma.dockServiceOverride.findMany({
+          where: {
+            startsAt: { lte: now },
+            OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+          },
+          select: {
+            dockId: true,
+            type: true,
+            reason: true,
+            startsAt: true,
+            endsAt: true,
+          },
+        }),
+      ]);
+
+    const settingsMap = new Map(settings.map((s) => [s.key, s.value]));
+    const crossingMinutes = parsePositiveMinutesSetting(
+      settingsMap.get("crossing_minutes"),
+      DEFAULT_CROSSING_MINUTES,
+    );
+    const maxBoardingMinutes = parsePositiveMinutesSetting(
+      settingsMap.get("max_boarding_minutes"),
+      DEFAULT_MAX_BOARDING_MINUTES,
+    );
 
     return {
       docks,
@@ -101,6 +169,17 @@ export class PrismaPassengerInfoRepository implements PassengerInfoRepository {
         boardingStartedAt: row.boardingStartedAt,
         driverName: row.driver?.fullName ?? null,
       })),
+      queuedDepartures: queuedRows.map((row, idx) => ({
+        id: row.id,
+        originDockId: row.originDockId,
+        queuePosition: row.queuePosition ?? idx + 1,
+        vesselCode: row.vessel.code,
+        vesselName: row.vessel.name,
+        vesselKind: row.vessel.kind,
+        vesselColor: row.vessel.color,
+        passengerCapacity: row.passengerCapacity,
+        arrivalConfirmedAt: row.arrivalConfirmedAt,
+      })),
       inboundDepartures: inboundRows.map((row) => ({
         id: row.id,
         destinationDockId: row.destinationDockId,
@@ -112,6 +191,20 @@ export class PrismaPassengerInfoRepository implements PassengerInfoRepository {
         departedAt: row.departedAt,
       })),
       crossingMinutes,
+      maxBoardingMinutes,
+      serviceHours: serviceHours.map((h) => ({
+        dockId: h.dockId,
+        weekday: h.weekday,
+        opensAt: h.opensAt,
+        closesAt: h.closesAt,
+      })),
+      activeOverrides: activeOverrides.map((o) => ({
+        dockId: o.dockId,
+        type: o.type as ServiceOverrideType,
+        reason: o.reason,
+        startsAt: o.startsAt,
+        endsAt: o.endsAt,
+      })),
     };
   }
 

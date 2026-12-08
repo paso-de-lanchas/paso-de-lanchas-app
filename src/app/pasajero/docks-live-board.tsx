@@ -4,6 +4,7 @@ import { Clock, Navigation, Ship, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import type { DocksStatusResult } from "@/application/passenger-info/get-docks-status";
+import { formatMinutesLabel } from "@/domain/passenger-info/eta";
 
 const POLL_INTERVAL_MS = 10_000;
 
@@ -134,6 +135,10 @@ export function DocksLiveBoard({ initialStatus }: DocksLiveBoardProps) {
       <div className="grid gap-4 sm:grid-cols-2">
         {status.docks.map((dock) => {
           const isBoarding = dock.boarding.length > 0;
+          const queuedAll = dock.queued ?? [];
+          const hasAnyQueue = queuedAll.length > 0;
+          const isClosedOrSuspended = !dock.serviceOpen && Boolean(dock.serviceStatusLabel);
+
           return (
             <article
               key={dock.dockId}
@@ -143,22 +148,43 @@ export function DocksLiveBoard({ initialStatus }: DocksLiveBoardProps) {
                 <h3 className="font-heading text-ink text-[17px] font-bold tracking-[-0.01em]">
                   Muelle {dock.dockName}
                 </h3>
-                <span
-                  className={
-                    isBoarding
-                      ? "bg-success-bg text-success-ink rounded-full px-2.5 py-0.5 text-xs font-bold"
-                      : "bg-surface text-ink-muted rounded-full px-2.5 py-0.5 text-xs font-bold"
-                  }
-                >
-                  {isBoarding ? "Abordando" : "Sin abordaje"}
-                </span>
+                {isClosedOrSuspended ? (
+                  <span
+                    className={
+                      dock.serviceStatusCode === "SUSPENDED"
+                        ? "bg-danger-bg text-danger-ink rounded-full px-2.5 py-0.5 text-xs font-bold"
+                        : "bg-warning-bg text-warning-ink rounded-full px-2.5 py-0.5 text-xs font-bold"
+                    }
+                  >
+                    {dock.serviceStatusLabel}
+                  </span>
+                ) : (
+                  <span
+                    className={
+                      isBoarding
+                        ? "bg-success-bg text-success-ink rounded-full px-2.5 py-0.5 text-xs font-bold"
+                        : "bg-surface text-ink-muted rounded-full px-2.5 py-0.5 text-xs font-bold"
+                    }
+                  >
+                    {isBoarding ? "Abordando" : "Sin abordaje"}
+                  </span>
+                )}
               </header>
 
-              {isBoarding ? (
-                <div className="space-y-3.5">
-                  {dock.boarding.map((vessel) => {
+              {isBoarding || hasAnyQueue ? (
+                <div className="space-y-4">
+                  {!isBoarding && (
+                    <p className="border-line text-ink-muted rounded-xl border border-dashed p-3 text-xs">
+                      Ninguna embarcación abordando en este momento.
+                    </p>
+                  )}
+                  {(["BOAT", "FERRY"] as const).map((kind) => {
+                    const vessel = dock.boarding.find((b) => b.vesselKind === kind) ?? null;
+                    const queuedForKind = queuedAll.filter((q) => q.vesselKind === kind);
+                    if (!vessel && queuedForKind.length === 0) return null;
+
                     const occupancyPercent =
-                      vessel.passengerCapacity > 0
+                      vessel && vessel.passengerCapacity > 0
                         ? Math.min(
                             100,
                             Math.round((vessel.occupiedSeats / vessel.passengerCapacity) * 100),
@@ -166,64 +192,133 @@ export function DocksLiveBoard({ initialStatus }: DocksLiveBoardProps) {
                         : 0;
 
                     return (
-                      <div key={vessel.departureId} className="space-y-3">
-                        <div className="flex items-center gap-3">
-                          {vessel.vesselPhotoUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={vessel.vesselPhotoUrl}
-                              alt={vessel.vesselName}
-                              className="border-line size-11 shrink-0 rounded-xl border object-cover"
-                            />
-                          ) : (
-                            <span
-                              aria-hidden="true"
-                              className="flex size-11 shrink-0 items-center justify-center rounded-xl text-white shadow-xs"
-                              style={{ backgroundColor: resolveColorSwatch(vessel.vesselColor) }}
-                            >
-                              <Ship className="size-5" />
-                            </span>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="font-heading text-ink truncate text-[15px] font-bold">
-                              {vessel.vesselName}
-                              {vessel.vesselColor ? (
-                                <span className="text-ink-muted font-sans text-xs font-normal">
-                                  {" "}
-                                  · {vessel.vesselColor}
+                      <div key={kind} className="space-y-3">
+                        {vessel && (
+                          <div className="space-y-3">
+                            <div className="flex items-center gap-3">
+                              {vessel.vesselPhotoUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={vessel.vesselPhotoUrl}
+                                  alt={vessel.vesselName}
+                                  className="border-line size-11 shrink-0 rounded-xl border object-cover"
+                                />
+                              ) : (
+                                <span
+                                  aria-hidden="true"
+                                  className="flex size-11 shrink-0 items-center justify-center rounded-xl text-white shadow-xs"
+                                  style={{
+                                    backgroundColor: resolveColorSwatch(vessel.vesselColor),
+                                  }}
+                                >
+                                  <Ship className="size-5" />
                                 </span>
-                              ) : null}
-                            </p>
-                            <p className="text-ink-muted truncate text-xs">
-                              <span className="text-brand font-semibold">
-                                {formatKind(vessel.vesselKind)}
-                              </span>
-                              {vessel.driverName ? ` · Chofer: ${vessel.driverName}` : ""}
-                            </p>
-                          </div>
-                        </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="font-heading text-ink truncate text-[15px] font-bold">
+                                  {vessel.vesselName}
+                                  {vessel.vesselColor ? (
+                                    <span className="text-ink-muted font-sans text-xs font-normal">
+                                      {" "}
+                                      · {vessel.vesselColor}
+                                    </span>
+                                  ) : null}
+                                </p>
+                                <p className="text-ink-muted truncate text-xs">
+                                  <span className="text-brand font-semibold">
+                                    {formatKind(vessel.vesselKind)}
+                                  </span>
+                                  {vessel.driverName ? ` · Chofer: ${vessel.driverName}` : ""}
+                                </p>
+                              </div>
+                            </div>
 
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-ink-muted">Ocupación</span>
-                            <span className="text-ink font-bold tabular-nums">
-                              {vessel.occupiedSeats} / {vessel.passengerCapacity} lugares
-                            </span>
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-ink-muted">Ocupación</span>
+                                <span className="text-ink font-bold tabular-nums">
+                                  {vessel.occupiedSeats} / {vessel.passengerCapacity} lugares
+                                </span>
+                              </div>
+                              <div
+                                aria-hidden="true"
+                                className="bg-line/70 h-2.5 w-full overflow-hidden rounded-full"
+                              >
+                                <div
+                                  className="bg-brand-accent h-full rounded-full transition-[width] duration-300"
+                                  style={{ width: `${occupancyPercent}%` }}
+                                />
+                              </div>
+                              <p className="text-ink text-xs tabular-nums">
+                                {isClosedOrSuspended ? (
+                                  <strong className="font-bold">{dock.serviceStatusLabel}</strong>
+                                ) : (
+                                  <>
+                                    Sale al llenarse · estimado{" "}
+                                    <strong className="font-bold">
+                                      {vessel.estimatedDepartureLabel}
+                                    </strong>
+                                  </>
+                                )}
+                              </p>
+                            </div>
                           </div>
-                          <div
-                            aria-hidden="true"
-                            className="bg-line/70 h-2.5 w-full overflow-hidden rounded-full"
-                          >
-                            <div
-                              className="bg-brand-accent h-full rounded-full transition-[width] duration-300"
-                              style={{ width: `${occupancyPercent}%` }}
-                            />
+                        )}
+
+                        {queuedForKind.length > 0 && (
+                          <div className="bg-surface/65 space-y-1.5 rounded-xl p-2.5">
+                            <p className="text-ink-muted text-[11px] font-bold tracking-wide uppercase">
+                              En fila · {formatKind(kind)}
+                            </p>
+                            <ol className="space-y-1.5 text-xs">
+                              {queuedForKind.map((item) => {
+                                const etaText = isClosedOrSuspended
+                                  ? dock.serviceStatusLabel
+                                  : !item.arrivalConfirmed
+                                    ? "Por confirmar llegada"
+                                    : item.estimatedDepartureTimeLabel &&
+                                        item.estimatedMinutes !== null
+                                      ? `Sale ≈ ${item.estimatedDepartureTimeLabel} (en ${formatMinutesLabel(item.estimatedMinutes)})`
+                                      : item.estimatedDepartureLabel;
+
+                                return (
+                                  <li
+                                    key={item.departureId}
+                                    className="flex items-center justify-between gap-2"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                      <span className="bg-brand/10 text-brand inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums">
+                                        {item.queuePosition}
+                                      </span>
+                                      <span
+                                        aria-hidden="true"
+                                        className="size-2.5 shrink-0 rounded-full"
+                                        style={{
+                                          backgroundColor: resolveColorSwatch(item.vesselColor),
+                                        }}
+                                      />
+                                      <span className="text-ink truncate font-semibold">
+                                        {item.vesselName}
+                                      </span>
+                                      <span className="text-ink-muted shrink-0">
+                                        ({item.vesselCode})
+                                      </span>
+                                    </span>
+                                    <span
+                                      className={`shrink-0 text-right font-semibold tabular-nums ${
+                                        !item.arrivalConfirmed || isClosedOrSuspended
+                                          ? "text-ink-muted"
+                                          : "text-brand"
+                                      }`}
+                                    >
+                                      {etaText}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ol>
                           </div>
-                          <p className="text-ink text-xs tabular-nums">
-                            Sale al llenarse · estimado{" "}
-                            <strong className="font-bold">{vessel.estimatedDepartureLabel}</strong>
-                          </p>
-                        </div>
+                        )}
                       </div>
                     );
                   })}

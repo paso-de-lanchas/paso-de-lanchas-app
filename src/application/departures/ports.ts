@@ -161,6 +161,18 @@ export interface DepartureUnitOfWork {
       cancelReason: string;
     },
   ): Promise<DepartureRecord>;
+  /**
+   * Cancela cualquier otra salida no terminada (QUEUED, BOARDING, BOARDING_CLOSED)
+   * de la misma embarcación en cualquier muelle y renumera las filas afectadas.
+   */
+  cancelOtherActiveDeparturesForVessel?(
+    tx: unknown,
+    params: {
+      vesselId: string;
+      excludeDepartureId: string;
+      cancelReason: string;
+    },
+  ): Promise<number>;
   listBoardingsForDeparture(
     tx: unknown,
     departureId: string,

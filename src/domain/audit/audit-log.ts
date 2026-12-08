@@ -172,6 +172,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   SERVICE_RESUMED: "Servicio reanudado",
   EXTRA_SERVICE_ENABLED: "Servicio extraordinario activado",
   EXTRA_SERVICE_DISABLED: "Servicio extraordinario desactivado",
+  SERVICE_CHANGE_REQUESTED: "Solicitud de cambio de servicio",
+  SERVICE_CHANGE_REQUEST_CANCELLED: "Solicitud de cambio de servicio retirada",
+  SERVICE_CHANGE_ACCEPTED: "Solicitud de cambio de servicio aceptada",
+  SERVICE_CHANGE_REJECTED: "Solicitud de cambio de servicio rechazada",
 };
 
 /** Mapa explícito acción → categoría para todas las acciones conocidas del sistema. */
@@ -273,6 +277,10 @@ const ACTION_CATEGORY_MAP: Record<string, AuditCategory> = {
   SERVICE_RESUMED: "OPERATION",
   EXTRA_SERVICE_ENABLED: "OPERATION",
   EXTRA_SERVICE_DISABLED: "OPERATION",
+  SERVICE_CHANGE_REQUESTED: "OPERATION",
+  SERVICE_CHANGE_REQUEST_CANCELLED: "OPERATION",
+  SERVICE_CHANGE_ACCEPTED: "OPERATION",
+  SERVICE_CHANGE_REJECTED: "OPERATION",
 };
 
 /** Clasifica cualquier acción de auditoría en su categoría (con respaldo por prefijo). */

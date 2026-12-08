@@ -9,10 +9,12 @@ import {
 } from "@/components/ui/skeleton";
 import { canOperateKind } from "@/domain/auth/staff-area";
 import { evaluateBoardingTimeout } from "@/domain/schedule/boarding-timeout";
-import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
+import { evaluateServiceOpen, SERVICE_TIMEZONE } from "@/domain/schedule/service-hours";
+import type { DockServiceRequestRecord } from "@/application/schedule/ports";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
+import { PrismaServiceRequestRepository } from "@/infrastructure/schedule/prisma-service-request-repository";
 import { getCurrentStaffPost } from "@/lib/auth/auth";
 import { requireRole } from "@/lib/auth/require-role";
 
@@ -21,7 +23,32 @@ import {
   OperationClient,
   type PendingArrivalItem,
   type PendingStartItem,
+  type ServiceRequestView,
 } from "./operation-client";
+
+const mexicoHHMM = new Intl.DateTimeFormat("es-MX", {
+  timeZone: SERVICE_TIMEZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function toServiceRequestView(row: DockServiceRequestRecord): ServiceRequestView {
+  return {
+    id: row.id,
+    kind: row.kind,
+    reason: row.reason,
+    extraEndsAtLabel: row.extraEndsAt ? mexicoHHMM.format(row.extraEndsAt) : null,
+    requestingDockName: row.requestingDockName,
+    targetDockName: row.targetDockName,
+    requestedByName: row.requestedByName,
+    status: row.status,
+    respondedByName: row.respondedByName,
+    respondedAtIso: row.respondedAt ? row.respondedAt.toISOString() : null,
+    responseReason: row.responseReason,
+    createdAtIso: row.createdAt.toISOString(),
+  };
+}
 
 interface OperacionPageProps {
   searchParams: Promise<{ dockId?: string }>;
@@ -32,6 +59,7 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
   const params = await searchParams;
   const repo = new PrismaDepartureRepository(prisma);
   const scheduleRepo = new PrismaScheduleIncidentRepository(prisma);
+  const serviceRequestRepo = new PrismaServiceRequestRepository(prisma);
 
   const post = await getCurrentStaffPost(user.id);
   const userDockId = post.dockId;
@@ -46,8 +74,19 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
       : (docks[0]?.id ?? ""));
 
   const now = new Date();
+  const since24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
-  const [allVessels, allDepartures, waitlist, hours, overrides, maxBoardingMinutes] = selectedDockId
+  const [
+    allVessels,
+    allDepartures,
+    waitlist,
+    hours,
+    overrides,
+    maxBoardingMinutes,
+    incomingServiceRequests,
+    outgoingPendingRequest,
+    recentRejectedRequest,
+  ] = selectedDockId
     ? await Promise.all([
         repo.listEligibleVessels(),
         repo.listDeparturesByDock(selectedDockId),
@@ -55,8 +94,11 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
         scheduleRepo.listServiceHoursByDock(selectedDockId),
         scheduleRepo.listActiveOverridesByDock(selectedDockId, now),
         scheduleRepo.getMaxBoardingMinutes(),
+        serviceRequestRepo.listIncomingPendingByDock(selectedDockId),
+        serviceRequestRepo.findOutgoingPendingByDock(selectedDockId),
+        serviceRequestRepo.findRecentRejectedByDock(selectedDockId, since24h),
       ])
-    : [[], [], [], [], [], 20];
+    : [[], [], [], [], [], 20, [], null, null];
 
   const vessels = allVessels.filter((v) => canOperateKind(area, v.kind));
   const departures = allDepartures.filter((d) => canOperateKind(area, d.vesselKind));
@@ -133,7 +175,12 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
   );
 
   const serviceStatus = evaluateServiceOpen(hours, overrides, now);
-  const extraServiceActive = overrides.some((o) => o.type === "EXTRA_SERVICE");
+  const serviceSuspended = serviceStatus.reasonCode === "SUSPENDED";
+  const extraOverride = overrides.find((o) => o.type === "EXTRA_SERVICE") ?? null;
+  const extraServiceActive = Boolean(extraOverride);
+  const extraServiceEndsAtLabel = extraOverride?.endsAt
+    ? mexicoHHMM.format(extraOverride.endsAt)
+    : null;
 
   const emptyTimeout = { overdue: false, elapsedMinutes: 0, maxMinutes: maxBoardingMinutes };
   const boatBoardingTimeout = boatBoarding
@@ -171,8 +218,17 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
           waitlist={waitlist}
           activeDepartures={activeDeparturesForIncident}
           serviceOpen={serviceStatus.open}
+          serviceSuspended={serviceSuspended}
           serviceReason={serviceStatus.reason ?? null}
           extraServiceActive={extraServiceActive}
+          extraServiceEndsAtLabel={extraServiceEndsAtLabel}
+          incomingServiceRequests={incomingServiceRequests.map(toServiceRequestView)}
+          outgoingPendingRequest={
+            outgoingPendingRequest ? toServiceRequestView(outgoingPendingRequest) : null
+          }
+          recentRejectedRequest={
+            recentRejectedRequest ? toServiceRequestView(recentRejectedRequest) : null
+          }
           boatBoardingTimeout={boatBoardingTimeout}
           ferryBoardingTimeout={ferryBoardingTimeout}
           tripsSlot={

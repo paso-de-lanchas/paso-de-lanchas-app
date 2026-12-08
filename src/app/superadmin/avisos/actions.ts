@@ -5,16 +5,15 @@ import { revalidatePath } from "next/cache";
 import { createCloseAnnouncement } from "@/application/announcements/close-announcement";
 import { createPublishAnnouncement } from "@/application/announcements/publish-announcement";
 import { createNotifyServiceAnnouncement } from "@/application/notifications/notify-service-announcement";
-import { createSetExtraService } from "@/application/schedule/set-extra-service";
-import { createSetServiceSuspension } from "@/application/schedule/set-service-suspension";
+import { createApplyGlobalServiceChange } from "@/application/schedule/apply-global-service-change";
 import { createUpdateServiceHours } from "@/application/schedule/update-service-hours";
 import { systemClock } from "@/application/shared/ports";
 import { DomainError } from "@/domain/shared/domain-error";
 import { PrismaAnnouncementRepository } from "@/infrastructure/announcements/prisma-announcement-repository";
-import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaNotificationRepository } from "@/infrastructure/notifications/prisma-notification-repository";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
+import { PrismaServiceRequestRepository } from "@/infrastructure/schedule/prisma-service-request-repository";
 import { assertRole } from "@/lib/auth/require-role";
 
 export interface AnnouncementActionState {
@@ -166,33 +165,29 @@ export async function toggleServiceSuspensionAction(
 ): Promise<AnnouncementActionState> {
   const superadmin = await assertRole("SUPERADMIN");
   try {
-    const dockId = String(formData.get("dockId") ?? "").trim();
     const suspended = String(formData.get("suspended") ?? "") === "true";
     const reason = String(formData.get("reason") ?? "").trim();
 
-    const repo = new PrismaScheduleIncidentRepository(prisma);
-    await createSetServiceSuspension(
+    const repo = new PrismaServiceRequestRepository(prisma);
+    await createApplyGlobalServiceChange(
       repo,
       systemClock,
-      prismaAuditLogger(prisma),
     )({
-      dockId,
-      suspended,
+      kind: suspended ? "SUSPEND" : "RESUME",
       reason,
       actorUserId: superadmin.id,
-      actorDockId: null,
       actorRole: "SUPERADMIN",
     });
 
-    const dockLabel = await resolveDockLabel(dockId);
     revalidatePath("/superadmin/avisos");
     revalidatePath("/admin/operacion");
+    revalidatePath("/admin");
     revalidatePath("/pasajero");
     return {
       status: "success",
       message: suspended
-        ? `Servicio suspendido en ${dockLabel}. Se bloquean abordajes y se avisa a los pasajeros.`
-        : `Servicio reanudado en ${dockLabel}.`,
+        ? "Servicio suspendido en ambos muelles. Se bloquean abordajes y se avisa a los pasajeros."
+        : "Servicio reanudado en ambos muelles.",
     };
   } catch (error) {
     if (error instanceof DomainError) {
@@ -208,33 +203,29 @@ export async function toggleExtraServiceAction(
 ): Promise<AnnouncementActionState> {
   const superadmin = await assertRole("SUPERADMIN");
   try {
-    const dockId = String(formData.get("dockId") ?? "").trim();
     const enabled = String(formData.get("enabled") ?? "") === "true";
     const reason = String(formData.get("reason") ?? "").trim();
 
-    const repo = new PrismaScheduleIncidentRepository(prisma);
-    await createSetExtraService(
+    const repo = new PrismaServiceRequestRepository(prisma);
+    await createApplyGlobalServiceChange(
       repo,
       systemClock,
-      prismaAuditLogger(prisma),
     )({
-      dockId,
-      enabled,
+      kind: enabled ? "EXTRA_ON" : "EXTRA_OFF",
       reason,
       actorUserId: superadmin.id,
-      actorDockId: null,
       actorRole: "SUPERADMIN",
     });
 
-    const dockLabel = await resolveDockLabel(dockId);
     revalidatePath("/superadmin/avisos");
     revalidatePath("/admin/operacion");
+    revalidatePath("/admin");
     revalidatePath("/pasajero");
     return {
       status: "success",
       message: enabled
-        ? `Servicio extraordinario habilitado en ${dockLabel}.`
-        : `Servicio extraordinario desactivado en ${dockLabel}.`,
+        ? "Servicio extraordinario habilitado en ambos muelles."
+        : "Servicio extraordinario desactivado en ambos muelles.",
     };
   } catch (error) {
     if (error instanceof DomainError) {

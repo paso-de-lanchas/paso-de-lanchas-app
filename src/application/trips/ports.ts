@@ -86,6 +86,11 @@ export interface DriverVesselDeparture {
   vehicleCapacities: DriverVesselVehicleSpace[];
 }
 
+export interface DriverVesselLastCancelledDeparture {
+  originDockName: string;
+  cancelReason: string;
+}
+
 export interface DriverVessel {
   vesselId: string;
   code: string;
@@ -100,6 +105,8 @@ export interface DriverVessel {
   inUseByOtherName?: string | null;
   /** La salida activa (en fila, abordando, cerrada o en tránsito). La base permite una por embarcación. */
   departure: DriverVesselDeparture | null;
+  /** Si la última salida de la embarcación fue cancelada y no ha declarado muelle desde entonces. */
+  lastCancelledDeparture?: DriverVesselLastCancelledDeparture | null;
 }
 
 export interface DriverVesselUsageResult {

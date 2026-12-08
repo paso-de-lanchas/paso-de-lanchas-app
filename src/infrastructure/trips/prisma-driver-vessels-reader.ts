@@ -135,6 +135,41 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
 
     const byVessel = new Map(departures.map((d) => [d.vesselId, d]));
 
+    // Para embarcaciones sin salida activa, verificar si su salida más reciente fue CANCELLED.
+    const idleVesselIds = vesselIds.filter((id) => !byVessel.has(id));
+    const lastCancelledByVessel = new Map<
+      string,
+      { originDockName: string; cancelReason: string } | null
+    >();
+    if (idleVesselIds.length > 0) {
+      await Promise.all(
+        idleVesselIds.map(async (vesselId) => {
+          const latest = await this.prisma.departure.findFirst({
+            where: { vesselId },
+            orderBy: { createdAt: "desc" },
+            select: {
+              status: true,
+              cancelReason: true,
+              originDock: { select: { name: true } },
+            },
+          });
+          if (
+            latest &&
+            latest.status === "CANCELLED" &&
+            latest.cancelReason &&
+            latest.cancelReason.trim().length > 0
+          ) {
+            lastCancelledByVessel.set(vesselId, {
+              originDockName: latest.originDock.name,
+              cancelReason: latest.cancelReason.trim(),
+            });
+          } else {
+            lastCancelledByVessel.set(vesselId, null);
+          }
+        }),
+      );
+    }
+
     const mapped: DriverVessel[] = assignments.map(({ activeSince, vessel }) => {
       const d = byVessel.get(vessel.id);
       const inUseByMe = activeSince !== null;
@@ -148,6 +183,7 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
         status: vessel.status as VesselStatus,
         inUseByMe,
         inUseByOtherName: inUseByMe ? null : (otherUserByVessel.get(vessel.id) ?? null),
+        lastCancelledDeparture: d ? null : (lastCancelledByVessel.get(vessel.id) ?? null),
         departure: d
           ? {
               id: d.id,
