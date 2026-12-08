@@ -147,3 +147,70 @@ test("el superadmin publica un aviso y solo los pasajeros con notificaciones act
   await expect(restoreToggle).toHaveAttribute("aria-checked", "true");
   await verifyMutedContext.close();
 });
+
+test("el superadmin actualiza una tarifa y el pasajero recibe la notificación en su bandeja", async ({
+  browser,
+  page,
+}) => {
+  test.slow();
+
+  const superContext = await browser.newContext();
+  const superPage = await superContext.newPage();
+  let originalAmount = "15.00";
+  let changed = false;
+
+  try {
+    await superPage.goto("/login");
+    await loginFromAuthorizedComputer(superPage, "superadmin@pasolanchas.test");
+    await superPage.goto("/superadmin/tarifas");
+
+    await superPage.locator("#fare-selector").selectOption("FERRY:PEDESTRIAN");
+    originalAmount = (await superPage.locator("#fare-amount").inputValue()) || "15.00";
+    const bumpedAmount = (Number.parseFloat(originalAmount) + 1).toFixed(2);
+
+    await superPage.locator("#fare-amount").fill(bumpedAmount);
+    await superPage.getByRole("button", { name: "Revisar cambio" }).click();
+    await superPage.getByRole("button", { name: "Confirmar y guardar" }).click();
+    await expect(superPage.getByRole("status")).toContainText("Tarifa actualizada");
+    changed = true;
+
+    // El pasajero ve la notificación de cambio de tarifa en su bandeja
+    await page.goto("/login");
+    await login(page, "pasajero@pasolanchas.test");
+    await expect(page).toHaveURL(/\/pasajero/);
+    await page.goto("/pasajero/notificaciones");
+
+    const notifSection = page.locator("section", {
+      has: page.getByRole("heading", { name: "Notificaciones", exact: true }),
+    });
+    const fareNotif = notifSection
+      .locator("li", { hasText: "Cambio de tarifa: Transbordador (Peatón)" })
+      .first();
+    await expect(fareNotif).toBeVisible();
+    await expect(fareNotif).toContainText(`$${bumpedAmount} MXN`);
+  } finally {
+    if (changed) {
+      await superPage.goto("/superadmin/tarifas").catch(() => {});
+      await superPage
+        .locator("#fare-selector")
+        .selectOption("FERRY:PEDESTRIAN")
+        .catch(() => {});
+      await superPage
+        .locator("#fare-amount")
+        .fill(originalAmount)
+        .catch(() => {});
+      await superPage
+        .getByRole("button", { name: "Revisar cambio" })
+        .click()
+        .catch(() => {});
+      await superPage
+        .getByRole("button", { name: "Confirmar y guardar" })
+        .click()
+        .catch(() => {});
+      await expect(superPage.getByRole("status"))
+        .toContainText("Tarifa actualizada")
+        .catch(() => {});
+    }
+    await superContext.close();
+  }
+});

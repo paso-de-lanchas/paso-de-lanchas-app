@@ -8,6 +8,8 @@ import { prisma } from "@/infrastructure/db/prisma";
 import { getCurrentStaffPost, getCurrentUser } from "@/lib/auth/auth";
 
 import { AdminNav } from "./admin-nav";
+import { AdminNotificationBell } from "./admin-notification-bell";
+import { AdminNotificationsProvider } from "./admin-notifications-context";
 
 async function AdminTopBarInfo() {
   const user = await getCurrentUser();
@@ -53,6 +55,7 @@ async function AdminTopBarInfo() {
           </span>
         )}
         <span className="max-w-[180px] truncate font-semibold text-white">{user.fullName}</span>
+        <AdminNotificationBell />
         <LogoutButton variant="topbar" />
       </div>
     </div>
@@ -61,45 +64,51 @@ async function AdminTopBarInfo() {
 
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
-    <div className="bg-surface flex min-h-screen flex-1 flex-col">
-      <header className="bg-brand sticky top-0 z-30 border-b border-white/15 text-white shadow-xs print:hidden">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/admin"
-              className="font-heading rounded text-base font-bold tracking-tight text-white outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:text-lg"
+    <AdminNotificationsProvider>
+      <div className="bg-surface flex min-h-screen flex-1 flex-col">
+        <header className="bg-brand sticky top-0 z-30 border-b border-white/15 text-white shadow-xs print:hidden">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+            <div className="flex items-center gap-3">
+              <Link
+                href="/admin"
+                className="font-heading rounded text-base font-bold tracking-tight text-white outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:text-lg"
+              >
+                Paso de Lanchas · Administración
+              </Link>
+            </div>
+            <Suspense
+              fallback={
+                // Sin botón real aquí: un clic en el botón del esqueleto se perdía al llegar la barra.
+                <div aria-hidden="true" className="flex items-center gap-3">
+                  <div className="h-6 w-28 animate-pulse rounded-full bg-white/15" />
+                  <div className="h-10 w-10 animate-pulse rounded-xl bg-white/15" />
+                  <div className="h-9 w-28 animate-pulse rounded-xl bg-white/15" />
+                </div>
+              }
             >
-              Paso de Lanchas · Administración
-            </Link>
+              <AdminTopBarInfo />
+            </Suspense>
           </div>
+        </header>
+
+        <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row">
           <Suspense
             fallback={
-              // Sin botón real aquí: un clic en el botón del esqueleto se perdía al llegar la barra.
-              <div aria-hidden="true" className="flex items-center gap-3">
-                <div className="h-6 w-28 animate-pulse rounded-full bg-white/15" />
-                <div className="h-9 w-28 animate-pulse rounded-xl bg-white/15" />
-              </div>
+              <aside
+                aria-hidden="true"
+                className="border-line border-b bg-white lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0"
+              />
             }
           >
-            <AdminTopBarInfo />
+            <AdminNav />
           </Suspense>
-        </div>
-      </header>
-
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col lg:flex-row">
-        <Suspense
-          fallback={
-            <aside className="border-line border-b bg-white lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0" />
-          }
-        >
-          <AdminNav />
-        </Suspense>
-        <div className="min-w-0 flex-1">
-          {/* Con cacheComponents, las páginas que leen la sesión fuera de su propio <Suspense>
-              (p. ej. /admin/flota) necesitan este límite; sin él truenan con "uncached data". */}
-          <Suspense fallback={<SectionLoading />}>{children}</Suspense>
+          <div className="min-w-0 flex-1">
+            {/* Con cacheComponents, las páginas que leen la sesión fuera de su propio <Suspense>
+                (p. ej. /admin/flota) necesitan este límite; sin él truenan con "uncached data". */}
+            <Suspense fallback={<SectionLoading />}>{children}</Suspense>
+          </div>
         </div>
       </div>
-    </div>
+    </AdminNotificationsProvider>
   );
 }

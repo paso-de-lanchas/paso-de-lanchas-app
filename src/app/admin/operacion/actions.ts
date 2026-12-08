@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 
 import { createAddToWaitlist } from "@/application/departures/add-to-waitlist";
@@ -14,6 +15,7 @@ import { createRejectArrival } from "@/application/departures/reject-arrival";
 import { createReorderQueue } from "@/application/departures/reorder-queue";
 import { createStartNextBoarding } from "@/application/departures/start-next-boarding";
 import { createReportIncident } from "@/application/incidents/report-incident";
+import { createNotifyPassengers } from "@/application/notifications/notify-passengers";
 import { createCancelServiceChangeRequest } from "@/application/schedule/cancel-service-change-request";
 import { createRequestServiceChange } from "@/application/schedule/request-service-change";
 import { createRespondServiceChangeRequest } from "@/application/schedule/respond-service-change-request";
@@ -21,12 +23,19 @@ import { systemClock } from "@/application/shared/ports";
 import { createRejectTripStart } from "@/application/trips/reject-trip-start";
 import { createStartTrip } from "@/application/trips/start-trip";
 import { assertCanOperateKind } from "@/domain/auth/staff-area";
+import {
+  buildExtraServiceNotification,
+  buildServiceAnnouncementNotification,
+  buildServiceResumedNotification,
+} from "@/domain/notifications/notification";
 import { evaluateServiceOpen } from "@/domain/schedule/service-hours";
 import { DomainError } from "@/domain/shared/domain-error";
 import { longTextSchema, shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
+import { PrismaNotificationRepository } from "@/infrastructure/notifications/prisma-notification-repository";
+import { WebPushSender } from "@/infrastructure/notifications/web-push-sender";
 import { PrismaScheduleIncidentRepository } from "@/infrastructure/schedule/prisma-schedule-incident-repository";
 import { PrismaServiceRequestRepository } from "@/infrastructure/schedule/prisma-service-request-repository";
 import { PrismaTripRepository } from "@/infrastructure/trips/prisma-trip-repository";
@@ -473,13 +482,59 @@ export async function respondServiceChangeRequestAction(
     const post = await getCurrentStaffPost(user.id);
     const repo = new PrismaServiceRequestRepository(prisma);
     const respondRequest = createRespondServiceChangeRequest(repo, systemClock);
-    await respondRequest({
+    const result = await respondRequest({
       requestId: parsed.requestId,
       accept: parsed.accept,
       responseReason: parsed.responseReason ?? null,
       actorUserId: user.id,
       actorDockId: post.dockId,
     });
+
+    if (parsed.accept) {
+      try {
+        const notifyPassengers = createNotifyPassengers({
+          repo: new PrismaNotificationRepository(),
+          push: new WebPushSender(),
+          clock: systemClock,
+          schedulePush: (task) => after(task),
+        });
+        const req = result.request;
+        if (req.kind === "SUSPEND") {
+          await notifyPassengers(
+            buildServiceAnnouncementNotification({
+              title: "Suspensión en ambos muelles",
+              message: req.reason,
+              suspended: true,
+            }),
+            { url: "/pasajero/notificaciones", urgency: "high" },
+          );
+        } else if (req.kind === "RESUME") {
+          await notifyPassengers(buildServiceResumedNotification({ reason: req.reason }), {
+            url: "/pasajero/notificaciones",
+          });
+        } else if (req.kind === "EXTRA_ON") {
+          await notifyPassengers(
+            buildExtraServiceNotification({
+              enabled: true,
+              reason: req.reason,
+              endsAt: req.extraEndsAt,
+            }),
+            { url: "/pasajero/notificaciones" },
+          );
+        } else if (req.kind === "EXTRA_OFF") {
+          await notifyPassengers(
+            buildExtraServiceNotification({
+              enabled: false,
+              reason: req.reason,
+            }),
+            { url: "/pasajero/notificaciones", sendPush: false },
+          );
+        }
+      } catch {
+        console.error("[operacion] No se pudo notificar a pasajeros tras aceptar solicitud.");
+      }
+    }
+
     revalidateOperationViews();
     revalidatePath("/pasajero");
     revalidatePath("/superadmin/avisos");

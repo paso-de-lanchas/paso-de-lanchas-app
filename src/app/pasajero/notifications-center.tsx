@@ -11,6 +11,7 @@ import {
 } from "@/domain/notifications/notification";
 
 import { NOTIFICATIONS_UPDATED_EVENT } from "./notification-bell";
+import { PushToggle } from "./push-toggle";
 
 function formatMexicoDateTime(isoDate: string): string {
   return new Intl.DateTimeFormat("es-MX", {
@@ -23,8 +24,12 @@ function formatMexicoDateTime(isoDate: string): string {
 function getNotificationDotClass(type: string): string {
   switch (type) {
     case NOTIFICATION_TYPES.RECHARGE_CREDITED:
+    case NOTIFICATION_TYPES.SERVICE_RESUMED:
       return "bg-[#1e6b3a]";
     case NOTIFICATION_TYPES.SERVICE_ANNOUNCEMENT:
+    case NOTIFICATION_TYPES.EXTRA_SERVICE:
+    case NOTIFICATION_TYPES.FARE_CHANGED:
+    case NOTIFICATION_TYPES.SCHEDULE_CHANGED:
       return "bg-[#9a5b00]";
     case NOTIFICATION_TYPES.SERVICE_SUSPENDED:
     case NOTIFICATION_TYPES.TRIP_CANCELLED_REFUND:
@@ -186,6 +191,8 @@ export function NotificationsCenter({ initial }: NotificationsCenterProps) {
           <span>{errorMessage}</span>
         </p>
       ) : null}
+
+      <PushToggle variant="banner" />
 
       {/* Lista de no leídas */}
       <div className="space-y-2.5">

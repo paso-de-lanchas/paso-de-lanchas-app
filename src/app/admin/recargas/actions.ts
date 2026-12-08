@@ -1,16 +1,22 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 
 import { createAdjustBalance } from "@/application/wallet/adjust-balance";
 import type { PassengerWalletSummary } from "@/application/wallet/ports";
 import { createSearchPassenger } from "@/application/wallet/search-passenger";
 import { createTopUpCash } from "@/application/wallet/top-up-cash";
 import { isDiscountActive } from "@/domain/account/discount";
+import {
+  buildRechargeCreditedNotification,
+  toPushPayload,
+} from "@/domain/notifications/notification";
 import { DomainError } from "@/domain/shared/domain-error";
 import { maskPhone } from "@/domain/shared/mask-contact";
 import { createQrScanVerifier } from "@/infrastructure/boarding/qr-scan-verifier";
 import { prisma } from "@/infrastructure/db/prisma";
+import { WebPushSender } from "@/infrastructure/notifications/web-push-sender";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 import { getCurrentSessionDeviceId } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
@@ -109,13 +115,33 @@ export async function topUpCashAction(
       );
     }
     const repo = new PrismaWalletRepository();
+    const passengerId = String(formData.get("passengerId") ?? "").trim();
     const transaction = await createTopUpCash({ repo })(
       {
-        passengerId: formData.get("passengerId"),
+        passengerId,
         amount: formData.get("amount"),
       },
       { adminId: admin.id, deviceId },
     );
+
+    if (passengerId) {
+      const payload = toPushPayload(
+        buildRechargeCreditedNotification({
+          amountCents: transaction.amountCents,
+          method: "CASH",
+          balanceAfterCents: transaction.balanceAfterCents,
+        }),
+        { url: "/pasajero/saldo" },
+      );
+      after(async () => {
+        try {
+          await new WebPushSender().sendToUsers([passengerId], payload);
+        } catch {
+          console.error("[recargas] No se pudo enviar push de recarga acreditada.");
+        }
+      });
+    }
+
     revalidatePath("/admin/recargas");
     revalidatePath("/admin/caja");
     revalidatePath("/pasajero/saldo");

@@ -13,6 +13,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { createListAdminNotifications } from "@/application/admin-notifications/list-admin-notifications";
 import { createGetCashDesk, createGetDayDashboard } from "@/application/cash/cash-desk";
 import { systemClock } from "@/application/shared/ports";
 import { createListDockTrips } from "@/application/trips/list-dock-trips";
@@ -25,6 +26,7 @@ import {
 } from "@/components/ui/skeleton";
 import { canOperateKind } from "@/domain/auth/staff-area";
 import { Money } from "@/domain/shared/money";
+import { PrismaAdminNotificationsReader } from "@/infrastructure/admin-notifications/prisma-admin-notifications-reader";
 import { createPrismaBoardingQueries } from "@/infrastructure/boarding/prisma-boarding-queries";
 import { PrismaCashShiftRepository } from "@/infrastructure/cash/prisma-cash-shift-repository";
 import { prisma } from "@/infrastructure/db/prisma";
@@ -62,7 +64,7 @@ async function AdminDashboardContent() {
     board,
     maxTripMinutes,
     announcements,
-    pendingServiceRequestsCount,
+    adminNotifications,
   ] = await Promise.all([
     post.dockId
       ? prisma.dock.findUnique({ where: { id: post.dockId }, select: { id: true, name: true } })
@@ -87,11 +89,10 @@ async function AdminDashboardContent() {
       take: 4,
       select: { id: true, title: true, message: true, dockId: true },
     }),
-    post.dockId
-      ? prisma.dockServiceRequest.count({
-          where: { targetDockId: post.dockId, status: "PENDING" },
-        })
-      : 0,
+    createListAdminNotifications(new PrismaAdminNotificationsReader())({
+      dockId: post.dockId,
+      area: post.area,
+    }),
   ]);
 
   const boarding = boatBoarding ?? ferryBoarding;
@@ -106,15 +107,12 @@ async function AdminDashboardContent() {
   const areaDepartures = departures.filter((d) => canOperateKind(post.area, d.vesselKind));
 
   const queuedCount = areaDepartures.filter((d) => d.status === "QUEUED").length;
-  const pendingArrivalsCount = areaDepartures.filter(
-    (d) => d.status === "QUEUED" && d.arrivalConfirmedAt === null,
+  const pendingArrivalsCount = adminNotifications.items.filter((i) => i.kind === "ARRIVAL").length;
+  const pendingStartsCount = adminNotifications.items.filter((i) => i.kind === "TRIP_START").length;
+  const pendingServiceRequestsCount = adminNotifications.items.filter(
+    (i) => i.kind === "SERVICE_REQUEST",
   ).length;
-  const pendingStartsCount = areaDepartures.filter(
-    (d) =>
-      (d.status === "BOARDING" || d.status === "BOARDING_CLOSED") && d.startRequestedAt !== null,
-  ).length;
-  const pendingConfirmationsCount =
-    pendingArrivalsCount + pendingStartsCount + pendingServiceRequestsCount;
+  const pendingConfirmationsCount = adminNotifications.total;
   const pendingSummaryParts = [
     pendingArrivalsCount > 0
       ? `${pendingArrivalsCount} ${pendingArrivalsCount === 1 ? "llegada" : "llegadas"}`

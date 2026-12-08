@@ -256,11 +256,9 @@ export class PrismaServiceRequestRepository implements ServiceRequestRepository 
 
       let appliedDockIds: string[] = [];
       if (params.accept) {
-        const docks = await tx.dock.findMany({
-          select: { id: true },
-          orderBy: { code: "asc" },
-        });
-        appliedDockIds = docks.map((d) => d.id);
+        // Se aplica a los dos muelles de la solicitud (solicitante y destino): son los dos
+        // extremos del cruce. Los cambios globales del superadmin sí recorren todos los muelles.
+        appliedDockIds = [row.requesting_dock_id, row.target_dock_id];
         await applyServiceChangeToDocksInTx(tx, {
           dockIds: appliedDockIds,
           kind: row.kind as ServiceRequestKind,

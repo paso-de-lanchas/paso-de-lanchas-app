@@ -30,6 +30,17 @@ vi.mock("next/cache", () => ({
   revalidatePath: (...args: unknown[]) => mockRevalidatePath(...args),
 }));
 
+vi.mock("next/server", () => ({
+  after: () => undefined,
+}));
+
+vi.mock("@/infrastructure/notifications/web-push-sender", () => ({
+  WebPushSender: class {
+    sendToUsers = vi.fn().mockResolvedValue(undefined);
+    sendToEnabledPassengers = vi.fn().mockResolvedValue(undefined);
+  },
+}));
+
 vi.mock("@/lib/auth/require-role", () => ({
   assertRole: (...args: unknown[]) => mockAssertRole(...args),
 }));

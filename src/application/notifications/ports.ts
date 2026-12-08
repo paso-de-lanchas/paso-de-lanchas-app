@@ -1,5 +1,19 @@
 import type { ChangeAudit } from "@/application/shared/ports";
-import type { NotificationDraft, NotificationItem } from "@/domain/notifications/notification";
+import type {
+  NotificationDraft,
+  NotificationItem,
+  PushPayload,
+} from "@/domain/notifications/notification";
+
+export interface PushSendOptions {
+  urgency?: "very-low" | "low" | "normal" | "high";
+  ttlSeconds?: number;
+}
+
+export interface PushSender {
+  sendToUsers(userIds: string[], payload: PushPayload, options?: PushSendOptions): Promise<void>;
+  sendToEnabledPassengers(payload: PushPayload, options?: PushSendOptions): Promise<void>;
+}
 
 export interface CreateNotificationRecordInput extends NotificationDraft {
   userId: string;

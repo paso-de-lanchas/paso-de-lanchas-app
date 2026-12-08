@@ -1,9 +1,15 @@
 import { z } from "zod";
 
+import { SERVICE_TIMEZONE } from "@/domain/schedule/service-hours";
+
 export const NOTIFICATION_TYPES = {
   RECHARGE_CREDITED: "RECHARGE_CREDITED",
   SERVICE_ANNOUNCEMENT: "SERVICE_ANNOUNCEMENT",
   SERVICE_SUSPENDED: "SERVICE_SUSPENDED",
+  SERVICE_RESUMED: "SERVICE_RESUMED",
+  EXTRA_SERVICE: "EXTRA_SERVICE",
+  FARE_CHANGED: "FARE_CHANGED",
+  SCHEDULE_CHANGED: "SCHEDULE_CHANGED",
   TRIP_CANCELLED_REFUND: "TRIP_CANCELLED_REFUND",
 } as const;
 
@@ -88,6 +94,14 @@ export function getNotificationCategoryLabel(type: string): string {
       return "Aviso del servicio";
     case NOTIFICATION_TYPES.SERVICE_SUSPENDED:
       return "Suspensión de servicio";
+    case NOTIFICATION_TYPES.SERVICE_RESUMED:
+      return "Servicio reanudado";
+    case NOTIFICATION_TYPES.EXTRA_SERVICE:
+      return "Servicio extraordinario";
+    case NOTIFICATION_TYPES.FARE_CHANGED:
+      return "Tarifas";
+    case NOTIFICATION_TYPES.SCHEDULE_CHANGED:
+      return "Horario";
     case NOTIFICATION_TYPES.TRIP_CANCELLED_REFUND:
     case "DEPARTURE_CANCELLED":
     case "REFUND":
@@ -146,6 +160,240 @@ export function buildTripCancelledRefundNotification(params: {
     title: "Salida cancelada con reembolso",
     body: `Tu cruce ${params.originDockName} → ${params.destinationDockName} fue cancelado. Se reembolsaron ${formatPesosFromCents(params.refundAmountCents)} a tu monedero.${reasonText}`,
   };
+}
+
+const mexicoTimeFormatter = new Intl.DateTimeFormat("es-MX", {
+  timeZone: SERVICE_TIMEZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+const mexicoDateTimeFormatter = new Intl.DateTimeFormat("es-MX", {
+  timeZone: SERVICE_TIMEZONE,
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+const FARE_CATEGORY_LABELS: Record<
+  "GENERAL" | "STUDENT" | "INAPAM" | "PEDESTRIAN" | "VEHICLE",
+  string
+> = {
+  GENERAL: "General",
+  STUDENT: "Estudiante",
+  INAPAM: "INAPAM",
+  PEDESTRIAN: "Peatón",
+  VEHICLE: "Vehículo",
+};
+
+const WEEKDAY_SHORT_LABELS: Record<number, string> = {
+  0: "Dom",
+  1: "Lun",
+  2: "Mar",
+  3: "Mié",
+  4: "Jue",
+  5: "Vie",
+  6: "Sáb",
+};
+
+/** Construye la notificación de reanudación del servicio en ambos muelles. */
+export function buildServiceResumedNotification(params?: {
+  reason?: string | null;
+  dockName?: string | null;
+}): NotificationDraft {
+  const dockPrefix = params?.dockName ? `[${params.dockName}] ` : "";
+  const reason = params?.reason?.trim();
+  const body = reason
+    ? `El servicio de cruces se ha reanudado. ${reason}`
+    : "El servicio de cruces se ha reanudado en ambos muelles.";
+  return {
+    type: NOTIFICATION_TYPES.SERVICE_RESUMED,
+    title: `${dockPrefix}Servicio reanudado`.slice(0, 120),
+    body,
+  };
+}
+
+/** Construye la notificación de servicio extraordinario (activado o desactivado). */
+export function buildExtraServiceNotification(params: {
+  enabled: boolean;
+  reason?: string | null;
+  endsAt?: Date | null;
+  dockName?: string | null;
+}): NotificationDraft {
+  const dockPrefix = params.dockName ? `[${params.dockName}] ` : "";
+  const reason = params.reason?.trim();
+
+  if (!params.enabled) {
+    const body = reason
+      ? `El servicio extraordinario ha finalizado. ${reason}`
+      : "El servicio extraordinario ha finalizado. Vuelve el horario habitual.";
+    return {
+      type: NOTIFICATION_TYPES.EXTRA_SERVICE,
+      title: `${dockPrefix}Fin de servicio extraordinario`.slice(0, 120),
+      body,
+    };
+  }
+
+  const untilText = params.endsAt
+    ? ` hasta las ${mexicoTimeFormatter.format(params.endsAt)} h`
+    : "";
+  const reasonSuffix = reason ? ` Motivo: ${reason}.` : "";
+  return {
+    type: NOTIFICATION_TYPES.EXTRA_SERVICE,
+    title: `${dockPrefix}Servicio extraordinario activo`.slice(0, 120),
+    body: `Hay cruces en horario extraordinario en ambos muelles${untilText}.${reasonSuffix}`,
+  };
+}
+
+/** Construye la notificación de actualización o programación de tarifa. */
+export function buildFareChangedNotification(params: {
+  vesselKind: "BOAT" | "FERRY";
+  category: "GENERAL" | "STUDENT" | "INAPAM" | "PEDESTRIAN" | "VEHICLE";
+  vehicleTypeName?: string | null;
+  previousAmountCents?: number | null;
+  newAmountCents: number;
+  validFrom?: Date | null;
+  now?: Date;
+}): NotificationDraft {
+  const vesselLabel = params.vesselKind === "FERRY" ? "Transbordador" : "Lancha";
+  const conceptLabel =
+    params.category === "VEHICLE" && params.vehicleTypeName?.trim()
+      ? params.vehicleTypeName.trim()
+      : FARE_CATEGORY_LABELS[params.category];
+
+  const newFormatted = formatPesosFromCents(params.newAmountCents);
+  const priceChange =
+    typeof params.previousAmountCents === "number"
+      ? `${formatPesosFromCents(params.previousAmountCents)} → ${newFormatted}`
+      : newFormatted;
+
+  const referenceNow = params.now ?? new Date();
+  const isFuture =
+    params.validFrom instanceof Date &&
+    Number.isFinite(params.validFrom.getTime()) &&
+    params.validFrom.getTime() > referenceNow.getTime() + 60_000;
+
+  const effectiveText = isFuture
+    ? ` Entra en vigor el ${mexicoDateTimeFormatter.format(params.validFrom!)} (hora de México).`
+    : " Ya está vigente.";
+
+  return {
+    type: NOTIFICATION_TYPES.FARE_CHANGED,
+    title: `Cambio de tarifa: ${vesselLabel} (${conceptLabel})`.slice(0, 120),
+    body: `La tarifa de ${vesselLabel.toLowerCase()} · ${conceptLabel} cambió: ${priceChange}.${effectiveText}`,
+  };
+}
+
+function trimHHMM(raw: string): string {
+  const match = /^(\d{1,2}):(\d{2})/.exec(raw.trim());
+  if (!match) return raw.trim();
+  return `${match[1]!.padStart(2, "0")}:${match[2]!}`;
+}
+
+/** Resume un horario semanal en texto compacto legible para el pasajero. */
+function summarizeWeeklyHours(
+  hours: readonly { weekday: number; opensAt: string; closesAt: string }[],
+): string {
+  if (hours.length === 0) return "Consulta el nuevo horario en la app.";
+  const ordered = [...hours].sort((a, b) => a.weekday - b.weekday);
+  const ranges = ordered.map((h) => ({
+    weekday: h.weekday,
+    slot: `${trimHHMM(h.opensAt)}–${trimHHMM(h.closesAt)}`,
+  }));
+
+  const uniqueSlots = new Set(ranges.map((r) => r.slot));
+  if (ranges.length === 7 && uniqueSlots.size === 1) {
+    return `Todos los días de ${ranges[0]!.slot} h.`;
+  }
+
+  // Agrupa días consecutivos en orden lunes..domingo cuando comparten el mismo horario.
+  const monFirstOrder = [1, 2, 3, 4, 5, 6, 0];
+  const byDay = new Map(ranges.map((r) => [r.weekday, r.slot]));
+  const groups: { days: number[]; slot: string }[] = [];
+  for (const day of monFirstOrder) {
+    const slot = byDay.get(day);
+    if (!slot) continue;
+    const last = groups[groups.length - 1];
+    if (last && last.slot === slot) {
+      last.days.push(day);
+    } else {
+      groups.push({ days: [day], slot });
+    }
+  }
+
+  return (
+    groups
+      .map((g) => {
+        const first = WEEKDAY_SHORT_LABELS[g.days[0]!] ?? String(g.days[0]);
+        const last = WEEKDAY_SHORT_LABELS[g.days[g.days.length - 1]!] ?? "";
+        const dayText = g.days.length === 1 ? first : `${first}–${last}`;
+        return `${dayText} ${g.slot}`;
+      })
+      .join(", ") + "."
+  );
+}
+
+/** Construye la notificación de cambio en el horario semanal de un muelle. */
+export function buildScheduleChangedNotification(params: {
+  dockName: string;
+  hours: readonly { weekday: number; opensAt: string; closesAt: string }[];
+}): NotificationDraft {
+  const dock = params.dockName.trim() || "el muelle";
+  const summary = summarizeWeeklyHours(params.hours);
+  return {
+    type: NOTIFICATION_TYPES.SCHEDULE_CHANGED,
+    title: `Cambio de horario · Muelle ${dock}`.slice(0, 120),
+    body: `Se actualizó el horario semanal del muelle ${dock}: ${summary}`,
+  };
+}
+
+export interface PushPayload {
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
+}
+
+const MAX_PUSH_PAYLOAD_BYTES = 3072; // 3 KB
+const utf8Encoder = new TextEncoder();
+
+function byteLengthUtf8(text: string): number {
+  return utf8Encoder.encode(text).length;
+}
+
+/** Convierte un borrador de notificación en payload Web Push (JSON <= 3 KB, URL interna). */
+export function toPushPayload(
+  draft: NotificationDraft,
+  options: { url: string; tag?: string },
+): PushPayload {
+  const safeUrl =
+    options.url.startsWith("/") && !options.url.startsWith("//")
+      ? options.url
+      : "/pasajero/notificaciones";
+  const title = draft.title.trim().slice(0, 120);
+  const tag = (options.tag ?? draft.type).trim().slice(0, 64) || "aviso";
+  let body = draft.body.trim();
+
+  const build = (b: string): PushPayload => ({ title, body: b, url: safeUrl, tag });
+  if (byteLengthUtf8(JSON.stringify(build(body))) <= MAX_PUSH_PAYLOAD_BYTES) {
+    return build(body);
+  }
+
+  // Recorta el cuerpo con búsqueda binaria para garantizar JSON <= 3 KB incluso con tildes/emojis.
+  let low = 0;
+  let high = body.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    const candidate = `${body.slice(0, mid).trimEnd()}…`;
+    if (byteLengthUtf8(JSON.stringify(build(candidate))) <= MAX_PUSH_PAYLOAD_BYTES) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  body = low > 0 ? `${body.slice(0, low).trimEnd()}…` : "";
+  return build(body);
 }
 
 /** Separa notificaciones en no leídas y leídas ordenadas de la más reciente a la más antigua. */
