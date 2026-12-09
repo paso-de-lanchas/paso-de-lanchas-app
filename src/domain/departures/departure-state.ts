@@ -14,7 +14,7 @@ export type DepartureStatus = (typeof DEPARTURE_STATUSES)[number];
 const ALLOWED_TRANSITIONS: Record<DepartureStatus, readonly DepartureStatus[]> = {
   QUEUED: ["BOARDING", "CANCELLED"],
   BOARDING: ["BOARDING_CLOSED", "CANCELLED"],
-  BOARDING_CLOSED: ["IN_TRANSIT", "CANCELLED"],
+  BOARDING_CLOSED: ["BOARDING", "IN_TRANSIT", "CANCELLED"],
   IN_TRANSIT: ["FINISHED"],
   FINISHED: [],
   CANCELLED: [],

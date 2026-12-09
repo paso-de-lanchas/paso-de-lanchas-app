@@ -3,7 +3,7 @@
 import { ArrowLeft, Download, Printer, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import type { DepartureBoardingItem } from "@/application/departures/ports";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
@@ -28,6 +28,7 @@ interface DepartureDetailProps {
     cancelReason: string | null;
   };
   boardings: DepartureBoardingItem[];
+  initialCancelOpen?: boolean;
 }
 
 type PassengerFilter = "ALL" | "QR" | "CASH" | "DISCOUNT";
@@ -61,21 +62,33 @@ const BOARDING_STATUS_LABEL: Record<DepartureBoardingItem["status"], string> = {
   REASSIGNED: "Reasignado",
 };
 
-export function DepartureDetailClient({ departure, boardings }: DepartureDetailProps) {
+export function DepartureDetailClient({
+  departure,
+  boardings,
+  initialCancelOpen = false,
+}: DepartureDetailProps) {
   const router = useRouter();
+  const canCancel =
+    departure.status === "QUEUED" ||
+    departure.status === "BOARDING" ||
+    departure.status === "BOARDING_CLOSED";
+
   const [filter, setFilter] = useState<PassengerFilter>("ALL");
   const [reason, setReason] = useState("");
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(Boolean(initialCancelOpen && canCancel));
   const [feedback, setFeedback] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const cancelReasonRef = useRef<HTMLInputElement>(null);
 
-  const canCancel =
-    departure.status === "QUEUED" ||
-    departure.status === "BOARDING" ||
-    departure.status === "BOARDING_CLOSED";
+  useEffect(() => {
+    if (initialCancelOpen && canCancel && cancelReasonRef.current) {
+      cancelReasonRef.current.scrollIntoView({ behavior: "auto", block: "center" });
+      cancelReasonRef.current.focus();
+    }
+  }, [initialCancelOpen, canCancel]);
 
   const qrCount = boardings.filter((b) => !b.isTicketOffice && b.paymentMethod !== "CASH").length;
   const cashCount = boardings.filter((b) => b.isTicketOffice || b.paymentMethod === "CASH").length;
@@ -211,6 +224,7 @@ export function DepartureDetailClient({ departure, boardings }: DepartureDetailP
               Motivo obligatorio de cancelación
             </label>
             <input
+              ref={cancelReasonRef}
               id="cancel-reason"
               type="text"
               {...SHORT_REASON_INPUT_PROPS}

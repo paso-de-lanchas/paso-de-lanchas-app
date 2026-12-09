@@ -12,6 +12,7 @@ import {
   type ScheduleAvailabilityChecker,
 } from "@/application/departures/enqueue-departure";
 import { createRejectArrival } from "@/application/departures/reject-arrival";
+import { createReopenBoarding } from "@/application/departures/reopen-boarding";
 import { createReorderQueue } from "@/application/departures/reorder-queue";
 import { createStartNextBoarding } from "@/application/departures/start-next-boarding";
 import { createReportIncident } from "@/application/incidents/report-incident";
@@ -391,6 +392,36 @@ export async function closeBoardingAction(
       message: result.nextBoarding
         ? "Abordaje cerrado; la siguiente embarcación de su tipo ya está abordando."
         : "Abordaje cerrado.",
+    };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function reopenBoardingAction(
+  departureId: string,
+): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsedId = uuidSchema("El identificador de la salida es inválido.").parse(departureId);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsedId, post.area);
+    const repo = new PrismaDepartureRepository(prisma);
+    const scheduleChecker = post.dockId ? createDockScheduleChecker(post.dockId) : undefined;
+    const reopenBoarding = createReopenBoarding(repo, systemClock, scheduleChecker);
+    const result = await reopenBoarding({
+      departureId: parsedId,
+      actorUserId: user.id,
+      actorDockId: post.dockId,
+    });
+    revalidateOperationViews();
+    revalidatePath(`/admin/operacion/${parsedId}`);
+    return {
+      ok: true,
+      message:
+        result.demoted && result.demotedVesselCode
+          ? `Abordaje reabierto; ${result.demotedVesselCode} regresó al primer lugar de la fila.`
+          : "Abordaje reabierto.",
     };
   } catch (err) {
     return { ok: false, message: formatError(err) };

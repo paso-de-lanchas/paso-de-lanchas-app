@@ -542,6 +542,17 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-09 — Ronda de abordaje, parte 2: reabrir abordaje
+
+- El admin del muelle puede **reabrir el abordaje** de una salida cerrada (Lancha o Transbordador) si el viaje no ha
+  iniciado, quedan lugares y el muelle está en servicio (ADR 0009).
+- Si la siguiente embarcación ya pasó a abordar **sin pasajeros**, regresa al primer lugar de la fila y la reabierta
+  vuelve a abordar; si **ya tiene pasajeros**, no se permite y se explica por qué (decisión del PO).
+- Al reabrir se borra la solicitud de salida del chofer: debe volver a pedirla.
+- «Viajes del muelle» muestra «Reabrir abordaje» (azul, directo) y «Cancelar» (abre el detalle con el motivo listo).
+- Siguen la Parte 3 (cancelación por el pasajero, asiento libre del chofer y dos viajes activos) y la Parte 4 (boletos
+  que no caben, apartados en la siguiente lancha).
+
 ### 2026-12-09 — Ronda de abordaje, parte 1: transbordador en el QR, bicicleta sin placas y tablas del superadmin
 - **QR:** el selector ahora es «Lancha | Transbordador». En transbordador se elige un vehículo o «Voy a pie (sin vehículo)» (se cobra la tarifa de peatón); tocar el vehículo elegido lo quita. Las preferencias viejas del celular se leen sin perderse.
 - **Confirmación tras abordar:** si el pasajero tenía un viaje terminado hace menos de 30 min, la pantalla del QR y el inicio dejaban de consultar y no detectaban el siguiente abordaje (por eso fallaba en el transbordador después de una lancha). Ahora siempre consultan mientras la pantalla está visible (`passengerBoardingPollMs`).
