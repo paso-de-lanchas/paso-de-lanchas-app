@@ -39,9 +39,11 @@ import {
   cancelServiceChangeRequestAction,
   closeBoardingAction,
   confirmArrivalAction,
+  confirmSeatReleaseAction,
   confirmTripStartAction,
   enqueueDepartureAction,
   rejectArrivalAction,
+  rejectSeatReleaseAction,
   rejectTripStartAction,
   reorderQueueAction,
   reportIncidentAction,
@@ -114,6 +116,17 @@ export interface PendingStartItem {
   requestedAtIso: string;
 }
 
+export interface PendingSeatReleaseItem {
+  departureId: string;
+  vesselCode: string;
+  vesselName: string;
+  driverName: string;
+  occupiedSeats: number;
+  passengerCapacity: number;
+  availableSeats: number;
+  requestedAtIso: string;
+}
+
 interface BoardingTimeoutInfo {
   overdue: boolean;
   elapsedMinutes: number;
@@ -132,6 +145,7 @@ interface OperationClientProps {
   ferryQueued: DepartureRecord[];
   pendingArrivals: PendingArrivalItem[];
   pendingStarts: PendingStartItem[];
+  pendingSeatReleases?: PendingSeatReleaseItem[];
   waitlist: WaitlistEntryRecord[];
   activeDepartures?: DepartureRecord[];
   serviceOpen?: boolean;
@@ -158,6 +172,7 @@ const AUTO_REFRESH_MS = 7_000;
 type RejectTarget =
   | { type: "arrival"; departureId: string; label: string }
   | { type: "start"; departureId: string; label: string }
+  | { type: "seat-release"; departureId: string; label: string }
   | null;
 
 export function OperationClient({
@@ -172,6 +187,7 @@ export function OperationClient({
   ferryQueued,
   pendingArrivals,
   pendingStarts,
+  pendingSeatReleases = [],
   waitlist,
   activeDepartures = [],
   serviceOpen = true,
@@ -239,7 +255,7 @@ export function OperationClient({
   const dockNameMap = new Map(docks.map((d) => [d.id, d.name]));
   const vesselMap = new Map(vessels.map((v) => [v.id, v]));
 
-  const pendingTotal = pendingArrivals.length + pendingStarts.length;
+  const pendingTotal = pendingArrivals.length + pendingStarts.length + pendingSeatReleases.length;
 
   function handleConfirmArrival(departureId: string) {
     startTransition(async () => {
@@ -255,6 +271,13 @@ export function OperationClient({
     });
   }
 
+  function handleConfirmSeatRelease(departureId: string) {
+    startTransition(async () => {
+      const res = await confirmSeatReleaseAction({ departureId });
+      setFeedback({ ok: res.ok, text: res.message });
+    });
+  }
+
   function executeReject() {
     if (!rejectDraft) return;
     const reason = rejectReason.trim();
@@ -265,7 +288,9 @@ export function OperationClient({
       const res =
         target.type === "arrival"
           ? await rejectArrivalAction({ departureId: target.departureId, reason })
-          : await rejectTripStartAction({ departureId: target.departureId, reason });
+          : target.type === "start"
+            ? await rejectTripStartAction({ departureId: target.departureId, reason })
+            : await rejectSeatReleaseAction({ departureId: target.departureId, reason });
       setFeedback({ ok: res.ok, text: res.message });
       if (res.ok) {
         setRejectDraft(null);
@@ -583,6 +608,111 @@ export function OperationClient({
                 </article>
               );
             })}
+
+            {pendingSeatReleases.map((item) => {
+              const isRejecting =
+                rejectDraft?.type === "seat-release" &&
+                rejectDraft.departureId === item.departureId;
+              const freeLabel =
+                item.availableSeats === 1
+                  ? "1 lugar libre"
+                  : `${item.availableSeats} lugares libres`;
+              return (
+                <article
+                  key={`seat-release-${item.departureId}`}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-[#c27803]/40 bg-white p-4 shadow-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-900">
+                        Lancha · Asiento libre
+                      </span>
+                      <span className="text-ink-muted text-xs font-semibold tabular-nums">
+                        {timeFormat.format(new Date(item.requestedAtIso))}
+                      </span>
+                    </div>
+                    <p className="font-heading text-ink text-base font-bold">
+                      Asiento libre · {item.vesselName}:{" "}
+                      <span className="tabular-nums">{freeLabel}</span>. {item.driverName} pide
+                      reabrir el abordaje.
+                    </p>
+                    <p className="text-ink-muted text-xs tabular-nums">
+                      {item.vesselCode} · {item.occupiedSeats}/{item.passengerCapacity} lugares
+                      ocupados
+                    </p>
+                  </div>
+
+                  {isRejecting ? (
+                    <div className="space-y-2 border-t border-amber-200 pt-3">
+                      <label
+                        htmlFor={`reject-seat-release-${item.departureId}`}
+                        className="text-ink block text-xs font-bold"
+                      >
+                        Motivo del rechazo (obligatorio, 3–200 caracteres)
+                      </label>
+                      <input
+                        id={`reject-seat-release-${item.departureId}`}
+                        type="text"
+                        minLength={3}
+                        maxLength={200}
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        placeholder="Ej. La siguiente lancha ya tiene pasajeros abordando"
+                        className="border-line-strong text-ink min-h-11 w-full rounded-xl border bg-white px-3 text-sm"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={isPending || rejectReason.trim().length < 3}
+                          onClick={() => setConfirmRejectOpen(true)}
+                          className="bg-danger-ink min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                        >
+                          Confirmar rechazo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectDraft(null);
+                            setRejectReason("");
+                          }}
+                          className="border-line-strong text-ink min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={isPending || !serviceOpen}
+                        onClick={() => handleConfirmSeatRelease(item.departureId)}
+                        className="bg-brand hover:bg-brand-hover inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                        Reabrir abordaje
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => {
+                          setRejectDraft({
+                            type: "seat-release",
+                            departureId: item.departureId,
+                            label: `${item.vesselName} (${item.driverName})`,
+                          });
+                          setRejectReason("");
+                        }}
+                        className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                      >
+                        <XCircle className="size-4" aria-hidden="true" />
+                        Rechazar
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </section>
       )}
@@ -785,6 +915,111 @@ export function OperationClient({
                         onClick={() => {
                           setRejectDraft({
                             type: "start",
+                            departureId: item.departureId,
+                            label: `${item.vesselName} (${item.driverName})`,
+                          });
+                          setRejectReason("");
+                        }}
+                        className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                      >
+                        <XCircle className="size-4" aria-hidden="true" />
+                        Rechazar
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+
+            {pendingSeatReleases.map((item) => {
+              const isRejecting =
+                rejectDraft?.type === "seat-release" &&
+                rejectDraft.departureId === item.departureId;
+              const freeLabel =
+                item.availableSeats === 1
+                  ? "1 lugar libre"
+                  : `${item.availableSeats} lugares libres`;
+              return (
+                <article
+                  key={`seat-release-${item.departureId}`}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-[#c27803]/40 bg-white p-4 shadow-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-900">
+                        Lancha · Asiento libre
+                      </span>
+                      <span className="text-ink-muted text-xs font-semibold tabular-nums">
+                        {timeFormat.format(new Date(item.requestedAtIso))}
+                      </span>
+                    </div>
+                    <p className="font-heading text-ink text-base font-bold">
+                      Asiento libre · {item.vesselName}:{" "}
+                      <span className="tabular-nums">{freeLabel}</span>. {item.driverName} pide
+                      reabrir el abordaje.
+                    </p>
+                    <p className="text-ink-muted text-xs tabular-nums">
+                      {item.vesselCode} · {item.occupiedSeats}/{item.passengerCapacity} lugares
+                      ocupados
+                    </p>
+                  </div>
+
+                  {isRejecting ? (
+                    <div className="space-y-2 border-t border-amber-200 pt-3">
+                      <label
+                        htmlFor={`reject-seat-release-${item.departureId}`}
+                        className="text-ink block text-xs font-bold"
+                      >
+                        Motivo del rechazo (obligatorio, 3–200 caracteres)
+                      </label>
+                      <input
+                        id={`reject-seat-release-${item.departureId}`}
+                        type="text"
+                        minLength={3}
+                        maxLength={200}
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        placeholder="Ej. La siguiente lancha ya tiene pasajeros abordando"
+                        className="border-line-strong text-ink min-h-11 w-full rounded-xl border bg-white px-3 text-sm"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={isPending || rejectReason.trim().length < 3}
+                          onClick={() => setConfirmRejectOpen(true)}
+                          className="bg-danger-ink min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                        >
+                          Confirmar rechazo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectDraft(null);
+                            setRejectReason("");
+                          }}
+                          className="border-line-strong text-ink min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={isPending || !serviceOpen}
+                        onClick={() => handleConfirmSeatRelease(item.departureId)}
+                        className="bg-brand hover:bg-brand-hover inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                        Reabrir abordaje
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => {
+                          setRejectDraft({
+                            type: "seat-release",
                             departureId: item.departureId,
                             label: `${item.vesselName} (${item.driverName})`,
                           });
@@ -1350,14 +1585,24 @@ export function OperationClient({
         title={
           rejectDraft?.type === "arrival"
             ? "¿Rechazar llegada de la embarcación?"
-            : "¿Rechazar solicitud de salida?"
+            : rejectDraft?.type === "seat-release"
+              ? "¿Rechazar aviso de asiento libre?"
+              : "¿Rechazar solicitud de salida?"
         }
         description={
           rejectDraft?.type === "arrival"
             ? `Se retirará de la fila a ${rejectDraft.label} con el motivo: «${rejectReason.trim()}».`
-            : `Se rechazará la solicitud de salida de ${rejectDraft?.label ?? ""} con el motivo: «${rejectReason.trim()}». El chofer verá este mensaje.`
+            : rejectDraft?.type === "seat-release"
+              ? `Se rechazará el aviso de asiento libre de ${rejectDraft.label} con el motivo: «${rejectReason.trim()}». El chofer verá este mensaje.`
+              : `Se rechazará la solicitud de salida de ${rejectDraft?.label ?? ""} con el motivo: «${rejectReason.trim()}». El chofer verá este mensaje.`
         }
-        confirmLabel={rejectDraft?.type === "arrival" ? "Sí, no está" : "Sí, rechazar salida"}
+        confirmLabel={
+          rejectDraft?.type === "arrival"
+            ? "Sí, no está"
+            : rejectDraft?.type === "seat-release"
+              ? "Sí, rechazar aviso"
+              : "Sí, rechazar salida"
+        }
         tone="danger"
         pending={isPending}
         onConfirm={executeReject}

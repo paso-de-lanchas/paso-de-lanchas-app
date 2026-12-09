@@ -50,6 +50,8 @@ export interface DepartureRecord {
   arrivalConfirmedById: string | null;
   startRequestedAt: Date | null;
   startRequestedById: string | null;
+  seatReleaseRequestedAt?: Date | null;
+  seatReleaseRequestedById?: string | null;
   boardingStartedAt: Date | null;
   boardingClosedAt: Date | null;
   createdAt: Date;
@@ -280,7 +282,15 @@ export interface DepartureRepository {
     actorUserId: string;
     reopenedAt: Date;
     assess: (input: AssessReopenBoardingInput) => ReopenBoardingDecision;
+    confirmSeatRelease?: boolean;
   }): Promise<ReopenBoardingResult>;
+  rejectSeatReleaseInTx?(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    reason: string;
+    rejectedAt: Date;
+  }): Promise<DepartureRecord>;
   updateDepartureStatus(params: {
     departureId: string;
     fromStatus: DepartureStatus;

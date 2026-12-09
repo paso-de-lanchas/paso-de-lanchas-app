@@ -64,6 +64,7 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
         passengerCapacity: true,
         arrivalConfirmedAt: true,
         startRequestedAt: true,
+        seatReleaseRequestedAt: true,
         departedAt: true,
         originDock: { select: { code: true, name: true } },
         destinationDock: { select: { code: true, name: true } },
@@ -128,6 +129,48 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
             rejectionReasonByDep.set(d.id, typeof reason === "string" ? reason : null);
           } else {
             rejectionReasonByDep.set(d.id, null);
+          }
+        }),
+      );
+    }
+
+    // Último motivo de rechazo de aviso de asiento libre (si fue rechazado y no se volvió a avisar).
+    const closedBoatsWithoutSeatRelease = departures.filter(
+      (d) =>
+        d.vesselKind === "BOAT" &&
+        d.status === "BOARDING_CLOSED" &&
+        d.seatReleaseRequestedAt === null,
+    );
+    const seatReleaseRejectionByDep = new Map<string, string | null>();
+    if (closedBoatsWithoutSeatRelease.length > 0) {
+      await Promise.all(
+        closedBoatsWithoutSeatRelease.map(async (d) => {
+          const lastEvent = await this.prisma.auditLog.findFirst({
+            where: {
+              entity: "departures",
+              entityId: d.id,
+              action: {
+                in: [
+                  "SEAT_RELEASE_REJECTED",
+                  "SEAT_RELEASE_REQUESTED",
+                  "SEAT_RELEASE_REQUEST_CANCELLED",
+                  "SEAT_RELEASE_CONFIRMED",
+                ],
+              },
+            },
+            orderBy: { createdAt: "desc" },
+            select: { action: true, details: true },
+          });
+          if (
+            lastEvent?.action === "SEAT_RELEASE_REJECTED" &&
+            lastEvent.details &&
+            typeof lastEvent.details === "object" &&
+            !Array.isArray(lastEvent.details)
+          ) {
+            const reason = (lastEvent.details as Record<string, unknown>).reason;
+            seatReleaseRejectionByDep.set(d.id, typeof reason === "string" ? reason : null);
+          } else {
+            seatReleaseRejectionByDep.set(d.id, null);
           }
         }),
       );
@@ -204,6 +247,8 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
               arrivalConfirmedAt: d.arrivalConfirmedAt,
               startRequestedAt: d.startRequestedAt,
               lastStartRejectionReason: rejectionReasonByDep.get(d.id) ?? null,
+              seatReleaseRequestedAt: d.seatReleaseRequestedAt,
+              lastSeatReleaseRejectionReason: seatReleaseRejectionByDep.get(d.id) ?? null,
               departedAt: d.departedAt,
               vehicleCapacities: d.vehicleCapacity.map((vc) => ({
                 space: vc.space,

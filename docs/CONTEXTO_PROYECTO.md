@@ -542,6 +542,17 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-09 — Ronda de abordaje, parte 3: el pasajero cancela, asiento libre y varios viajes (solo lancha)
+
+- El pasajero cancela desde la app cuántos boletos quiera de su compra con QR; se cancelan primero los más baratos (los
+  de descuento). Mientras la lancha aborda se reembolsa a su saldo; con el abordaje cerrado se permite, sin reembolso.
+- Con lugares libres y el abordaje cerrado, el chofer presiona «Avisar asiento libre»; el administrador lo confirma
+  (reabre el abordaje con las reglas del ADR 0009) o lo rechaza con motivo, que el chofer ve.
+- El pasajero puede tener varios viajes en curso (p. ej. un amigo con su cuenta en otra lancha): los ve en «Tus viajes en
+  curso» y puede volver a mostrar su QR después de abordar. El descuento sigue sin aplicar a dos viajes a la vez.
+- Migración `20261209130000_asiento_libre_del_chofer` (ADR 0010). Sigue la Parte 4 (boletos que no caben apartados en la
+  siguiente lancha).
+
 ### 2026-12-09 — Ronda de abordaje, parte 2: reabrir abordaje
 
 - El admin del muelle puede **reabrir el abordaje** de una salida cerrada (Lancha o Transbordador) si el viaje no ha

@@ -37,9 +37,10 @@ export function createListAdminNotifications(reader: AdminNotificationsReader) {
       return { total: 0, items: [] };
     }
 
-    const [arrivals, tripStarts, serviceRequests] = await Promise.all([
+    const [arrivals, tripStarts, seatReleases, serviceRequests] = await Promise.all([
       reader.listPendingArrivals(input.dockId),
       reader.listPendingTripStarts(input.dockId),
+      reader.listPendingSeatReleases ? reader.listPendingSeatReleases(input.dockId) : [],
       reader.listPendingServiceRequests(input.dockId),
     ]);
 
@@ -76,6 +77,24 @@ export function createListAdminNotifications(reader: AdminNotificationsReader) {
           title: `Solicitud de salida · ${kindText} ${start.vesselCode} «${start.vesselName}»`,
           detail: `Chofer ${driver} · ${start.occupiedSeats}/${start.passengerCapacity} lugares`,
           createdAtIso: start.requestedAt.toISOString(),
+          href: "/admin/operacion#por-confirmar-heading",
+        },
+      });
+    }
+
+    for (const sr of seatReleases) {
+      if (!canOperateKind(input.area, sr.vesselKind)) continue;
+      const driver = sr.driverName ?? "Chofer asignado";
+      const available = Math.max(0, sr.passengerCapacity - sr.occupiedSeats);
+      const freeLabel = available === 1 ? "1 lugar libre" : `${available} lugares libres`;
+      itemsWithDate.push({
+        createdAtMs: sr.requestedAt.getTime(),
+        item: {
+          id: `seat-release:${sr.departureId}`,
+          kind: "SEAT_RELEASE",
+          title: `Asiento libre · Lancha ${sr.vesselCode} «${sr.vesselName}»`,
+          detail: `${freeLabel} · ${driver} pide reabrir el abordaje`,
+          createdAtIso: sr.requestedAt.toISOString(),
           href: "/admin/operacion#por-confirmar-heading",
         },
       });

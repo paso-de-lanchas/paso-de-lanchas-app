@@ -1,7 +1,7 @@
 import type { StaffArea } from "@/domain/auth/staff-area";
 import type { VesselKind } from "@/domain/fares/fare";
 
-export type AdminNotificationKind = "ARRIVAL" | "TRIP_START" | "SERVICE_REQUEST";
+export type AdminNotificationKind = "ARRIVAL" | "TRIP_START" | "SEAT_RELEASE" | "SERVICE_REQUEST";
 
 export interface AdminNotificationItem {
   id: string;
@@ -39,6 +39,17 @@ export interface PendingTripStartRecord {
   requestedAt: Date;
 }
 
+export interface PendingSeatReleaseRecord {
+  departureId: string;
+  vesselCode: string;
+  vesselName: string;
+  vesselKind: VesselKind;
+  driverName: string | null;
+  occupiedSeats: number;
+  passengerCapacity: number;
+  requestedAt: Date;
+}
+
 export interface PendingServiceRequestRecord {
   requestId: string;
   kind: "SUSPEND" | "RESUME" | "EXTRA_ON" | "EXTRA_OFF";
@@ -51,6 +62,7 @@ export interface PendingServiceRequestRecord {
 export interface AdminNotificationsReader {
   listPendingArrivals(dockId: string): Promise<PendingArrivalRecord[]>;
   listPendingTripStarts(dockId: string): Promise<PendingTripStartRecord[]>;
+  listPendingSeatReleases?(dockId: string): Promise<PendingSeatReleaseRecord[]>;
   listPendingServiceRequests(dockId: string): Promise<PendingServiceRequestRecord[]>;
 }
 

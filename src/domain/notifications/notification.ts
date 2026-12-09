@@ -12,6 +12,7 @@ export const NOTIFICATION_TYPES = {
   SCHEDULE_CHANGED: "SCHEDULE_CHANGED",
   TRIP_CANCELLED_REFUND: "TRIP_CANCELLED_REFUND",
   BOARDING_CANCELLED_REFUND: "BOARDING_CANCELLED_REFUND",
+  PASSENGER_TICKETS_CANCELLED: "PASSENGER_TICKETS_CANCELLED",
   INCIDENT_REASSIGNED: "INCIDENT_REASSIGNED",
   INCIDENT_REFUNDED: "INCIDENT_REFUNDED",
 } as const;
@@ -112,6 +113,7 @@ export function getNotificationCategoryLabel(type: string): string {
       return "Horario";
     case NOTIFICATION_TYPES.TRIP_CANCELLED_REFUND:
     case NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND:
+    case NOTIFICATION_TYPES.PASSENGER_TICKETS_CANCELLED:
     case NOTIFICATION_TYPES.INCIDENT_REFUNDED:
     case "DEPARTURE_CANCELLED":
     case "REFUND":
@@ -190,6 +192,27 @@ export function buildBoardingCancelledRefundNotification(params: {
     type: NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND,
     title: "Boleto cancelado con reembolso",
     body: `Se reembolsaron ${formatPesosFromCents(params.refundAmountCents)} a tu monedero.${reasonText}`,
+  };
+}
+
+/** Construye la notificación cuando el pasajero cancela uno o varios boletos desde la app. */
+export function buildPassengerTicketsCancelledNotification(params: {
+  count: number;
+  refundCents: number | null;
+}): NotificationDraft {
+  const plural = params.count === 1 ? "boleto" : "boletos";
+  if (params.refundCents !== null && params.refundCents > 0) {
+    return {
+      type: NOTIFICATION_TYPES.PASSENGER_TICKETS_CANCELLED,
+      title:
+        params.count === 1 ? "Boleto cancelado con reembolso" : "Boletos cancelados con reembolso",
+      body: `Cancelaste ${params.count} ${plural}. Se reembolsaron ${formatPesosFromCents(params.refundCents)} a tu monedero.`,
+    };
+  }
+  return {
+    type: NOTIFICATION_TYPES.PASSENGER_TICKETS_CANCELLED,
+    title: params.count === 1 ? "Boleto cancelado" : "Boletos cancelados",
+    body: `Cancelaste ${params.count} ${plural}. No hubo reembolso porque el abordaje ya estaba cerrado.`,
   };
 }
 

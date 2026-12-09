@@ -13,6 +13,10 @@ import {
 } from "@/application/departures/enqueue-departure";
 import { createRejectArrival } from "@/application/departures/reject-arrival";
 import { createReopenBoarding } from "@/application/departures/reopen-boarding";
+import {
+  createConfirmSeatRelease,
+  createRejectSeatRelease,
+} from "@/application/departures/respond-seat-release";
 import { createReorderQueue } from "@/application/departures/reorder-queue";
 import { createStartNextBoarding } from "@/application/departures/start-next-boarding";
 import { createReportIncident } from "@/application/incidents/report-incident";
@@ -281,6 +285,61 @@ export async function rejectTripStartAction(
     });
     revalidateOperationViews();
     return { ok: true, message: "Solicitud de salida rechazada; se avisó al chofer." };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function confirmSeatReleaseAction(
+  input: z.infer<typeof confirmActionSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = confirmActionSchema.parse(input);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
+    const repo = new PrismaDepartureRepository(prisma);
+    const scheduleChecker = post.dockId ? createDockScheduleChecker(post.dockId) : undefined;
+    const confirmSeatRelease = createConfirmSeatRelease(repo, systemClock, scheduleChecker);
+    const result = await confirmSeatRelease({
+      departureId: parsed.departureId,
+      actorUserId: user.id,
+      actorDockId: post.dockId,
+    });
+    revalidateOperationViews();
+    revalidatePath("/chofer");
+    revalidatePath(`/admin/operacion/${parsed.departureId}`);
+    return {
+      ok: true,
+      message:
+        result.demoted && result.demotedVesselCode
+          ? `Abordaje reabierto; ${result.demotedVesselCode} regresó al primer lugar de la fila.`
+          : "Abordaje reabierto por asiento libre.",
+    };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function rejectSeatReleaseAction(
+  input: z.infer<typeof rejectActionSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = rejectActionSchema.parse(input);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
+    const repo = new PrismaDepartureRepository(prisma);
+    const rejectSeatRelease = createRejectSeatRelease(repo, systemClock);
+    await rejectSeatRelease({
+      departureId: parsed.departureId,
+      reason: parsed.reason,
+      actorUserId: user.id,
+      actorDockId: post.dockId,
+    });
+    revalidateOperationViews();
+    revalidatePath("/chofer");
+    return { ok: true, message: "Aviso de asiento libre rechazado; se avisó al chofer." };
   } catch (err) {
     return { ok: false, message: formatError(err) };
   }

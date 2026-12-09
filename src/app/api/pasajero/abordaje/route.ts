@@ -6,6 +6,10 @@ export async function GET() {
   const auth = await requireApiRole("PASSENGER");
   if (!auth.ok) return auth.response;
 
-  const boarding = await createPrismaBoardingQueries().findCurrentPassengerBoarding(auth.user.id);
-  return Response.json({ boarding }, { headers: { "Cache-Control": "no-store" } });
+  const queries = createPrismaBoardingQueries();
+  const [boarding, trips] = await Promise.all([
+    queries.findCurrentPassengerBoarding(auth.user.id),
+    queries.findActivePassengerTrips(auth.user.id),
+  ]);
+  return Response.json({ boarding, trips }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -30,9 +30,11 @@ import type { VesselStatus } from "@/domain/fleet/vessel";
 import { formatTripTimer } from "@/domain/trips/trip-rules";
 
 import {
+  cancelSeatReleaseRequestAction,
   cancelTripStartRequestAction,
   declareDockAction,
   releaseVesselAction,
+  requestSeatReleaseAction,
   requestTripStartAction,
   takeVesselAction,
   type FinishedTripSummary,
@@ -273,6 +275,42 @@ export function ChoferWorkspace({
     setBusyVesselId(vessel.vesselId);
     startActionTransition(async () => {
       const result = await cancelTripStartRequestAction(dep.id);
+      setBusyVesselId(null);
+      if (!result.ok) {
+        setActionError({ vesselId: vessel.vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function handleRequestSeatRelease(vessel: DriverVesselView) {
+    const dep = vessel.departure;
+    if (!dep) return;
+
+    setActionError(null);
+    setBusyVesselId(vessel.vesselId);
+    startActionTransition(async () => {
+      const result = await requestSeatReleaseAction(dep.id);
+      setBusyVesselId(null);
+      if (!result.ok) {
+        setActionError({ vesselId: vessel.vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function handleCancelSeatRelease(vessel: DriverVesselView) {
+    const dep = vessel.departure;
+    if (!dep) return;
+
+    setActionError(null);
+    setBusyVesselId(vessel.vesselId);
+    startActionTransition(async () => {
+      const result = await cancelSeatReleaseRequestAction(dep.id);
       setBusyVesselId(null);
       if (!result.ok) {
         setActionError({ vesselId: vessel.vesselId, message: result.message });
@@ -668,6 +706,66 @@ export function ChoferWorkspace({
                         <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
                         <p>Solicitud rechazada por el admin: {dep.lastStartRejectionReason}</p>
                       </div>
+                    )}
+
+                    {/* Aviso de asiento libre (solo lancha en BOARDING_CLOSED con lugares libres) */}
+                    {dep.lastSeatReleaseRejectionReason && !vessel.hasPendingSeatRelease && (
+                      <div
+                        role="status"
+                        className="bg-warning-bg text-warning-ink flex items-start gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-semibold"
+                      >
+                        <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                        <p>
+                          Aviso de asiento libre rechazado: {dep.lastSeatReleaseRejectionReason}
+                        </p>
+                      </div>
+                    )}
+
+                    {vessel.hasPendingSeatRelease ? (
+                      <div className="space-y-3 pt-0.5">
+                        <div
+                          role="status"
+                          className="bg-warning-bg text-warning-ink flex items-center gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-bold"
+                        >
+                          <Hourglass className="size-5 shrink-0" aria-hidden="true" />
+                          <span>Esperando que el administrador reabra el abordaje</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={pendingAction}
+                          onClick={() => handleCancelSeatRelease(vessel)}
+                          className="border-line-strong text-ink hover:bg-surface inline-flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-2xl border bg-white px-5 text-base font-bold disabled:opacity-50"
+                        >
+                          <X className="size-5" aria-hidden="true" />
+                          Retirar aviso
+                        </button>
+                      </div>
+                    ) : (
+                      vessel.canRequestSeatRelease &&
+                      vessel.availableSeats !== null &&
+                      vessel.availableSeats > 0 && (
+                        <div className="space-y-2 pt-0.5">
+                          <p className="text-brand-accent text-center text-sm font-bold tabular-nums">
+                            Hay {vessel.availableSeats}{" "}
+                            {vessel.availableSeats === 1 ? "lugar libre" : "lugares libres"}
+                          </p>
+                          <button
+                            type="button"
+                            disabled={pendingAction}
+                            aria-busy={isBusy}
+                            onClick={() => handleRequestSeatRelease(vessel)}
+                            className="pressable bg-brand-accent hover:bg-brand focus-visible:ring-brand-accent/40 flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2.5 rounded-2xl px-5 text-[18px] font-bold text-white shadow-xs outline-none focus-visible:ring-4 disabled:opacity-50"
+                          >
+                            {isBusy ? (
+                              <LoaderCircle
+                                className="size-6 shrink-0 animate-spin"
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            {isBusy ? "Enviando…" : "Avisar asiento libre"}
+                          </button>
+                        </div>
+                      )
                     )}
 
                     {vessel.hasPendingStartRequest ? (

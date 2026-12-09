@@ -16,6 +16,8 @@ export interface TripDeparture {
   arrivalConfirmedAt?: Date | null;
   startRequestedAt: Date | null;
   startRequestedById: string | null;
+  seatReleaseRequestedAt?: Date | null;
+  seatReleaseRequestedById?: string | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
 }
@@ -41,6 +43,23 @@ export interface TripRepository {
    * y guarda la bitácora.
    */
   clearTripStartRequestInTx?(params: {
+    departureId: string;
+    audit: ChangeAudit;
+  }): Promise<TripDeparture>;
+  /**
+   * En UNA transacción: registra el aviso de asiento libre del chofer (`seat_release_requested_at/by`)
+   * sobre una lancha en `BOARDING_CLOSED` con lugares libres, y guarda bitácora.
+   */
+  requestSeatReleaseInTx?(params: {
+    departureId: string;
+    requestedAt: Date;
+    requestedById: string;
+    audit: ChangeAudit;
+  }): Promise<TripDeparture>;
+  /**
+   * En UNA transacción: limpia el aviso de asiento libre del chofer y guarda la bitácora.
+   */
+  clearSeatReleaseRequestInTx?(params: {
     departureId: string;
     audit: ChangeAudit;
   }): Promise<TripDeparture>;
@@ -82,6 +101,8 @@ export interface DriverVesselDeparture {
   arrivalConfirmedAt: Date | null;
   startRequestedAt: Date | null;
   lastStartRejectionReason?: string | null;
+  seatReleaseRequestedAt?: Date | null;
+  lastSeatReleaseRejectionReason?: string | null;
   departedAt: Date | null;
   vehicleCapacities: DriverVesselVehicleSpace[];
 }

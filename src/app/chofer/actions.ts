@@ -7,6 +7,10 @@ import type { ScheduleAvailabilityChecker } from "@/application/departures/enque
 import { systemClock } from "@/application/shared/ports";
 import { createCancelTripStartRequest } from "@/application/trips/cancel-trip-start-request";
 import { createReleaseVessel } from "@/application/trips/release-vessel";
+import {
+  createCancelSeatReleaseRequest,
+  createRequestSeatRelease,
+} from "@/application/trips/request-seat-release";
 import { createRequestTripStart } from "@/application/trips/request-trip-start";
 import { createUseVessel } from "@/application/trips/use-vessel";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
@@ -163,6 +167,51 @@ export async function cancelTripStartRequestAction(departureId: string): Promise
     revalidatePath("/admin/operacion");
     revalidatePath("/admin");
     return { ok: true, message: "Solicitud de salida cancelada." };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false, message: error.message };
+    throw error;
+  }
+}
+
+/** El chofer avisa al administrador que hay lugares libres con el abordaje cerrado (solo lanchas). */
+export async function requestSeatReleaseAction(departureId: string): Promise<TripActionResult> {
+  const user = await assertRole("DRIVER");
+  const parsedId = uuidSchema("El identificador de la salida no es válido.").safeParse(departureId);
+  if (!parsedId.success) {
+    return { ok: false, message: parsedId.error.issues[0]?.message ?? "Salida no válida." };
+  }
+  try {
+    const requestSeatRelease = createRequestSeatRelease(
+      new PrismaTripRepository(prisma),
+      systemClock,
+    );
+    await requestSeatRelease({ departureId: parsedId.data, driverId: user.id });
+    revalidatePath("/chofer");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/admin");
+    return { ok: true, message: "Aviso de asiento libre enviado al administrador." };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false, message: error.message };
+    throw error;
+  }
+}
+
+/** El chofer retira su aviso de asiento libre pendiente. */
+export async function cancelSeatReleaseRequestAction(
+  departureId: string,
+): Promise<TripActionResult> {
+  const user = await assertRole("DRIVER");
+  const parsedId = uuidSchema("El identificador de la salida no es válido.").safeParse(departureId);
+  if (!parsedId.success) {
+    return { ok: false, message: parsedId.error.issues[0]?.message ?? "Salida no válida." };
+  }
+  try {
+    const cancelSeatRelease = createCancelSeatReleaseRequest(new PrismaTripRepository(prisma));
+    await cancelSeatRelease({ departureId: parsedId.data, driverId: user.id });
+    revalidatePath("/chofer");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/admin");
+    return { ok: true, message: "Aviso de asiento libre retirado." };
   } catch (error) {
     if (error instanceof DomainError) return { ok: false, message: error.message };
     throw error;

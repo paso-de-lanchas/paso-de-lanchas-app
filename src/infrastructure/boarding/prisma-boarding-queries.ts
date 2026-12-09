@@ -2,8 +2,11 @@ import type {
   BoardingQueries,
   DockBoardingSummary,
   PassengerBoardingView,
+  PassengerTripSummary,
+  PassengerTripTicket,
 } from "@/application/boarding/boarding-queries";
 import { isDiscountActive } from "@/domain/account/discount";
+import { passengerCancellationPolicy } from "@/domain/boarding/passenger-cancellation";
 import {
   computeTripDurationMinutes,
   FINISHED_TRIP_VISIBILITY_MS,
@@ -67,24 +70,28 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
 
       const boarding = await db.boarding.findFirst({
         where: {
-          passengerId,
-          OR: [
+          AND: [
+            { OR: [{ passengerId }, { sale: { passengerId } }] },
             {
-              status: "BOARDED",
-              departure: { status: { in: [...ACTIVE_DEPARTURE] } },
-            },
-            {
-              status: "BOARDED",
-              departure: {
-                status: "FINISHED",
-                arrivedAt: { gte: finishedCutoff },
-              },
-            },
-            {
-              departure: {
-                status: "CANCELLED",
-                createdAt: { gte: finishedCutoff },
-              },
+              OR: [
+                {
+                  status: "BOARDED",
+                  departure: { status: { in: [...ACTIVE_DEPARTURE] } },
+                },
+                {
+                  status: "BOARDED",
+                  departure: {
+                    status: "FINISHED",
+                    arrivedAt: { gte: finishedCutoff },
+                  },
+                },
+                {
+                  departure: {
+                    status: "CANCELLED",
+                    createdAt: { gte: finishedCutoff },
+                  },
+                },
+              ],
             },
           ],
         },
@@ -96,6 +103,13 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           fareCategory: true,
           amountCharged: true,
           createdAt: true,
+          sale: {
+            select: {
+              channel: true,
+              passengerId: true,
+              passenger: { select: { wallet: { select: { balance: true } } } },
+            },
+          },
           passenger: { select: { wallet: { select: { balance: true } } } },
           vehicle: {
             select: {
@@ -133,7 +147,8 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
               now,
             )
           : null;
-      const walletBalance = boarding.passenger?.wallet?.balance;
+      const walletBalance =
+        boarding.passenger?.wallet?.balance ?? boarding.sale.passenger?.wallet?.balance;
       let discountAlreadyInUse = false;
       if (
         boarding.fareCategory === "GENERAL" &&
@@ -168,7 +183,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           status: { not: "CANCELLED" },
         },
         orderBy: { seatNumber: "asc" },
-        select: { seatNumber: true, amountCharged: true },
+        select: { seatNumber: true, amountCharged: true, fareCategory: true, status: true },
       });
       const activeSeats =
         saleBoardings.length > 0 ? saleBoardings.map((b) => b.seatNumber) : [boarding.seatNumber];
@@ -176,9 +191,19 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         saleBoardings.length > 0
           ? saleBoardings.reduce((sum, b) => sum + Money.fromPesos(b.amountCharged).cents, 0)
           : Money.fromPesos(boarding.amountCharged).cents;
+      const isOwnedQrSale =
+        boarding.sale.channel === "QR_BALANCE" && boarding.sale.passengerId === passengerId;
+      const activeTickets: PassengerTripTicket[] = saleBoardings
+        .filter((b) => b.status === "BOARDED")
+        .map((b) => ({
+          amountCents: Money.fromPesos(b.amountCharged).cents,
+          seatNumber: b.seatNumber,
+          fareCategory: b.fareCategory,
+        }));
 
       return {
         boardingId: boarding.id,
+        ...(isOwnedQrSale ? { saleId: boarding.saleId, tickets: activeTickets } : {}),
         seatNumber: boarding.seatNumber,
         ticketCount: activeSeats.length,
         seats: activeSeats,
@@ -209,6 +234,108 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         estimatedDepartureMinutes: eta?.minutesRemaining ?? null,
         estimatedDepartureLabel: eta && eta.minutesRemaining !== null ? eta.label : null,
       };
+    },
+
+    async findActivePassengerTrips(passengerId): Promise<PassengerTripSummary[]> {
+      const rows = await db.boarding.findMany({
+        where: {
+          status: "BOARDED",
+          departure: { status: { in: [...ACTIVE_DEPARTURE] } },
+          OR: [{ passengerId }, { sale: { passengerId } }],
+        },
+        orderBy: [{ createdAt: "desc" }, { seatNumber: "asc" }],
+        select: {
+          saleId: true,
+          departureId: true,
+          seatNumber: true,
+          fareCategory: true,
+          amountCharged: true,
+          createdAt: true,
+          sale: { select: { channel: true, passengerId: true, createdAt: true } },
+          departure: {
+            select: {
+              status: true,
+              vesselKind: true,
+              vessel: { select: { name: true } },
+              originDock: { select: { name: true } },
+              destinationDock: { select: { name: true } },
+            },
+          },
+        },
+      });
+
+      const bySale = new Map<
+        string,
+        {
+          saleId: string;
+          departureId: string;
+          vesselName: string;
+          vesselKind: "BOAT" | "FERRY";
+          originDockName: string;
+          destinationDockName: string;
+          departureStatus: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
+          boardedAt: Date;
+          isOwnedQrSale: boolean;
+          tickets: PassengerTripTicket[];
+        }
+      >();
+
+      for (const row of rows) {
+        const ticket: PassengerTripTicket = {
+          amountCents: Money.fromPesos(row.amountCharged).cents,
+          seatNumber: row.seatNumber,
+          fareCategory: row.fareCategory,
+        };
+        const existing = bySale.get(row.saleId);
+        if (existing) {
+          existing.tickets.push(ticket);
+          if (row.createdAt > existing.boardedAt) {
+            existing.boardedAt = row.createdAt;
+          }
+        } else {
+          bySale.set(row.saleId, {
+            saleId: row.saleId,
+            departureId: row.departureId,
+            vesselName: row.departure.vessel.name,
+            vesselKind: row.departure.vesselKind,
+            originDockName: row.departure.originDock.name,
+            destinationDockName: row.departure.destinationDock.name,
+            departureStatus: row.departure.status as "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT",
+            boardedAt: row.createdAt,
+            isOwnedQrSale:
+              row.sale.channel === "QR_BALANCE" && row.sale.passengerId === passengerId,
+            tickets: [ticket],
+          });
+        }
+      }
+
+      return Array.from(bySale.values())
+        .sort((a, b) => b.boardedAt.getTime() - a.boardedAt.getTime())
+        .map((group) => {
+          const orderedTickets = [...group.tickets].sort((a, b) => a.seatNumber - b.seatNumber);
+          const policy = passengerCancellationPolicy({
+            vesselKind: group.vesselKind,
+            departureStatus: group.departureStatus,
+          });
+          return {
+            saleId: group.saleId,
+            departureId: group.departureId,
+            vesselName: group.vesselName,
+            vesselKind: group.vesselKind,
+            originDockName: group.originDockName,
+            destinationDockName: group.destinationDockName,
+            departureStatus: group.departureStatus,
+            seats: orderedTickets.map((t) => t.seatNumber),
+            ticketCount: orderedTickets.length,
+            totalCents: orderedTickets.reduce((sum, t) => sum + t.amountCents, 0),
+            boardedAt: group.boardedAt.toISOString(),
+            tickets: orderedTickets,
+            cancellation:
+              group.isOwnedQrSale && policy.allowed
+                ? { allowed: true, refund: policy.refund }
+                : { allowed: false, refund: false },
+          };
+        });
     },
   };
 }
