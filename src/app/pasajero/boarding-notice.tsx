@@ -8,11 +8,9 @@ import type { PassengerBoardingView } from "@/application/boarding/boarding-quer
 import { formatSeatList } from "@/domain/boarding/boarding";
 import {
   formatTripDurationLabel,
-  shouldPollPassengerBoarding,
+  passengerBoardingPollMs,
 } from "@/domain/boarding/passenger-trip-status";
 import { dismissFinishedBoardingId, getDismissedFinishedBoardingId } from "@/lib/offline-storage";
-
-const POLL_MS = 5_000;
 
 const STATUS_LABELS: Record<PassengerBoardingView["departureStatus"], string> = {
   BOARDING: "Abordando",
@@ -40,7 +38,8 @@ function formatTime(iso: string | null): string | null {
 
 /**
  * Aviso en el inicio del pasajero cuando aborda, cruza y termina su viaje (RF-051).
- * Consulta cada 5 s mientras el viaje no esté terminado; al terminar, deja de consultar.
+ * Consulta periódicamente mientras la pantalla esté visible y con internet para detectar
+ * nuevos abordajes incluso después de que el viaje anterior haya terminado o sido cancelado.
  */
 export function BoardingNotice({
   initial,
@@ -58,13 +57,12 @@ export function BoardingNotice({
     });
   }, [userId]);
 
-  const keepPolling = shouldPollPassengerBoarding(boarding?.departureStatus ?? null);
+  const pollMs = passengerBoardingPollMs(boarding?.departureStatus ?? null, "home");
 
   useEffect(() => {
-    if (!keepPolling) return;
     let active = true;
     const refresh = async () => {
-      if (document.visibilityState !== "visible") return;
+      if (!navigator.onLine || document.visibilityState !== "visible") return;
       try {
         const response = await fetch("/api/pasajero/abordaje", { cache: "no-store" });
         if (!response.ok) return;
@@ -74,12 +72,12 @@ export function BoardingNotice({
         // Sin internet: se conserva lo último que se mostró.
       }
     };
-    const id = setInterval(refresh, POLL_MS);
+    const id = setInterval(refresh, pollMs);
     return () => {
       active = false;
       clearInterval(id);
     };
-  }, [keepPolling]);
+  }, [pollMs]);
 
   if (!boarding) return null;
 
@@ -162,10 +160,17 @@ export function BoardingNotice({
           </div>
         </dl>
 
-        {boarding.vehiclePlate && (
+        {(boarding.vehiclePlate || boarding.vehicleTypeName) && (
           <p className="text-ink-muted mt-2 text-xs">
-            Vehículo: <strong className="text-ink">{boarding.vehiclePlate}</strong>
-            {boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}
+            Vehículo:{" "}
+            <strong className="text-ink">
+              {boarding.vehiclePlate ?? boarding.vehicleTypeName}
+            </strong>
+            {boarding.vehiclePlate && boarding.vehicleTypeName
+              ? ` · ${boarding.vehicleTypeName}`
+              : !boarding.vehiclePlate
+                ? " · Sin placas"
+                : ""}
           </p>
         )}
 
@@ -281,7 +286,11 @@ export function BoardingNotice({
             ? `Salió ${departedLabel}`
             : STATUS_LABELS[boarding.departureStatus]}{" "}
           · Pagaste {currency.format(displayTotalCents / 100)}
-          {boarding.vehiclePlate ? ` · Vehículo ${boarding.vehiclePlate}` : ""}
+          {boarding.vehiclePlate
+            ? ` · Vehículo ${boarding.vehiclePlate}`
+            : boarding.vehicleTypeName
+              ? ` · ${boarding.vehicleTypeName}`
+              : ""}
         </p>
       </div>
     </section>

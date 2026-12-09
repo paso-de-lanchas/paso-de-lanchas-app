@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 
 import { FormAlert } from "@/components/form-fields";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ScrollTable } from "@/components/ui/scroll-table";
 import type { EffectiveStaffStatus, StaffRole } from "@/domain/staff/staff-rules";
 
 import { EFFECTIVE_STATUS_LABEL, EFFECTIVE_STATUS_STYLE } from "../labels";
@@ -102,7 +103,7 @@ export function StaffTable({ rows }: { rows: StaffRowView[] }) {
         onCancel={() => setConfirm(null)}
       />
 
-      <div className="overflow-x-auto">
+      <ScrollTable label="Cuentas del personal">
         <table className="w-full min-w-[680px] border-collapse text-left text-[15px]">
           <thead>
             <tr className="border-line text-ink-muted border-b-2 text-[13px] font-bold">
@@ -174,7 +175,7 @@ export function StaffTable({ rows }: { rows: StaffRowView[] }) {
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollTable>
 
       <FormAlert message={feedback.error} />
 

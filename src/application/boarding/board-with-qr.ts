@@ -82,7 +82,7 @@ export interface BoardingConfirmation {
   /** Si el descuento del titular se otorgó por credencial física mostrada en taquilla. */
   physicalCredential: DiscountType | null;
   companionTickets: CompanionTicketConfirmation[];
-  vehicle: { plate: string; vehicleTypeName: string; color?: string | null } | null;
+  vehicle: { plate: string | null; vehicleTypeName: string; color?: string | null } | null;
   departureClosed: boolean;
 }
 

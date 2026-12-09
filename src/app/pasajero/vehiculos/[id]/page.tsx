@@ -88,12 +88,16 @@ async function EditVehicleContent({ params }: EditVehiclePageProps) {
           brand: vehicle.brand,
           model: vehicle.model,
           color: vehicle.color,
-          plate: vehicle.plate,
+          plate: vehicle.plate ?? "",
           hasPhoto: Boolean(vehicle.photoUrl),
         }}
       />
 
-      <DeleteVehicleForm vehicleId={vehicle.id} plate={vehicle.plate} />
+      <DeleteVehicleForm
+        vehicleId={vehicle.id}
+        plate={vehicle.plate}
+        label={`${vehicle.brand} ${vehicle.model}`}
+      />
     </main>
   );
 }

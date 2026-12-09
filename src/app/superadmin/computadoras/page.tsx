@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { ScrollTable } from "@/components/ui/scroll-table";
 import {
   SkeletonCard,
   SkeletonHeader,
@@ -242,12 +243,12 @@ async function Devices({
             No hay computadoras registradas con esos filtros.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <ScrollTable label="Computadoras registradas">
             <div className="min-w-[760px]">
               {/* Encabezado de columnas */}
               <div
                 aria-hidden="true"
-                className="border-line text-ink-muted grid grid-cols-[minmax(160px,1.4fr)_minmax(130px,1fr)_minmax(180px,1.3fr)_minmax(130px,1fr)_110px_minmax(210px,1.4fr)] gap-3 border-b-2 px-2 py-2 text-[13px] font-bold"
+                className="border-line text-ink-muted sticky top-0 z-10 grid grid-cols-[minmax(160px,1.4fr)_minmax(130px,1fr)_minmax(180px,1.3fr)_minmax(130px,1fr)_110px_minmax(210px,1.4fr)] gap-3 border-b-2 bg-white px-2 py-2 text-[13px] font-bold"
               >
                 <span>Nombre</span>
                 <span>Muelle</span>
@@ -325,7 +326,7 @@ async function Devices({
                 })}
               </ul>
             </div>
-          </div>
+          </ScrollTable>
         )}
 
         <p className="text-ink-muted text-[13px]">

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { assertValidVehicleDraft, isValidPhotoUrl, isValidPlate, normalizePlate } from "./vehicle";
+import {
+  assertValidVehicleDraft,
+  isValidPhotoUrl,
+  isValidPlate,
+  normalizePlate,
+  resolveVehiclePlate,
+} from "./vehicle";
 
 describe("vehicle domain rules", () => {
   it("normaliza placas a mayúsculas eliminando espacios y guiones", () => {
@@ -67,5 +73,36 @@ describe("vehicle domain rules", () => {
         photoUrl: null,
       }),
     ).toThrow("Las placas deben tener entre 3 y 10 caracteres alfanuméricos.");
+
+    expect(() =>
+      assertValidVehicleDraft({
+        vehicleTypeId: 1,
+        brand: "Nissan",
+        model: "Versa",
+        color: "Blanco",
+        plate: null,
+        photoUrl: null,
+      }),
+    ).toThrow("Las placas deben tener entre 3 y 10 caracteres alfanuméricos.");
+  });
+
+  it("permite vehículos sin placas cuando el tipo no las requiere e ignora texto en placas", () => {
+    expect(resolveVehiclePlate("ABC-123", false)).toBeNull();
+    expect(resolveVehiclePlate(null, false)).toBeNull();
+    expect(resolveVehiclePlate("yxz-123", true)).toBe("YXZ123");
+
+    expect(() =>
+      assertValidVehicleDraft(
+        {
+          vehicleTypeId: 4,
+          brand: "Benotto",
+          model: "Urbana",
+          color: "Azul",
+          plate: null,
+          photoUrl: null,
+        },
+        { requiresPlate: false },
+      ),
+    ).not.toThrow();
   });
 });

@@ -64,7 +64,7 @@ export interface QrBoardingPreview {
   };
   vehicle: {
     id: string;
-    plate: string;
+    plate: string | null;
     vehicleTypeName: string;
     color: string | null;
   } | null;

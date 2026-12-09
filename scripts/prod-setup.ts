@@ -276,8 +276,8 @@ async function runCatalogos(prisma: PrismaClient) {
   for (const item of VEHICLE_TYPES_CATALOG) {
     const vt = await prisma.vehicleType.upsert({
       where: { name: item.name },
-      update: { space: item.space },
-      create: { name: item.name, space: item.space },
+      update: { space: item.space, requiresPlate: item.requiresPlate },
+      create: { name: item.name, space: item.space, requiresPlate: item.requiresPlate },
       select: { id: true, name: true },
     });
     vehicleTypes.set(vt.name, vt.id);

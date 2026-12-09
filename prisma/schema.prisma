@@ -521,7 +521,8 @@ model Vehicle {
   brand         String    @db.VarChar(40)
   model         String    @db.VarChar(40)
   color         String    @db.VarChar(30)
-  plate         String    @db.VarChar(15)
+  /// NULL solo en tipos que no llevan placas (vehicle_types.requires_plate = false).
+  plate         String?   @db.VarChar(15)
   photoUrl      String?   @map("photo_url")
   deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
 
@@ -748,10 +749,12 @@ model VesselDriver {
 }
 
 model VehicleType {
-  id     Int          @id @default(autoincrement())
-  name   String       @unique @db.VarChar(40)
-  active Boolean      @default(true)
-  space  VehicleSpace @default(CAR)
+  id            Int          @id @default(autoincrement())
+  name          String       @unique @db.VarChar(40)
+  active        Boolean      @default(true)
+  space         VehicleSpace @default(CAR)
+  /// false para tipos sin placas (Bicicleta): el pasajero no las captura.
+  requiresPlate Boolean      @default(true) @map("requires_plate")
 
   vehicles Vehicle[]
   fares    Fare[]

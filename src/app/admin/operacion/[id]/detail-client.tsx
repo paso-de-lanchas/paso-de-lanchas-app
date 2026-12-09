@@ -352,8 +352,12 @@ export function DepartureDetailClient({ departure, boardings }: DepartureDetailP
                                 size="sm"
                               />
                               <span className="text-xs">
-                                <strong className="font-mono">{item.vehiclePlate}</strong> ·{" "}
-                                {item.vehicleLabel}
+                                {item.vehiclePlate ? (
+                                  <strong className="font-mono">{item.vehiclePlate}</strong>
+                                ) : (
+                                  <strong>Sin placas</strong>
+                                )}{" "}
+                                · {item.vehicleLabel}
                               </span>
                             </div>
                           ) : (

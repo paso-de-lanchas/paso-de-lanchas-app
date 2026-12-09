@@ -82,7 +82,7 @@ export async function GET(
     ...boardings.map((item) => {
       const folio = item.ticketCode ?? `ABD-${item.id.slice(0, 6).toUpperCase()}`;
       const vehicle = item.vehicleLabel
-        ? `${item.vehicleTypeName ?? "Vehículo"} ${item.vehicleLabel} (${item.vehiclePlate ?? "Sin placa"})`
+        ? `${item.vehicleTypeName ?? "Vehículo"} ${item.vehicleLabel} (${item.vehiclePlate ?? "Sin placas"})`
         : "";
       const time = item.createdAt ? timeFormat.format(new Date(item.createdAt)) : "";
       return [

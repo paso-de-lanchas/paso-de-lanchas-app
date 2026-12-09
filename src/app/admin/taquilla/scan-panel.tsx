@@ -274,7 +274,12 @@ export function ScanPanel({
                   size="sm"
                 />
                 <span>
-                  <span className="font-mono font-bold">{v.plate}</span> · {v.vehicleTypeName}
+                  {v.plate ? (
+                    <span className="font-mono font-bold">{v.plate}</span>
+                  ) : (
+                    <span className="font-bold">Sin placas</span>
+                  )}{" "}
+                  · {v.vehicleTypeName}
                   <span className="text-ink-muted block text-xs">{v.description}</span>
                 </span>
               </button>
@@ -414,8 +419,15 @@ function QrPreviewCard({
           />
           <span>
             {preview.vehicle.vehicleTypeName}
-            {preview.vehicle.color ? ` (${preview.vehicle.color})` : ""} · placas{" "}
-            <span className="font-mono tracking-wide">{preview.vehicle.plate}</span>
+            {preview.vehicle.color ? ` (${preview.vehicle.color})` : ""}
+            {preview.vehicle.plate ? (
+              <>
+                {" "}
+                · placas <span className="font-mono tracking-wide">{preview.vehicle.plate}</span>
+              </>
+            ) : (
+              " · Sin placas"
+            )}
           </span>
         </div>
       )}
@@ -664,8 +676,15 @@ function ScanResult({ state }: { state: ScanState }) {
             />
             <p>
               Verifica el vehículo a la vista: {c.vehicle.vehicleTypeName}
-              {c.vehicle.color ? ` (${c.vehicle.color})` : ""} · placas{" "}
-              <span className="font-mono tracking-wide">{c.vehicle.plate}</span>
+              {c.vehicle.color ? ` (${c.vehicle.color})` : ""}
+              {c.vehicle.plate ? (
+                <>
+                  {" "}
+                  · placas <span className="font-mono tracking-wide">{c.vehicle.plate}</span>
+                </>
+              ) : (
+                " · Sin placas"
+              )}
             </p>
           </div>
         )}

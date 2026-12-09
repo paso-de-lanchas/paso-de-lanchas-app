@@ -8,7 +8,15 @@ import { type DeleteVehicleState, removeVehicleAction } from "../actions";
 
 const INITIAL_STATE: DeleteVehicleState = {};
 
-export function DeleteVehicleForm({ vehicleId, plate }: { vehicleId: string; plate: string }) {
+export function DeleteVehicleForm({
+  vehicleId,
+  plate,
+  label,
+}: {
+  vehicleId: string;
+  plate: string | null;
+  label?: string;
+}) {
   const action = removeVehicleAction.bind(null, vehicleId);
   const [state, formAction, isPending] = useActionState(action, INITIAL_STATE);
 
@@ -19,8 +27,14 @@ export function DeleteVehicleForm({ vehicleId, plate }: { vehicleId: string; pla
     >
       <h2 className="font-heading text-base font-bold text-red-800">Eliminar vehículo</h2>
       <p className="text-ink-muted text-xs leading-relaxed">
-        El vehículo con placas <span className="font-mono font-bold">{plate}</span> dejará de
-        aparecer en tu galería. Tus abordajes anteriores conservarán su historial.
+        {plate ? (
+          <>
+            El vehículo con placas <span className="font-mono font-bold">{plate}</span>
+          </>
+        ) : (
+          <>Este vehículo{label ? ` (${label})` : ""}</>
+        )}{" "}
+        dejará de aparecer en tu galería. Tus abordajes anteriores conservarán su historial.
       </p>
       <FormAlert message={state.error} />
       <button

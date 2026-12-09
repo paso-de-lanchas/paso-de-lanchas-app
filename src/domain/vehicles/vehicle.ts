@@ -43,11 +43,27 @@ export interface VehicleDraft {
   brand: string;
   model: string;
   color: string;
-  plate: string;
+  plate: string | null;
   photoUrl: string | null;
 }
 
-export function assertValidVehicleDraft(draft: VehicleDraft): void {
+/**
+ * Resuelve las placas según si el tipo de vehículo las requiere.
+ * Si no las requiere (p. ej. Bicicleta), siempre devuelve `null` aunque se reciba texto.
+ */
+export function resolveVehiclePlate(
+  rawPlate: string | null | undefined,
+  requiresPlate: boolean,
+): string | null {
+  if (!requiresPlate) return null;
+  return normalizePlate(rawPlate ?? "");
+}
+
+export function assertValidVehicleDraft(
+  draft: VehicleDraft,
+  options: { requiresPlate?: boolean } = {},
+): void {
+  const requiresPlate = options.requiresPlate ?? true;
   if (!Number.isInteger(draft.vehicleTypeId) || draft.vehicleTypeId <= 0) {
     throw new DomainError("INVALID_VEHICLE", "Selecciona un tipo de vehículo válido.");
   }
@@ -63,12 +79,14 @@ export function assertValidVehicleDraft(draft: VehicleDraft): void {
   if (color.length === 0 || color.length > VEHICLE_COLOR_MAX_LENGTH) {
     throw new DomainError("INVALID_VEHICLE", "El color del vehículo no es válido.");
   }
-  const normalized = normalizePlate(draft.plate);
-  if (!isValidPlate(normalized)) {
-    throw new DomainError(
-      "INVALID_PLATE",
-      `Las placas deben tener entre ${VEHICLE_PLATE_MIN_LENGTH} y ${VEHICLE_PLATE_MAX_LENGTH} caracteres alfanuméricos.`,
-    );
+  if (requiresPlate) {
+    const normalized = normalizePlate(draft.plate ?? "");
+    if (!isValidPlate(normalized)) {
+      throw new DomainError(
+        "INVALID_PLATE",
+        `Las placas deben tener entre ${VEHICLE_PLATE_MIN_LENGTH} y ${VEHICLE_PLATE_MAX_LENGTH} caracteres alfanuméricos.`,
+      );
+    }
   }
   if (draft.photoUrl !== null && !isValidPhotoUrl(draft.photoUrl)) {
     throw new DomainError("INVALID_PHOTO_URL", "La URL de la fotografía no es válida.");

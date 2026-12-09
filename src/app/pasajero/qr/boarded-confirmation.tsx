@@ -110,7 +110,7 @@ export function BoardedConfirmation({
             </span>
           </div>
 
-          {boarding.vehiclePlate && (
+          {(boarding.vehiclePlate || boarding.vehicleTypeName) && (
             <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
               <span className="text-ink-muted">Vehículo</span>
               <span className="flex items-center gap-2 text-right">
@@ -126,8 +126,9 @@ export function BoardedConfirmation({
                   size="sm"
                 />
                 <span className="text-ink font-bold">
-                  {boarding.vehiclePlate}
-                  {boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}
+                  {boarding.vehiclePlate
+                    ? `${boarding.vehiclePlate}${boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}`
+                    : `${boarding.vehicleTypeName ?? "Vehículo"} · Sin placas`}
                 </span>
               </span>
             </div>
@@ -313,7 +314,7 @@ export function BoardedConfirmation({
           </div>
         )}
 
-        {boarding.vehiclePlate && (
+        {(boarding.vehiclePlate || boarding.vehicleTypeName) && (
           <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
             <span className="text-ink-muted">Vehículo</span>
             <span className="flex items-center gap-2.5 text-right">
@@ -329,8 +330,9 @@ export function BoardedConfirmation({
                 size="sm"
               />
               <span className="text-ink font-bold">
-                {boarding.vehiclePlate}
-                {boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}
+                {boarding.vehiclePlate
+                  ? `${boarding.vehiclePlate}${boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}`
+                  : `${boarding.vehicleTypeName ?? "Vehículo"} · Sin placas`}
               </span>
             </span>
           </div>
@@ -392,7 +394,9 @@ export function BoardedConfirmation({
           className="pressable bg-brand-accent hover:bg-brand focus-visible:ring-brand-accent/40 flex h-14 w-full cursor-pointer touch-manipulation items-center justify-center gap-2.5 rounded-2xl px-4 text-[17px] font-bold text-white shadow-[0_4px_14px_rgb(11_94_112/0.24)] outline-none focus-visible:ring-4"
         >
           <MapIcon className="size-5 shrink-0" aria-hidden="true" />
-          Seguir mi lancha en el mapa
+          {boarding.vesselKind === "FERRY"
+            ? "Seguir mi transbordador en el mapa"
+            : "Seguir mi lancha en el mapa"}
         </Link>
 
         <Link

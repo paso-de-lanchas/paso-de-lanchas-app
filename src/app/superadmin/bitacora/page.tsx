@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { createListAuditLogs, type AuditLogFilters } from "@/application/audit/list-audit-logs";
+import { ScrollTable } from "@/components/ui/scroll-table";
 import { SkeletonHeader, SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
 import {
   AUDIT_CATEGORIES,
@@ -241,78 +242,80 @@ async function AuditLogList({
 
       <section
         aria-label="Registros"
-        className="border-line overflow-x-auto rounded-[18px] border bg-white p-4 shadow-xs sm:px-5"
+        className="border-line overflow-hidden rounded-[18px] border bg-white p-4 shadow-xs sm:px-5"
       >
-        <table className="w-full min-w-[780px] border-collapse text-left text-[15px]">
-          <thead>
-            <tr className="border-line text-ink-muted border-b-2 text-[13px] font-bold">
-              <th className="px-2 py-2.5">Fecha y hora</th>
-              <th className="px-2 py-2.5">Usuario</th>
-              <th className="px-2 py-2.5">Acción</th>
-              <th className="px-2 py-2.5">Detalle</th>
-              <th className="px-2 py-2.5">Equipo</th>
-            </tr>
-          </thead>
-          <tbody className="divide-line divide-y">
-            {result.rows.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="text-ink-muted px-3 py-8 text-center text-sm">
-                  No hay registros con esos filtros.
-                </td>
+        <ScrollTable label="Registros de bitácora">
+          <table className="w-full min-w-[780px] border-collapse text-left text-[15px]">
+            <thead>
+              <tr className="border-line text-ink-muted border-b-2 text-[13px] font-bold">
+                <th className="px-2 py-2.5">Fecha y hora</th>
+                <th className="px-2 py-2.5">Usuario</th>
+                <th className="px-2 py-2.5">Acción</th>
+                <th className="px-2 py-2.5">Detalle</th>
+                <th className="px-2 py-2.5">Equipo</th>
               </tr>
-            ) : (
-              result.rows.map((row) => {
-                const category = auditActionCategory(row.action);
-                const summary = summarizeAuditDetails(row.action, row.details);
-                const hasDetails =
-                  row.details !== null &&
-                  row.details !== undefined &&
-                  (typeof row.details !== "object" ||
-                    Object.keys(row.details as object).length > 0);
-                return (
-                  <tr key={row.id} className="hover:bg-surface/40 align-top">
-                    <td className="text-ink px-2 py-2.5 text-sm whitespace-nowrap tabular-nums">
-                      {formatDateTime(row.createdAt)}
-                    </td>
-                    <td className="px-2 py-2.5 text-sm">
-                      {row.userEmail ? (
-                        <>
-                          <span className="text-ink block font-semibold">{row.userName}</span>
-                          <span className="text-ink-muted block text-xs">{row.userEmail}</span>
-                        </>
-                      ) : (
-                        <span className="text-ink-muted">Sistema / sin cuenta</span>
-                      )}
-                    </td>
-                    <td className="px-2 py-2.5">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-bold whitespace-nowrap ${AUDIT_CATEGORY_STYLE[category]}`}
-                      >
-                        {auditActionLabel(row.action)}
-                      </span>
-                    </td>
-                    <td className="px-2 py-2.5 text-sm">
-                      <p className="text-ink">{summary}</p>
-                      {hasDetails && (
-                        <details className="mt-1">
-                          <summary className="text-super cursor-pointer text-xs font-bold hover:underline">
-                            Ver JSON saneado
-                          </summary>
-                          <pre className="bg-surface text-ink-muted mt-1.5 max-w-md overflow-x-auto rounded-lg p-2 font-mono text-xs whitespace-pre-wrap">
-                            {JSON.stringify(row.details, null, 2)}
-                          </pre>
-                        </details>
-                      )}
-                    </td>
-                    <td className="text-ink-muted px-2 py-2.5 text-sm whitespace-nowrap">
-                      {auditDeviceDisplay(row)}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-line divide-y">
+              {result.rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="text-ink-muted px-3 py-8 text-center text-sm">
+                    No hay registros con esos filtros.
+                  </td>
+                </tr>
+              ) : (
+                result.rows.map((row) => {
+                  const category = auditActionCategory(row.action);
+                  const summary = summarizeAuditDetails(row.action, row.details);
+                  const hasDetails =
+                    row.details !== null &&
+                    row.details !== undefined &&
+                    (typeof row.details !== "object" ||
+                      Object.keys(row.details as object).length > 0);
+                  return (
+                    <tr key={row.id} className="hover:bg-surface/40 align-top">
+                      <td className="text-ink px-2 py-2.5 text-sm whitespace-nowrap tabular-nums">
+                        {formatDateTime(row.createdAt)}
+                      </td>
+                      <td className="px-2 py-2.5 text-sm">
+                        {row.userEmail ? (
+                          <>
+                            <span className="text-ink block font-semibold">{row.userName}</span>
+                            <span className="text-ink-muted block text-xs">{row.userEmail}</span>
+                          </>
+                        ) : (
+                          <span className="text-ink-muted">Sistema / sin cuenta</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-2.5">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-bold whitespace-nowrap ${AUDIT_CATEGORY_STYLE[category]}`}
+                        >
+                          {auditActionLabel(row.action)}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2.5 text-sm">
+                        <p className="text-ink">{summary}</p>
+                        {hasDetails && (
+                          <details className="mt-1">
+                            <summary className="text-super cursor-pointer text-xs font-bold hover:underline">
+                              Ver JSON saneado
+                            </summary>
+                            <pre className="bg-surface text-ink-muted mt-1.5 max-w-md overflow-x-auto rounded-lg p-2 font-mono text-xs whitespace-pre-wrap">
+                              {JSON.stringify(row.details, null, 2)}
+                            </pre>
+                          </details>
+                        )}
+                      </td>
+                      <td className="text-ink-muted px-2 py-2.5 text-sm whitespace-nowrap">
+                        {auditDeviceDisplay(row)}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </ScrollTable>
       </section>
 
       {result.totalPages > 1 && (
