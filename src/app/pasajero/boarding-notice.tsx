@@ -2,15 +2,20 @@
 
 import { CircleCheck, Flag, History, Navigation, Ship, XCircle } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
+import type {
+  PassengerBoardingView,
+  PassengerTripSummary,
+} from "@/application/boarding/boarding-queries";
 import { formatSeatList } from "@/domain/boarding/boarding";
 import {
   formatTripDurationLabel,
   passengerBoardingPollMs,
 } from "@/domain/boarding/passenger-trip-status";
 import { dismissFinishedBoardingId, getDismissedFinishedBoardingId } from "@/lib/offline-storage";
+
+import { CancelTicketsDialog } from "./cancel-tickets-dialog";
 
 const STATUS_LABELS: Record<PassengerBoardingView["departureStatus"], string> = {
   BOARDING: "Abordando",
@@ -43,13 +48,17 @@ function formatTime(iso: string | null): string | null {
  */
 export function BoardingNotice({
   initial,
+  initialTrips = [],
   userId,
 }: {
   initial: PassengerBoardingView | null;
+  initialTrips?: PassengerTripSummary[];
   userId: string;
 }) {
   const [boarding, setBoarding] = useState(initial);
+  const [trips, setTrips] = useState<PassengerTripSummary[]>(initialTrips);
   const [dismissedId, setDismissedId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<PassengerTripSummary | null>(null);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -59,27 +68,126 @@ export function BoardingNotice({
 
   const pollMs = passengerBoardingPollMs(boarding?.departureStatus ?? null, "home");
 
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      if (!navigator.onLine || document.visibilityState !== "visible") return;
-      try {
-        const response = await fetch("/api/pasajero/abordaje", { cache: "no-store" });
-        if (!response.ok) return;
-        const body = (await response.json()) as { boarding: PassengerBoardingView | null };
-        if (active) setBoarding(body.boarding);
-      } catch {
-        // Sin internet: se conserva lo último que se mostró.
+  const refreshFromServer = useCallback(async () => {
+    if (!navigator.onLine || document.visibilityState !== "visible") return;
+    try {
+      const response = await fetch("/api/pasajero/abordaje", { cache: "no-store" });
+      if (!response.ok) return;
+      const body = (await response.json()) as {
+        boarding: PassengerBoardingView | null;
+        trips?: PassengerTripSummary[];
+      };
+      setBoarding(body.boarding);
+      if (Array.isArray(body.trips)) {
+        setTrips(body.trips);
       }
-    };
-    const id = setInterval(refresh, pollMs);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, [pollMs]);
+    } catch {
+      // Sin internet: se conserva lo último que se mostró.
+    }
+  }, []);
 
-  if (!boarding) return null;
+  useEffect(() => {
+    const id = setInterval(() => void refreshFromServer(), pollMs);
+    return () => clearInterval(id);
+  }, [pollMs, refreshFromServer]);
+
+  const cancelDialog = (
+    <CancelTicketsDialog
+      open={cancelTarget !== null}
+      saleId={cancelTarget?.saleId ?? ""}
+      vesselName={cancelTarget?.vesselName ?? ""}
+      routeLabel={
+        cancelTarget ? `${cancelTarget.originDockName} → ${cancelTarget.destinationDockName}` : ""
+      }
+      tickets={cancelTarget?.tickets ?? []}
+      refund={cancelTarget?.cancellation.refund ?? false}
+      onClose={() => setCancelTarget(null)}
+      onCancelled={() => {
+        void refreshFromServer();
+      }}
+    />
+  );
+
+  // Varios viajes en curso a la vez: muestra "Tus viajes en curso" con una tarjeta por venta.
+  if (trips.length > 1) {
+    return (
+      <>
+        <section aria-labelledby="active-trips-heading" className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id="active-trips-heading"
+              className="font-heading text-ink text-lg font-bold tracking-[-0.02em]"
+            >
+              Tus viajes en curso
+            </h2>
+            <span className="bg-brand/10 text-brand rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums">
+              {trips.length} viajes
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            {trips.map((trip) => {
+              const tripInTransit = trip.departureStatus === "IN_TRANSIT";
+              const tripIsMulti = trip.ticketCount > 1;
+              const seatsSummary = tripIsMulti
+                ? `${trip.ticketCount} boletos · lugares ${formatSeatList(trip.seats)}`
+                : `Lugar ${trip.seats[0]}`;
+              return (
+                <article
+                  key={trip.saleId}
+                  className={`rounded-2xl border-2 p-4 ${
+                    tripInTransit
+                      ? "border-brand-accent/30 bg-[#eef7f9] text-[#0b3c5d]"
+                      : "border-success-ink/25 bg-success-bg text-success-ink"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase">
+                      <Ship className="size-4 shrink-0" aria-hidden="true" />
+                      {trip.vesselKind === "FERRY" ? "Transbordador" : "Lancha"} · {trip.vesselName}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        tripInTransit
+                          ? "bg-brand-accent/15 text-[#0b3c5d]"
+                          : "bg-success-ink/12 text-success-ink"
+                      }`}
+                    >
+                      {STATUS_LABELS[trip.departureStatus]}
+                    </span>
+                  </div>
+
+                  <p className="font-heading mt-2 text-xl leading-tight font-bold tabular-nums">
+                    {seatsSummary}
+                  </p>
+
+                  <p className="mt-1 text-xs tabular-nums opacity-90">
+                    {trip.originDockName} → {trip.destinationDockName} · Pagaste{" "}
+                    {currency.format(trip.totalCents / 100)}
+                  </p>
+
+                  {trip.cancellation.allowed && (
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={() => setCancelTarget(trip)}
+                        className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg focus-visible:ring-danger-ink/30 inline-flex min-h-11 cursor-pointer touch-manipulation items-center justify-center rounded-xl border bg-white px-4 text-sm font-bold outline-none focus-visible:ring-4"
+                      >
+                        Cancelar boletos
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+        {cancelDialog}
+      </>
+    );
+  }
+
+  if (!boarding) return cancelTarget ? cancelDialog : null;
 
   const seats =
     boarding.seats && boarding.seats.length > 0 ? boarding.seats : [boarding.seatNumber];
@@ -227,72 +335,89 @@ export function BoardingNotice({
 
   const inTransit = boarding.departureStatus === "IN_TRANSIT";
   const departedLabel = formatTime(boarding.departedAt);
+  const singleCancellableTrip =
+    trips.length === 1 && trips[0]!.cancellation.allowed ? trips[0]! : null;
 
   return (
-    <section
-      role="status"
-      aria-live="polite"
-      aria-label="Tu abordaje"
-      className={`rounded-2xl border-2 p-5 ${
-        inTransit
-          ? "border-brand-accent/30 bg-[#eef7f9] text-[#0b3c5d] shadow-[0_2px_12px_rgb(11_94_112/0.10)]"
-          : "border-success-ink/25 bg-success-bg text-success-ink shadow-[0_2px_12px_rgb(30_77_46/0.10)]"
-      }`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase">
-          {inTransit ? (
-            <>
-              <Navigation className="size-4 shrink-0" aria-hidden="true" />
-              En camino a {boarding.destinationDockName}
-            </>
-          ) : (
-            <>
-              <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
-              Ya abordaste
-            </>
-          )}
-        </span>
-        <span
-          className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-            inTransit ? "bg-brand-accent/15 text-[#0b3c5d]" : "bg-success-ink/12 text-success-ink"
+    <>
+      <section
+        role="status"
+        aria-live="polite"
+        aria-label="Tu abordaje"
+        className={`rounded-2xl border-2 p-5 ${
+          inTransit
+            ? "border-brand-accent/30 bg-[#eef7f9] text-[#0b3c5d] shadow-[0_2px_12px_rgb(11_94_112/0.10)]"
+            : "border-success-ink/25 bg-success-bg text-success-ink shadow-[0_2px_12px_rgb(30_77_46/0.10)]"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase">
+            {inTransit ? (
+              <>
+                <Navigation className="size-4 shrink-0" aria-hidden="true" />
+                En camino a {boarding.destinationDockName}
+              </>
+            ) : (
+              <>
+                <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
+                Ya abordaste
+              </>
+            )}
+          </span>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+              inTransit ? "bg-brand-accent/15 text-[#0b3c5d]" : "bg-success-ink/12 text-success-ink"
+            }`}
+          >
+            {STATUS_LABELS[boarding.departureStatus]}
+          </span>
+        </div>
+
+        <p
+          className={`font-heading mt-2 leading-tight font-bold tracking-[-0.02em] tabular-nums ${
+            isMulti ? "text-2xl" : "text-4xl leading-none"
           }`}
         >
-          {STATUS_LABELS[boarding.departureStatus]}
-        </span>
-      </div>
-
-      <p
-        className={`font-heading mt-2 leading-tight font-bold tracking-[-0.02em] tabular-nums ${
-          isMulti ? "text-2xl" : "text-4xl leading-none"
-        }`}
-      >
-        {isMulti ? multiSeatsSummary : `Lugar ${boarding.seatNumber}`}
-      </p>
-
-      <div
-        className={`mt-3 flex flex-col gap-1 border-t pt-3 ${
-          inTransit ? "border-brand-accent/20" : "border-success-ink/15"
-        }`}
-      >
-        <p className="flex items-center gap-1.5 text-sm font-bold">
-          <Ship className="size-4 shrink-0" aria-hidden="true" />
-          <span>
-            {boarding.vesselName}: {boarding.originDockName} → {boarding.destinationDockName}
-          </span>
+          {isMulti ? multiSeatsSummary : `Lugar ${boarding.seatNumber}`}
         </p>
-        <p className="text-xs tabular-nums opacity-85">
-          {inTransit && departedLabel
-            ? `Salió ${departedLabel}`
-            : STATUS_LABELS[boarding.departureStatus]}{" "}
-          · Pagaste {currency.format(displayTotalCents / 100)}
-          {boarding.vehiclePlate
-            ? ` · Vehículo ${boarding.vehiclePlate}`
-            : boarding.vehicleTypeName
-              ? ` · ${boarding.vehicleTypeName}`
-              : ""}
-        </p>
-      </div>
-    </section>
+
+        <div
+          className={`mt-3 flex flex-col gap-1 border-t pt-3 ${
+            inTransit ? "border-brand-accent/20" : "border-success-ink/15"
+          }`}
+        >
+          <p className="flex items-center gap-1.5 text-sm font-bold">
+            <Ship className="size-4 shrink-0" aria-hidden="true" />
+            <span>
+              {boarding.vesselName}: {boarding.originDockName} → {boarding.destinationDockName}
+            </span>
+          </p>
+          <p className="text-xs tabular-nums opacity-85">
+            {inTransit && departedLabel
+              ? `Salió ${departedLabel}`
+              : STATUS_LABELS[boarding.departureStatus]}{" "}
+            · Pagaste {currency.format(displayTotalCents / 100)}
+            {boarding.vehiclePlate
+              ? ` · Vehículo ${boarding.vehiclePlate}`
+              : boarding.vehicleTypeName
+                ? ` · ${boarding.vehicleTypeName}`
+                : ""}
+          </p>
+        </div>
+
+        {singleCancellableTrip && (
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => setCancelTarget(singleCancellableTrip)}
+              className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg focus-visible:ring-danger-ink/30 inline-flex min-h-11 cursor-pointer touch-manipulation items-center justify-center rounded-xl border bg-white px-4 text-sm font-bold outline-none focus-visible:ring-4"
+            >
+              Cancelar boletos
+            </button>
+          </div>
+        )}
+      </section>
+      {cancelDialog}
+    </>
   );
 }

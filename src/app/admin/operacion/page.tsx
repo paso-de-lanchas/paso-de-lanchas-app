@@ -22,6 +22,7 @@ import { DockTrips } from "./dock-trips";
 import {
   OperationClient,
   type PendingArrivalItem,
+  type PendingSeatReleaseItem,
   type PendingStartItem,
   type ServiceRequestView,
 } from "./operation-client";
@@ -107,7 +108,7 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
   const driverIds = Array.from(
     new Set(
       departures
-        .flatMap((d) => [d.driverId, d.startRequestedById])
+        .flatMap((d) => [d.driverId, d.startRequestedById, d.seatReleaseRequestedById])
         .filter((id): id is string => Boolean(id)),
     ),
   );
@@ -166,6 +167,28 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
       };
     });
 
+  const pendingSeatReleases: PendingSeatReleaseItem[] = departures
+    .filter(
+      (d) =>
+        d.status === "BOARDING_CLOSED" &&
+        d.vesselKind === "BOAT" &&
+        d.seatReleaseRequestedAt != null,
+    )
+    .map((d) => {
+      const v = vesselMap.get(d.vesselId);
+      const requesterId = d.seatReleaseRequestedById ?? d.driverId;
+      return {
+        departureId: d.id,
+        vesselCode: v?.code ?? "—",
+        vesselName: v?.name ?? "Embarcación",
+        driverName: (requesterId && driverNameMap.get(requesterId)) || "Chofer asignado",
+        occupiedSeats: d.occupiedSeats,
+        passengerCapacity: d.passengerCapacity,
+        availableSeats: Math.max(0, d.passengerCapacity - d.occupiedSeats),
+        requestedAtIso: d.seatReleaseRequestedAt!.toISOString(),
+      };
+    });
+
   const activeDeparturesForIncident = departures.filter(
     (d) =>
       d.status === "QUEUED" ||
@@ -215,6 +238,7 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
           ferryQueued={ferryQueued}
           pendingArrivals={pendingArrivals}
           pendingStarts={pendingStarts}
+          pendingSeatReleases={pendingSeatReleases}
           waitlist={waitlist}
           activeDepartures={activeDeparturesForIncident}
           serviceOpen={serviceStatus.open}

@@ -272,17 +272,18 @@ model User {
   salesAsPassenger    Sale[]              @relation("SalePassenger")
   salesRegistered     Sale[]              @relation("SaleRegistrar")
 
-  vesselStatusChanges        VesselStatusHistory[]
-  vesselAssignments          VesselDriver[]
-  departuresDriven           Departure[]           @relation("DepartureDriver")
-  departuresStarted          Departure[]           @relation("DepartureStarter")
-  departuresFinished         Departure[]           @relation("DepartureFinisher")
-  departuresArrivalConfirmed Departure[]           @relation("DepartureArrivalConfirmer")
-  departuresStartRequested   Departure[]           @relation("DepartureStartRequester")
-  boardings                  Boarding[]
-  incidentsReported          Incident[]
-  waitlistAsPassenger        WaitlistEntry[]       @relation("WaitlistPassenger")
-  waitlistCreated            WaitlistEntry[]       @relation("WaitlistCreator")
+  vesselStatusChanges            VesselStatusHistory[]
+  vesselAssignments              VesselDriver[]
+  departuresDriven               Departure[]           @relation("DepartureDriver")
+  departuresStarted              Departure[]           @relation("DepartureStarter")
+  departuresFinished             Departure[]           @relation("DepartureFinisher")
+  departuresArrivalConfirmed     Departure[]           @relation("DepartureArrivalConfirmer")
+  departuresStartRequested       Departure[]           @relation("DepartureStartRequester")
+  departuresSeatReleaseRequested Departure[]           @relation("DepartureSeatReleaseRequester")
+  boardings                      Boarding[]
+  incidentsReported              Incident[]
+  waitlistAsPassenger            WaitlistEntry[]       @relation("WaitlistPassenger")
+  waitlistCreated                WaitlistEntry[]       @relation("WaitlistCreator")
 
   faresCreated            Fare[]
   serviceOverrides        DockServiceOverride[]
@@ -776,41 +777,44 @@ model VesselVehicleSpaceCapacity {
 
 /// Una salida (viaje). "En fila" (QUEUED) es la fila de embarcaciones del muelle.
 model Departure {
-  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  vesselId             String          @map("vessel_id") @db.Uuid
-  vesselKind           VesselKind      @map("vessel_kind") // copia congelada del tipo de la embarcación
-  driverId             String?         @map("driver_id") @db.Uuid
-  originDockId         String          @map("origin_dock_id") @db.Uuid
-  destinationDockId    String          @map("destination_dock_id") @db.Uuid
-  status               DepartureStatus @default(QUEUED)
-  queuePosition        Int?            @map("queue_position")
-  passengerCapacity    Int             @map("passenger_capacity") // copia congelada de la embarcación
-  occupiedSeats        Int             @default(0) @map("occupied_seats") // CHECK <= passenger_capacity
-  returnOfId           String?         @map("return_of_id") @db.Uuid
-  arrivalConfirmedAt   DateTime?       @map("arrival_confirmed_at") @db.Timestamptz(6)
-  arrivalConfirmedById String?         @map("arrival_confirmed_by") @db.Uuid
-  startRequestedAt     DateTime?       @map("start_requested_at") @db.Timestamptz(6)
-  startRequestedById   String?         @map("start_requested_by") @db.Uuid
-  boardingStartedAt    DateTime?       @map("boarding_started_at") @db.Timestamptz(6)
-  boardingClosedAt     DateTime?       @map("boarding_closed_at") @db.Timestamptz(6)
-  departedAt           DateTime?       @map("departed_at") @db.Timestamptz(6)
-  arrivedAt            DateTime?       @map("arrived_at") @db.Timestamptz(6)
-  cancelReason         String?         @map("cancel_reason")
-  startedById          String?         @map("started_by") @db.Uuid
-  finishedById         String?         @map("finished_by") @db.Uuid
-  version              Int             @default(0)
-  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                       String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  vesselId                 String          @map("vessel_id") @db.Uuid
+  vesselKind               VesselKind      @map("vessel_kind") // copia congelada del tipo de la embarcación
+  driverId                 String?         @map("driver_id") @db.Uuid
+  originDockId             String          @map("origin_dock_id") @db.Uuid
+  destinationDockId        String          @map("destination_dock_id") @db.Uuid
+  status                   DepartureStatus @default(QUEUED)
+  queuePosition            Int?            @map("queue_position")
+  passengerCapacity        Int             @map("passenger_capacity") // copia congelada de la embarcación
+  occupiedSeats            Int             @default(0) @map("occupied_seats") // CHECK <= passenger_capacity
+  returnOfId               String?         @map("return_of_id") @db.Uuid
+  arrivalConfirmedAt       DateTime?       @map("arrival_confirmed_at") @db.Timestamptz(6)
+  arrivalConfirmedById     String?         @map("arrival_confirmed_by") @db.Uuid
+  startRequestedAt         DateTime?       @map("start_requested_at") @db.Timestamptz(6)
+  startRequestedById       String?         @map("start_requested_by") @db.Uuid
+  seatReleaseRequestedAt   DateTime?       @map("seat_release_requested_at") @db.Timestamptz(6)
+  seatReleaseRequestedById String?         @map("seat_release_requested_by") @db.Uuid
+  boardingStartedAt        DateTime?       @map("boarding_started_at") @db.Timestamptz(6)
+  boardingClosedAt         DateTime?       @map("boarding_closed_at") @db.Timestamptz(6)
+  departedAt               DateTime?       @map("departed_at") @db.Timestamptz(6)
+  arrivedAt                DateTime?       @map("arrived_at") @db.Timestamptz(6)
+  cancelReason             String?         @map("cancel_reason")
+  startedById              String?         @map("started_by") @db.Uuid
+  finishedById             String?         @map("finished_by") @db.Uuid
+  version                  Int             @default(0)
+  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  vessel             Vessel      @relation(fields: [vesselId], references: [id], onDelete: Restrict)
-  driver             User?       @relation("DepartureDriver", fields: [driverId], references: [id], onDelete: SetNull)
-  originDock         Dock        @relation("DepartureOrigin", fields: [originDockId], references: [id], onDelete: Restrict)
-  destinationDock    Dock        @relation("DepartureDestination", fields: [destinationDockId], references: [id], onDelete: Restrict)
-  returnOf           Departure?  @relation("DepartureReturn", fields: [returnOfId], references: [id], onDelete: SetNull)
-  returns            Departure[] @relation("DepartureReturn")
-  arrivalConfirmedBy User?       @relation("DepartureArrivalConfirmer", fields: [arrivalConfirmedById], references: [id], onDelete: SetNull)
-  startRequestedBy   User?       @relation("DepartureStartRequester", fields: [startRequestedById], references: [id], onDelete: SetNull)
-  startedBy          User?       @relation("DepartureStarter", fields: [startedById], references: [id], onDelete: SetNull)
-  finishedBy         User?       @relation("DepartureFinisher", fields: [finishedById], references: [id], onDelete: SetNull)
+  vessel                 Vessel      @relation(fields: [vesselId], references: [id], onDelete: Restrict)
+  driver                 User?       @relation("DepartureDriver", fields: [driverId], references: [id], onDelete: SetNull)
+  originDock             Dock        @relation("DepartureOrigin", fields: [originDockId], references: [id], onDelete: Restrict)
+  destinationDock        Dock        @relation("DepartureDestination", fields: [destinationDockId], references: [id], onDelete: Restrict)
+  returnOf               Departure?  @relation("DepartureReturn", fields: [returnOfId], references: [id], onDelete: SetNull)
+  returns                Departure[] @relation("DepartureReturn")
+  arrivalConfirmedBy     User?       @relation("DepartureArrivalConfirmer", fields: [arrivalConfirmedById], references: [id], onDelete: SetNull)
+  startRequestedBy       User?       @relation("DepartureStartRequester", fields: [startRequestedById], references: [id], onDelete: SetNull)
+  seatReleaseRequestedBy User?       @relation("DepartureSeatReleaseRequester", fields: [seatReleaseRequestedById], references: [id], onDelete: SetNull)
+  startedBy              User?       @relation("DepartureStarter", fields: [startedById], references: [id], onDelete: SetNull)
+  finishedBy             User?       @relation("DepartureFinisher", fields: [finishedById], references: [id], onDelete: SetNull)
 
   vehicleCapacity DepartureVehicleSpaceCapacity[]
   boardings       Boarding[]

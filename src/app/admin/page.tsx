@@ -109,6 +109,9 @@ async function AdminDashboardContent() {
   const queuedCount = areaDepartures.filter((d) => d.status === "QUEUED").length;
   const pendingArrivalsCount = adminNotifications.items.filter((i) => i.kind === "ARRIVAL").length;
   const pendingStartsCount = adminNotifications.items.filter((i) => i.kind === "TRIP_START").length;
+  const pendingSeatReleasesCount = adminNotifications.items.filter(
+    (i) => i.kind === "SEAT_RELEASE",
+  ).length;
   const pendingServiceRequestsCount = adminNotifications.items.filter(
     (i) => i.kind === "SERVICE_REQUEST",
   ).length;
@@ -119,6 +122,9 @@ async function AdminDashboardContent() {
       : null,
     pendingStartsCount > 0
       ? `${pendingStartsCount} ${pendingStartsCount === 1 ? "solicitud de salida" : "solicitudes de salida"}`
+      : null,
+    pendingSeatReleasesCount > 0
+      ? `${pendingSeatReleasesCount} ${pendingSeatReleasesCount === 1 ? "aviso de asiento libre" : "avisos de asiento libre"}`
       : null,
     pendingServiceRequestsCount > 0
       ? `${pendingServiceRequestsCount} ${pendingServiceRequestsCount === 1 ? "solicitud de servicio entre muelles" : "solicitudes de servicio entre muelles"}`

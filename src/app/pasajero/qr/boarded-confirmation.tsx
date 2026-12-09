@@ -1,12 +1,14 @@
 "use client";
 
-import { Check, Flag, History, Map as MapIcon, Navigation, XCircle } from "lucide-react";
+import { Check, Flag, History, Map as MapIcon, Navigation, QrCode, XCircle } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { formatSeatList } from "@/domain/boarding/boarding";
 import { DISCOUNT_IN_USE_NOTICE } from "@/domain/boarding/discount-eligibility";
+import { passengerCancellationPolicy } from "@/domain/boarding/passenger-cancellation";
 import {
   formatTripDurationLabel,
   mapDepartureStatusToPassengerPhase,
@@ -14,6 +16,8 @@ import {
 import type { FareCategory } from "@/domain/fares/fare";
 import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
 import { bodyStyleFor } from "@/domain/vehicles/vehicle-catalog";
+
+import { CancelTicketsDialog } from "../cancel-tickets-dialog";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
@@ -48,12 +52,27 @@ export function BoardedConfirmation({
   boarding,
   onBackToQr,
   onDismissFinished,
+  onTicketsUpdated,
+  onAllCancelled,
 }: {
   boarding: PassengerBoardingView;
   onBackToQr?: () => void;
   onDismissFinished?: (boardingId: string) => void;
+  onTicketsUpdated?: () => void;
+  onAllCancelled?: () => void;
 }) {
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelledAll, setCancelledAll] = useState(false);
+
   const phase = mapDepartureStatusToPassengerPhase(boarding.departureStatus);
+  const cancelPolicy = passengerCancellationPolicy({
+    vesselKind: boarding.vesselKind,
+    departureStatus: boarding.departureStatus,
+  });
+  const canCancel =
+    cancelPolicy.allowed &&
+    Boolean(boarding.saleId) &&
+    Boolean(boarding.tickets && boarding.tickets.length > 0);
   const seats =
     boarding.seats && boarding.seats.length > 0 ? boarding.seats : [boarding.seatNumber];
   const ticketCount = boarding.ticketCount ?? seats.length;
@@ -410,12 +429,51 @@ export function BoardedConfirmation({
           <button
             type="button"
             onClick={onBackToQr}
-            className="text-brand-accent decoration-brand-accent/40 hover:decoration-brand-accent focus-visible:ring-brand-accent/40 inline-flex min-h-11 cursor-pointer touch-manipulation items-center justify-center rounded text-sm font-bold underline underline-offset-4 outline-none focus-visible:ring-2"
+            className="pressable border-line-strong text-brand hover:bg-surface focus-visible:ring-brand-accent/40 inline-flex min-h-12 w-full cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-[14px] border bg-white px-4 text-base font-bold outline-none focus-visible:ring-4"
           >
-            Volver a mi QR
+            <QrCode className="size-4 shrink-0" aria-hidden="true" />
+            Mostrar mi QR otra vez
+          </button>
+        )}
+
+        {canCancel && (
+          <button
+            type="button"
+            onClick={() => {
+              setCancelledAll(false);
+              setCancelOpen(true);
+            }}
+            className="pressable border-danger-ink/40 text-danger-ink hover:bg-danger-bg focus-visible:ring-danger-ink/30 inline-flex min-h-12 w-full cursor-pointer touch-manipulation items-center justify-center rounded-[14px] border bg-white px-4 text-base font-bold outline-none focus-visible:ring-4"
+          >
+            Cancelar boletos
           </button>
         )}
       </div>
+
+      {canCancel && boarding.saleId && boarding.tickets && (
+        <CancelTicketsDialog
+          open={cancelOpen}
+          saleId={boarding.saleId}
+          vesselName={boarding.vesselName}
+          routeLabel={`${boarding.originDockName} → ${boarding.destinationDockName}`}
+          tickets={boarding.tickets}
+          refund={cancelPolicy.allowed ? cancelPolicy.refund : false}
+          onClose={() => {
+            setCancelOpen(false);
+            if (cancelledAll) {
+              if (onAllCancelled) onAllCancelled();
+              else onBackToQr?.();
+            }
+          }}
+          onCancelled={(res) => {
+            if (res.remainingCount === 0) {
+              setCancelledAll(true);
+            } else {
+              onTicketsUpdated?.();
+            }
+          }}
+        />
+      )}
     </main>
   );
 }

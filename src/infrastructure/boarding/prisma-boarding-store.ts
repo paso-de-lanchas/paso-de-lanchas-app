@@ -8,7 +8,10 @@ import type {
   CreatedBoarding,
   LockedBoardingCancellation,
   LockedDeparture,
+  LockedPassengerSale,
+  LockedPassengerSaleBoarding,
   OccupySeatResult,
+  PassengerCancellationStore,
   TicketOfficeSaleAudit,
   TicketOfficeStore,
   TicketOfficeTicketData,
@@ -62,6 +65,19 @@ interface LockedCancellationRow {
   fare_category: FareCategory;
 }
 
+interface LockedPassengerSaleRow {
+  sale_id: string;
+  departure_id: string;
+  vessel_kind: VesselKind;
+  departure_status: string;
+  occupied_seats: number;
+  boarding_id: string;
+  seat_number: number;
+  amount_charged: string;
+  fare_category: FareCategory;
+  boarding_status: string;
+}
+
 /**
  * Convierte las violaciones de las reglas de la base en errores entendibles. Son la última
  * defensa: el caso de uso ya revisa lo mismo, pero dos escaneos simultáneos del mismo QR en
@@ -98,7 +114,11 @@ export function toBoardingError(error: unknown): unknown {
 }
 
 export class PrismaBoardingStore
-  implements BoardingStore<Tx>, TicketOfficeStore<Tx>, BoardingCancellationStore<Tx>
+  implements
+    BoardingStore<Tx>,
+    TicketOfficeStore<Tx>,
+    BoardingCancellationStore<Tx>,
+    PassengerCancellationStore<Tx>
 {
   private readonly wallets: PrismaWalletRepository;
 
@@ -475,6 +495,147 @@ export class PrismaBoardingStore
         },
       }),
     });
+
+    return { notifications };
+  }
+
+  async lockSaleForPassengerCancellation(
+    tx: Tx,
+    saleId: string,
+    passengerId: string,
+  ): Promise<LockedPassengerSale | null> {
+    const rows = await tx.$queryRaw<LockedPassengerSaleRow[]>`
+      SELECT s.id AS sale_id,
+             d.id AS departure_id,
+             d.vessel_kind::text AS vessel_kind,
+             d.status::text AS departure_status,
+             d.occupied_seats,
+             b.id AS boarding_id,
+             b.seat_number,
+             b.amount_charged::text AS amount_charged,
+             b.fare_category::text AS fare_category,
+             b.status::text AS boarding_status
+      FROM boardings b
+      JOIN departures d ON d.id = b.departure_id
+      JOIN sales s ON s.id = b.sale_id
+      WHERE s.id = ${saleId}::uuid
+        AND s.passenger_id = ${passengerId}::uuid
+        AND s.channel = 'QR_BALANCE'
+      FOR UPDATE OF d, b, s`;
+    const first = rows[0];
+    if (!first) return null;
+
+    return {
+      saleId: first.sale_id,
+      departureId: first.departure_id,
+      vesselKind: first.vessel_kind,
+      departureStatus: first.departure_status,
+      occupiedSeats: Number(first.occupied_seats),
+      boardings: rows.map((row) => ({
+        id: row.boarding_id,
+        seatNumber: Number(row.seat_number),
+        amountCents: Money.fromPesos(row.amount_charged).cents,
+        fareCategory: row.fare_category,
+        status: row.boarding_status,
+      })),
+    };
+  }
+
+  async cancelPassengerTickets(
+    tx: Tx,
+    input: {
+      saleId: string;
+      departureId: string;
+      passengerId: string;
+      tickets: LockedPassengerSaleBoarding[];
+      refund: boolean;
+      cancelReason: string;
+      at: Date;
+      notificationDraft: NotificationDraft;
+    },
+  ): Promise<{ notifications: PersonalNotification[] }> {
+    const ids = input.tickets.map((t) => t.id);
+    const count = ids.length;
+    const notifications: PersonalNotification[] = [];
+
+    const changed = await tx.boarding.updateMany({
+      where: { id: { in: ids }, status: "BOARDED" },
+      data: { status: "CANCELLED", cancelReason: input.cancelReason },
+    });
+    if (changed.count !== count) {
+      throw new BoardingError(
+        "BOARDING_NOT_CANCELLABLE",
+        "Uno o más boletos ya fueron cancelados o reasignados.",
+      );
+    }
+
+    const freedSeats = await tx.departure.updateMany({
+      where: { id: input.departureId, occupiedSeats: { gte: count } },
+      data: { occupiedSeats: { decrement: count }, version: { increment: 1 } },
+    });
+    if (freedSeats.count !== 1) {
+      throw new DomainError(
+        "DEPARTURE_OCCUPANCY_INCONSISTENT",
+        "No se pudieron liberar los lugares porque la ocupación de la salida no coincide.",
+      );
+    }
+
+    const totalRefundCents = input.tickets.reduce((sum, ticket) => sum + ticket.amountCents, 0);
+    const seats = input.tickets.map((t) => t.seatNumber).sort((a, b) => a - b);
+
+    if (input.refund && totalRefundCents > 0) {
+      await this.wallets.credit(
+        tx,
+        {
+          userId: input.passengerId,
+          amount: Money.fromCents(totalRefundCents),
+          type: "REFUND",
+          performedById: input.passengerId,
+          at: input.at,
+          reason: input.cancelReason,
+          saleId: input.saleId,
+        },
+        {
+          userId: input.passengerId,
+          action: "WALLET_BOARDING_REFUND",
+          details: {
+            saleId: input.saleId,
+            departureId: input.departureId,
+            ticketCount: count,
+            seats,
+            amountCents: totalRefundCents,
+            reason: input.cancelReason,
+          },
+        },
+      );
+    }
+
+    const createdNotification = await createNotificationIfEnabledInTx(tx, {
+      userId: input.passengerId,
+      draft: input.notificationDraft,
+      createdAt: input.at,
+    });
+    if (createdNotification) {
+      notifications.push(createdNotification);
+    }
+
+    for (const ticket of input.tickets) {
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: input.passengerId,
+          action: "BOARDING_CANCELLED_BY_PASSENGER",
+          entity: "boardings",
+          entityId: ticket.id,
+          details: {
+            departureId: input.departureId,
+            saleId: input.saleId,
+            seatNumber: ticket.seatNumber,
+            amountCents: ticket.amountCents,
+            refunded: input.refund,
+          },
+        }),
+      });
+    }
 
     return { notifications };
   }

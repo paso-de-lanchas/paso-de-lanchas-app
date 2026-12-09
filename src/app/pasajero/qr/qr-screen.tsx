@@ -3,7 +3,7 @@
 import { Check, CircleCheck, User, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
 import { SkeletonQr } from "@/components/ui/skeleton";
@@ -300,47 +300,42 @@ export function QrScreen({
     confirmedBoarding?.departureStatus ?? existingBoarding?.departureStatus ?? null;
   const pollMs = passengerBoardingPollMs(activeBoardingStatus, "qr");
 
-  useEffect(() => {
-    let active = true;
+  const pollBoarding = useCallback(async () => {
+    if (!navigator.onLine || document.visibilityState !== "visible") return;
+    try {
+      const response = await fetch("/api/pasajero/abordaje", { cache: "no-store" });
+      if (!response.ok) return;
+      const body = (await response.json()) as { boarding?: PassengerBoardingView | null };
+      const current = body.boarding ?? null;
 
-    async function pollBoarding() {
-      if (!navigator.onLine || document.visibilityState !== "visible") return;
-      try {
-        const response = await fetch("/api/pasajero/abordaje", { cache: "no-store" });
-        if (!response.ok || !active) return;
-        const body = (await response.json()) as { boarding?: PassengerBoardingView | null };
-        const current = body.boarding ?? null;
-        if (!active) return;
-
-        if (current) {
-          if (current.boardingId !== initialBoardingIdRef.current) {
-            if (celebratedIdRef.current !== current.boardingId) {
-              celebratedIdRef.current = current.boardingId;
-              try {
-                navigator.vibrate?.([40, 30, 60]);
-              } catch {
-                // Vibración no soportada o bloqueada.
-              }
+      if (current) {
+        if (current.boardingId !== initialBoardingIdRef.current) {
+          if (celebratedIdRef.current !== current.boardingId) {
+            celebratedIdRef.current = current.boardingId;
+            try {
+              navigator.vibrate?.([40, 30, 60]);
+            } catch {
+              // Vibración no soportada o bloqueada.
             }
-            setConfirmedBoarding(current);
-            setViewingExistingDetail(false);
-          } else {
-            setExistingBoarding(current);
           }
+          setConfirmedBoarding(current);
+          setViewingExistingDetail(false);
         } else {
-          setExistingBoarding(null);
+          setExistingBoarding(current);
         }
-      } catch {
-        // Sin internet: no interrumpe el QR.
+      } else {
+        setExistingBoarding(null);
+        setConfirmedBoarding(null);
       }
+    } catch {
+      // Sin internet: no interrumpe el QR.
     }
+  }, []);
 
+  useEffect(() => {
     const id = setInterval(() => void pollBoarding(), pollMs);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, [pollMs]);
+    return () => clearInterval(id);
+  }, [pollMs, pollBoarding]);
 
   function handleDismissFinished(boardingId: string) {
     dismissFinishedBoardingId(userId, boardingId);
@@ -349,6 +344,23 @@ export function QrScreen({
     setViewingExistingDetail(false);
     setExistingBoarding(null);
     initialBoardingIdRef.current = boardingId;
+  }
+
+  function handleBackToQrFromConfirmed() {
+    if (confirmedBoarding) {
+      initialBoardingIdRef.current = confirmedBoarding.boardingId;
+      setExistingBoarding(confirmedBoarding);
+    }
+    setConfirmedBoarding(null);
+    setViewingExistingDetail(false);
+  }
+
+  function handleAllCancelled() {
+    initialBoardingIdRef.current = null;
+    setConfirmedBoarding(null);
+    setViewingExistingDetail(false);
+    setExistingBoarding(null);
+    void pollBoarding();
   }
 
   if (
@@ -360,7 +372,13 @@ export function QrScreen({
     )
   ) {
     return (
-      <BoardedConfirmation boarding={confirmedBoarding} onDismissFinished={handleDismissFinished} />
+      <BoardedConfirmation
+        boarding={confirmedBoarding}
+        onBackToQr={handleBackToQrFromConfirmed}
+        onDismissFinished={handleDismissFinished}
+        onTicketsUpdated={() => void pollBoarding()}
+        onAllCancelled={handleAllCancelled}
+      />
     );
   }
 
@@ -378,6 +396,8 @@ export function QrScreen({
         boarding={existingBoarding}
         onBackToQr={() => setViewingExistingDetail(false)}
         onDismissFinished={handleDismissFinished}
+        onTicketsUpdated={() => void pollBoarding()}
+        onAllCancelled={handleAllCancelled}
       />
     );
   }

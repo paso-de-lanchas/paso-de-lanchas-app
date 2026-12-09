@@ -840,6 +840,54 @@ describe("QR con varios boletos (hasta 5) y credencial física", () => {
     });
   });
 
+  it("permite dos viajes activos en salidas distintas y aplica el descuento solo al primero", async () => {
+    store.state.passengers.set("ana", {
+      ...ana,
+      discount: {
+        type: "STUDENT",
+        status: "APPROVED",
+        validUntil: new Date("2027-01-01T00:00:00.000Z"),
+      },
+    });
+    const verifierWithTwoSteps = new FakeVerifier(
+      new Map([
+        ["QR-ANA-1", { userId: "ana", credentialId: "cred-ana", timeStep: 100 }],
+        ["QR-ANA-2", { userId: "ana", credentialId: "cred-ana", timeStep: 101 }],
+      ]),
+    );
+    const boardTwo = createBoardWithQr({
+      verifier: verifierWithTwoSteps,
+      store,
+      auditLogger: { log: async () => {} },
+      ticketCodes: fakeTicketCodes,
+      clock: { now: () => NOW },
+    });
+
+    const first = await boardTwo({ qr: "QR-ANA-1" }, ADMIN);
+    expect(first).toMatchObject({
+      fareCategory: "STUDENT",
+      amountCents: 500,
+      discountAlreadyInUse: false,
+    });
+
+    // Segunda salida distinta mientras el primer viaje sigue activo: se permite abordar,
+    // pero sin volver a aplicar el descuento.
+    store.state.departure = {
+      ...store.state.departure!,
+      id: "dep-2",
+      vesselName: "Lancha 2",
+      occupiedSeats: 0,
+      highestSeat: null,
+    };
+    const second = await boardTwo({ qr: "QR-ANA-2" }, ADMIN);
+    expect(second).toMatchObject({
+      fareCategory: "GENERAL",
+      amountCents: 1000,
+      discountAlreadyInUse: true,
+    });
+    expect(store.state.boardings.filter((b) => b.status === "BOARDED")).toHaveLength(2);
+  });
+
   it("en Transbordador con vehículo, los acompañantes pagan tarifa PEDESTRIAN", async () => {
     const car: BoardingVehicle = {
       id: CAR_ID,

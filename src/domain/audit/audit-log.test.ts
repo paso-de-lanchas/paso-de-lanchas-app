@@ -135,6 +135,11 @@ describe("todas las acciones que escribe el código tienen nombre y categoría",
     "SERVICE_CHANGE_REJECTED",
     "DEPARTURE_BOARDING_REOPENED",
     "DEPARTURE_BOARDING_RETURNED_TO_QUEUE",
+    "BOARDING_CANCELLED_BY_PASSENGER",
+    "SEAT_RELEASE_REQUESTED",
+    "SEAT_RELEASE_REQUEST_CANCELLED",
+    "SEAT_RELEASE_CONFIRMED",
+    "SEAT_RELEASE_REJECTED",
   ];
   it.each(acciones)("%s tiene nombre en español", (accion) => {
     expect(auditActionLabel(accion)).not.toBe(accion);

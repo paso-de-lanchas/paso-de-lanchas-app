@@ -183,6 +183,45 @@ export interface BoardingCancellationStore<Tx = unknown> {
   ): Promise<{ notifications: PersonalNotification[] }>;
 }
 
+export interface LockedPassengerSaleBoarding {
+  id: string;
+  seatNumber: number;
+  amountCents: number;
+  fareCategory: FareCategory;
+  status: string;
+}
+
+export interface LockedPassengerSale {
+  saleId: string;
+  departureId: string;
+  vesselKind: VesselKind;
+  departureStatus: string;
+  occupiedSeats: number;
+  boardings: LockedPassengerSaleBoarding[];
+}
+
+export interface PassengerCancellationStore<Tx = unknown> {
+  run<T>(work: (tx: Tx) => Promise<T>): Promise<T>;
+  lockSaleForPassengerCancellation(
+    tx: Tx,
+    saleId: string,
+    passengerId: string,
+  ): Promise<LockedPassengerSale | null>;
+  cancelPassengerTickets(
+    tx: Tx,
+    input: {
+      saleId: string;
+      departureId: string;
+      passengerId: string;
+      tickets: LockedPassengerSaleBoarding[];
+      refund: boolean;
+      cancelReason: string;
+      at: Date;
+      notificationDraft: NotificationDraft;
+    },
+  ): Promise<{ notifications: PersonalNotification[] }>;
+}
+
 /**
  * Todo lo que el escaneo necesita de la base, DENTRO de una sola transacción (Unit of Work).
  * `Tx` es el contexto de la transacción (en Prisma, el `TransactionClient`).

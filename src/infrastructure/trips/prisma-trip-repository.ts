@@ -17,6 +17,8 @@ const tripSelect = {
   arrivalConfirmedAt: true,
   startRequestedAt: true,
   startRequestedById: true,
+  seatReleaseRequestedAt: true,
+  seatReleaseRequestedById: true,
   departedAt: true,
   arrivedAt: true,
 } as const;
@@ -34,6 +36,8 @@ function toTripDeparture(row: {
   arrivalConfirmedAt: Date | null;
   startRequestedAt: Date | null;
   startRequestedById: string | null;
+  seatReleaseRequestedAt: Date | null;
+  seatReleaseRequestedById: string | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
 }): TripDeparture {
@@ -228,6 +232,157 @@ export class PrismaTripRepository implements TripRepository {
     });
   }
 
+  async requestSeatReleaseInTx(params: {
+    departureId: string;
+    requestedAt: Date;
+    requestedById: string;
+    audit: { userId: string | null; action: string; details?: Record<string, unknown> };
+  }): Promise<TripDeparture> {
+    return this.prisma.$transaction(async (tx) => {
+      const first = await tx.departure.findUnique({
+        where: { id: params.departureId },
+        select: { originDockId: true },
+      });
+      if (!first) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      await lockDock(tx, first.originDockId);
+
+      const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.vesselKind !== "BOAT") {
+        throw new DomainError(
+          "FERRY_NOT_ALLOWED",
+          "El aviso de asiento libre solo aplica a lanchas.",
+        );
+      }
+      if (current.status !== "BOARDING_CLOSED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "Solo puedes avisar asiento libre cuando el abordaje está cerrado.",
+        );
+      }
+      if (current.occupiedSeats >= current.passengerCapacity) {
+        throw new DomainError("DEPARTURE_FULL", "No hay lugares libres en esta salida.");
+      }
+      if (current.seatReleaseRequestedAt !== null) {
+        throw new DomainError(
+          "SEAT_RELEASE_ALREADY_REQUESTED",
+          "Ya enviaste un aviso de asiento libre para esta salida.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: "BOARDING_CLOSED",
+          seatReleaseRequestedAt: null,
+          version: current.version,
+        },
+        data: {
+          seatReleaseRequestedAt: params.requestedAt,
+          seatReleaseRequestedById: params.requestedById,
+          version: { increment: 1 },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "El estado de la salida cambió de forma concurrente.",
+        );
+      }
+
+      const updated = await tx.departure.findUniqueOrThrow({
+        where: { id: current.id },
+        select: tripSelect,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: params.audit.userId,
+          action: params.audit.action,
+          entity: "departures",
+          entityId: updated.id,
+          details: (params.audit.details ?? {}) as Prisma.InputJsonValue,
+        },
+      });
+
+      return toTripDeparture(updated);
+    });
+  }
+
+  async clearSeatReleaseRequestInTx(params: {
+    departureId: string;
+    audit: { userId: string | null; action: string; details?: Record<string, unknown> };
+  }): Promise<TripDeparture> {
+    return this.prisma.$transaction(async (tx) => {
+      const first = await tx.departure.findUnique({
+        where: { id: params.departureId },
+        select: { originDockId: true },
+      });
+      if (!first) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      await lockDock(tx, first.originDockId);
+
+      const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.status !== "BOARDING_CLOSED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "La salida ya no está con abordaje cerrado.",
+        );
+      }
+      if (current.seatReleaseRequestedAt === null) {
+        throw new DomainError(
+          "SEAT_RELEASE_NOT_REQUESTED",
+          "Esta salida no tiene un aviso de asiento libre pendiente.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: "BOARDING_CLOSED",
+          seatReleaseRequestedAt: { not: null },
+          version: current.version,
+        },
+        data: {
+          seatReleaseRequestedAt: null,
+          seatReleaseRequestedById: null,
+          version: { increment: 1 },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "Otro usuario ya atendió este aviso de asiento libre.",
+        );
+      }
+
+      const updated = await tx.departure.findUniqueOrThrow({
+        where: { id: current.id },
+        select: tripSelect,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: params.audit.userId,
+          action: params.audit.action,
+          entity: "departures",
+          entityId: updated.id,
+          details: (params.audit.details ?? {}) as Prisma.InputJsonValue,
+        },
+      });
+
+      return toTripDeparture(updated);
+    });
+  }
+
   async startTripInTx(params: {
     departureId: string;
     fromStatus: DepartureStatus;
@@ -269,6 +424,8 @@ export class PrismaTripRepository implements TripRepository {
             queuePosition: null,
             departedAt: params.departedAt,
             startedById: params.startedById,
+            seatReleaseRequestedAt: null,
+            seatReleaseRequestedById: null,
             version: { increment: 1 },
             ...(params.closedBoardingAt ? { boardingClosedAt: params.closedBoardingAt } : {}),
           },

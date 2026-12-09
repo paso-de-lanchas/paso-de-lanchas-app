@@ -4,6 +4,7 @@ import { createListAdminNotifications } from "./list-admin-notifications";
 import type {
   AdminNotificationsReader,
   PendingArrivalRecord,
+  PendingSeatReleaseRecord,
   PendingServiceRequestRecord,
   PendingTripStartRecord,
 } from "./ports";
@@ -11,11 +12,13 @@ import type {
 function makeReader(data?: {
   arrivals?: PendingArrivalRecord[];
   starts?: PendingTripStartRecord[];
+  seatReleases?: PendingSeatReleaseRecord[];
   serviceRequests?: PendingServiceRequestRecord[];
 }): AdminNotificationsReader {
   return {
     listPendingArrivals: vi.fn().mockResolvedValue(data?.arrivals ?? []),
     listPendingTripStarts: vi.fn().mockResolvedValue(data?.starts ?? []),
+    listPendingSeatReleases: vi.fn().mockResolvedValue(data?.seatReleases ?? []),
     listPendingServiceRequests: vi.fn().mockResolvedValue(data?.serviceRequests ?? []),
   };
 }
@@ -119,5 +122,35 @@ describe("createListAdminNotifications", () => {
       "service:req-1",
       "arrival:dep-boat-1",
     ]);
+  });
+
+  it("incluye avisos de asiento libre solo para admins de Lanchas o General", async () => {
+    const reader = makeReader({
+      seatReleases: [
+        {
+          departureId: "dep-seat-1",
+          vesselCode: "L-03",
+          vesselName: "Allende",
+          vesselKind: "BOAT",
+          driverName: "Mario",
+          occupiedSeats: 18,
+          passengerCapacity: 20,
+          requestedAt: new Date("2026-12-09T12:10:00Z"),
+        },
+      ],
+    });
+    const list = createListAdminNotifications(reader);
+
+    const boatAdmin = await list({ dockId: "dock-coa", area: "BOAT" });
+    expect(boatAdmin.total).toBe(1);
+    expect(boatAdmin.items[0]).toMatchObject({
+      id: "seat-release:dep-seat-1",
+      kind: "SEAT_RELEASE",
+      href: "/admin/operacion#por-confirmar-heading",
+    });
+    expect(boatAdmin.items[0]?.detail).toContain("2 lugares libres");
+
+    const ferryAdmin = await list({ dockId: "dock-coa", area: "FERRY" });
+    expect(ferryAdmin.total).toBe(0);
   });
 });

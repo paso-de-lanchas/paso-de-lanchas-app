@@ -72,6 +72,8 @@ function toDepartureRecord(row: {
   arrivalConfirmedById?: string | null;
   startRequestedAt?: Date | null;
   startRequestedById?: string | null;
+  seatReleaseRequestedAt?: Date | null;
+  seatReleaseRequestedById?: string | null;
   boardingStartedAt: Date | null;
   boardingClosedAt: Date | null;
   createdAt: Date;
@@ -98,6 +100,8 @@ function toDepartureRecord(row: {
     arrivalConfirmedById: row.arrivalConfirmedById ?? null,
     startRequestedAt: row.startRequestedAt ?? null,
     startRequestedById: row.startRequestedById ?? null,
+    seatReleaseRequestedAt: row.seatReleaseRequestedAt ?? null,
+    seatReleaseRequestedById: row.seatReleaseRequestedById ?? null,
     boardingStartedAt: row.boardingStartedAt,
     boardingClosedAt: row.boardingClosedAt,
     createdAt: row.createdAt,
@@ -178,6 +182,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             status: "CANCELLED",
             queuePosition: null,
             cancelReason: params.cancelReason,
+            seatReleaseRequestedAt: null,
+            seatReleaseRequestedById: null,
             version: { increment: 1 },
           },
         });
@@ -244,6 +250,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             status: "CANCELLED",
             queuePosition: null,
             cancelReason: params.cancelReason,
+            seatReleaseRequestedAt: null,
+            seatReleaseRequestedById: null,
             version: { increment: 1 },
           },
         });
@@ -1272,6 +1280,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
     actorUserId: string;
     reopenedAt: Date;
     assess: (input: AssessReopenBoardingInput) => ReopenBoardingDecision;
+    confirmSeatRelease?: boolean;
   }): Promise<ReopenBoardingResult> {
     return this.prisma.$transaction(
       async (tx) => {
@@ -1295,6 +1304,20 @@ export class PrismaDepartureRepository implements DepartureRepository {
             "DOCK_ACCESS_DENIED",
             "Debes tener un muelle asignado y solo puedes operar salidas de tu muelle.",
           );
+        }
+        if (params.confirmSeatRelease) {
+          if (current.vesselKind !== "BOAT") {
+            throw new DomainError(
+              "FERRY_NOT_ALLOWED",
+              "El aviso de asiento libre solo aplica a lanchas.",
+            );
+          }
+          if (current.seatReleaseRequestedAt === null) {
+            throw new DomainError(
+              "SEAT_RELEASE_NOT_REQUESTED",
+              "Esta salida no tiene un aviso de asiento libre pendiente.",
+            );
+          }
         }
 
         const otherBoardingRow = await tx.departure.findFirst({
@@ -1397,6 +1420,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             queuePosition: null,
             startRequestedAt: null,
             startRequestedById: null,
+            seatReleaseRequestedAt: null,
+            seatReleaseRequestedById: null,
             version: { increment: 1 },
           },
         });
@@ -1451,6 +1476,26 @@ export class PrismaDepartureRepository implements DepartureRepository {
           });
         }
 
+        if (params.confirmSeatRelease) {
+          await tx.auditLog.create({
+            data: auditLogData({
+              userId: params.actorUserId,
+              action: "SEAT_RELEASE_CONFIRMED",
+              entity: "departures",
+              entityId: reopened.id,
+              details: {
+                dockId: params.dockId,
+                vesselId: reopened.vesselId,
+                requestedBy: current.seatReleaseRequestedById,
+                occupiedSeats: reopened.occupiedSeats,
+                passengerCapacity: reopened.passengerCapacity,
+                demotedDepartureId: demoted?.id ?? null,
+                confirmedAt: params.reopenedAt.toISOString(),
+              },
+            }),
+          });
+        }
+
         return {
           reopened,
           demoted,
@@ -1459,6 +1504,85 @@ export class PrismaDepartureRepository implements DepartureRepository {
       },
       { maxWait: 10_000 },
     );
+  }
+
+  async rejectSeatReleaseInTx(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    reason: string;
+    rejectedAt: Date;
+  }): Promise<DepartureRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockDock(tx, params.dockId);
+
+      const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.originDockId !== params.dockId) {
+        throw new DomainError(
+          "DOCK_ACCESS_DENIED",
+          "Solo el administrador del muelle de origen puede rechazar este aviso.",
+        );
+      }
+      if (current.status !== "BOARDING_CLOSED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "La salida ya no está con abordaje cerrado.",
+        );
+      }
+      if (current.seatReleaseRequestedAt === null) {
+        throw new DomainError(
+          "SEAT_RELEASE_NOT_REQUESTED",
+          "Esta salida no tiene un aviso de asiento libre pendiente.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: "BOARDING_CLOSED",
+          seatReleaseRequestedAt: { not: null },
+          version: current.version,
+        },
+        data: {
+          seatReleaseRequestedAt: null,
+          seatReleaseRequestedById: null,
+          version: { increment: 1 },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "Otro usuario ya atendió este aviso de asiento libre.",
+        );
+      }
+
+      const updated = await this.findDepartureByIdWithClient(tx, current.id);
+      if (!updated) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida tras rechazar.");
+      }
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.actorUserId,
+          action: "SEAT_RELEASE_REJECTED",
+          entity: "departures",
+          entityId: updated.id,
+          details: {
+            reason: params.reason,
+            requestedBy: current.seatReleaseRequestedById,
+            rejectedBy: params.actorUserId,
+            vesselId: updated.vesselId,
+            originDockId: updated.originDockId,
+            rejectedAt: params.rejectedAt.toISOString(),
+          },
+        }),
+      });
+
+      return updated;
+    });
   }
 
   async updateDepartureStatus(params: {

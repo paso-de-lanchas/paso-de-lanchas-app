@@ -71,10 +71,12 @@ export default async function PassengerPage() {
   const getBalance = createGetBalance({ repo: walletRepo, clock: systemClock });
   const getLiveMap = createGetLiveMap({ repo: mapRepo, clock: systemClock });
 
-  const [initialStatus, currentBoarding, notices, balance, initialMap, profile] = await Promise.all(
-    [
+  const boardingQueries = createPrismaBoardingQueries();
+  const [initialStatus, currentBoarding, activeTrips, notices, balance, initialMap, profile] =
+    await Promise.all([
       getDocksStatus(),
-      createPrismaBoardingQueries().findCurrentPassengerBoarding(user.id),
+      boardingQueries.findCurrentPassengerBoarding(user.id),
+      boardingQueries.findActivePassengerTrips(user.id),
       listPassengerNotices(),
       getBalance(user.id).catch(() => ({
         balanceCents: 0,
@@ -83,12 +85,14 @@ export default async function PassengerPage() {
       })),
       getLiveMap(),
       new PrismaAccountRepository().findById(user.id),
-    ],
-  );
+    ]);
 
   const initials = getInitials(user.fullName);
   const hasLiveNotices =
-    currentBoarding !== null || notices.suspensions.length > 0 || notices.announcements.length > 0;
+    currentBoarding !== null ||
+    activeTrips.length > 0 ||
+    notices.suspensions.length > 0 ||
+    notices.announcements.length > 0;
   const generalFareCents = balance.currentGeneralFareCents;
   const tripsAvailable =
     generalFareCents !== null && generalFareCents > 0
@@ -175,11 +179,11 @@ export default async function PassengerPage() {
       {/* 4. Avisos del servicio y aviso de abordaje */}
       {hasLiveNotices ? (
         <div className="section-enter enter-delay-2 flex flex-col gap-3">
-          <BoardingNotice initial={currentBoarding} userId={user.id} />
+          <BoardingNotice initial={currentBoarding} initialTrips={activeTrips} userId={user.id} />
           <ServiceAnnouncements notices={notices} />
         </div>
       ) : (
-        <BoardingNotice initial={currentBoarding} userId={user.id} />
+        <BoardingNotice initial={currentBoarding} initialTrips={activeTrips} userId={user.id} />
       )}
 
       {/* 5. Mapa en vivo incrustado */}

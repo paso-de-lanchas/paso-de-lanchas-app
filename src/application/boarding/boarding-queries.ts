@@ -13,9 +13,38 @@ export interface DockBoardingSummary {
   vehicleSpaces: Array<{ space: VehicleSpace; label: string; capacity: number; occupied: number }>;
 }
 
+/** Boleto individual activo de una compra, usado para previsualizar cancelación en el cliente. */
+export interface PassengerTripTicket {
+  amountCents: number;
+  seatNumber: number;
+  fareCategory: FareCategory;
+}
+
+/** Viaje activo del pasajero agrupado por venta (puede tener varios en curso a la vez). */
+export interface PassengerTripSummary {
+  saleId: string;
+  departureId: string;
+  vesselName: string;
+  vesselKind: VesselKind;
+  originDockName: string;
+  destinationDockName: string;
+  departureStatus: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
+  seats: number[];
+  ticketCount: number;
+  totalCents: number;
+  boardedAt: string;
+  tickets: PassengerTripTicket[];
+  cancellation: {
+    allowed: boolean;
+    refund: boolean;
+  };
+}
+
 /** Confirmación que el pasajero ve en su celular (RF-051). */
 export interface PassengerBoardingView {
   boardingId: string;
+  /** Identificador de la venta (cuando es compra con QR del pasajero). */
+  saleId?: string;
   seatNumber: number;
   /** Cantidad de boletos activos en la misma venta (1 si viajó solo). */
   ticketCount?: number;
@@ -23,6 +52,8 @@ export interface PassengerBoardingView {
   seats?: number[];
   /** Total cobrado por los boletos activos de la venta en centavos. */
   totalCents?: number;
+  /** Boletos activos de la venta para calcular el reembolso al cancelar desde la app. */
+  tickets?: PassengerTripTicket[];
   vesselName: string;
   vesselKind: VesselKind;
   vesselColor: string | null;
@@ -53,4 +84,6 @@ export interface BoardingQueries {
   findDockBoarding(dockId: string, vesselKind?: VesselKind): Promise<DockBoardingSummary | null>;
   /** Abordaje vigente del pasajero (salida que aún no termina), o null. */
   findCurrentPassengerBoarding(passengerId: string): Promise<PassengerBoardingView | null>;
+  /** Todos los viajes en curso del pasajero (uno por venta con boletos BOARDED). */
+  findActivePassengerTrips(passengerId: string): Promise<PassengerTripSummary[]>;
 }
