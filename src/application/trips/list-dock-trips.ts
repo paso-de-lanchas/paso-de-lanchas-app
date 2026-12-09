@@ -1,4 +1,5 @@
 import type { Clock } from "@/application/shared/ports";
+import { canReopenDeparture } from "@/domain/departures/reopen-boarding";
 import { DomainError } from "@/domain/shared/domain-error";
 import { canFinishTrip, isTripOverdue, minutesInTransit } from "@/domain/trips/trip-rules";
 
@@ -8,6 +9,7 @@ export interface DockTripView extends DockTrip {
   minutesInTransit: number | null;
   overdue: boolean;
   canFinish: boolean;
+  canReopen: boolean;
 }
 
 export function createListDockTrips(reader: DockTripsReader, clock: Clock) {
@@ -27,6 +29,7 @@ export function createListDockTrips(reader: DockTripsReader, clock: Clock) {
         minutesInTransit: transit ? minutesInTransit(trip.departedAt!, now) : null,
         overdue: transit && isTripOverdue(trip.departedAt!, now, maxTripMinutes),
         canFinish: canFinishTrip(trip.status),
+        canReopen: canReopenDeparture(trip),
       };
     });
   };

@@ -14,9 +14,16 @@ import { DepartureDetailClient } from "./detail-client";
 
 const idSchema = z.string().uuid();
 
-async function DepartureDetailContent({ params }: { params: Promise<{ id: string }> }) {
+async function DepartureDetailContent({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ cancelar?: string }>;
+}) {
   const user = await requireRole("ADMIN");
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const initialCancelOpen = query.cancelar === "1";
   const parsedId = idSchema.safeParse(id);
   if (!parsedId.success) {
     notFound();
@@ -76,12 +83,19 @@ async function DepartureDetailContent({ params }: { params: Promise<{ id: string
           cancelReason: departure.cancelReason ?? null,
         }}
         boardings={boardings}
+        initialCancelOpen={initialCancelOpen}
       />
     </main>
   );
 }
 
-export default function AdminDepartureDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default function AdminDepartureDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ cancelar?: string }>;
+}) {
   return (
     <Suspense
       fallback={
@@ -93,7 +107,7 @@ export default function AdminDepartureDetailPage({ params }: { params: Promise<{
         </main>
       }
     >
-      <DepartureDetailContent params={params} />
+      <DepartureDetailContent params={params} searchParams={searchParams} />
     </Suspense>
   );
 }

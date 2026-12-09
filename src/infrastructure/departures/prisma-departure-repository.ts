@@ -7,6 +7,11 @@ import { maskPhone } from "@/domain/shared/mask-contact";
 import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
 import { reorderQueue } from "@/domain/departures/queue";
+import {
+  requeueAtFront,
+  type AssessReopenBoardingInput,
+  type ReopenBoardingDecision,
+} from "@/domain/departures/reopen-boarding";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
 import type {
@@ -22,6 +27,7 @@ import type {
   DockSummary,
   EligibleVessel,
   RefundPassengerInput,
+  ReopenBoardingResult,
   WaitlistEntryRecord,
 } from "@/application/departures/ports";
 
@@ -1258,6 +1264,201 @@ export class PrismaDepartureRepository implements DepartureRepository {
 
       return toDepartureRecord(updated);
     });
+  }
+
+  async reopenBoardingInTx(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    reopenedAt: Date;
+    assess: (input: AssessReopenBoardingInput) => ReopenBoardingDecision;
+  }): Promise<ReopenBoardingResult> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await lockDock(tx, params.dockId);
+
+        const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM departures WHERE id = ${params.departureId}::uuid FOR UPDATE
+        `;
+        if (lockedRows.length === 0) {
+          throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+        }
+
+        const current = await tx.departure.findUnique({
+          where: { id: params.departureId },
+        });
+        if (!current) {
+          throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+        }
+        if (current.originDockId !== params.dockId) {
+          throw new DomainError(
+            "DOCK_ACCESS_DENIED",
+            "Debes tener un muelle asignado y solo puedes operar salidas de tu muelle.",
+          );
+        }
+
+        const otherBoardingRow = await tx.departure.findFirst({
+          where: {
+            originDockId: params.dockId,
+            vesselKind: current.vesselKind,
+            status: "BOARDING",
+            id: { not: current.id },
+          },
+          select: {
+            id: true,
+            vesselId: true,
+            occupiedSeats: true,
+            version: true,
+            vessel: { select: { name: true, code: true } },
+          },
+        });
+
+        let otherBoarding: AssessReopenBoardingInput["otherBoarding"] = null;
+        if (otherBoardingRow) {
+          await tx.$queryRaw`
+            SELECT id FROM departures WHERE id = ${otherBoardingRow.id}::uuid FOR UPDATE
+          `;
+          const freshOther = await tx.departure.findUnique({
+            where: { id: otherBoardingRow.id },
+            select: { occupiedSeats: true, status: true },
+          });
+          if (freshOther && freshOther.status === "BOARDING") {
+            const boardedCount = await tx.boarding.count({
+              where: { departureId: otherBoardingRow.id, status: "BOARDED" },
+            });
+            otherBoarding = {
+              id: otherBoardingRow.id,
+              vesselName: otherBoardingRow.vessel.name,
+              vesselCode: otherBoardingRow.vessel.code,
+              passengerCount: Math.max(freshOther.occupiedSeats, boardedCount),
+            };
+          }
+        }
+
+        const decision = params.assess({
+          departure: {
+            status: current.status as DepartureStatus,
+            occupiedSeats: current.occupiedSeats,
+            passengerCapacity: current.passengerCapacity,
+          },
+          otherBoarding,
+        });
+
+        if (decision.demoteDepartureId && otherBoardingRow) {
+          const existingQueued = await tx.departure.findMany({
+            where: {
+              originDockId: params.dockId,
+              vesselKind: current.vesselKind,
+              status: "QUEUED",
+              id: { not: decision.demoteDepartureId },
+            },
+            orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+            select: { id: true },
+          });
+
+          const demotedCount = await tx.departure.updateMany({
+            where: {
+              id: decision.demoteDepartureId,
+              status: "BOARDING",
+            },
+            data: {
+              status: "QUEUED",
+              queuePosition: 1,
+              boardingStartedAt: null,
+              startRequestedAt: null,
+              startRequestedById: null,
+              version: { increment: 1 },
+            },
+          });
+          if (demotedCount.count === 0) {
+            throw new DomainError(
+              "CONCURRENT_DEPARTURE_UPDATE",
+              "El estado de la salida que estaba abordando cambió de forma concurrente.",
+            );
+          }
+
+          for (const item of requeueAtFront(existingQueued)) {
+            await tx.departure.update({
+              where: { id: item.id },
+              data: { queuePosition: item.queuePosition, version: { increment: 1 } },
+            });
+          }
+        }
+
+        const reopenedCount = await tx.departure.updateMany({
+          where: {
+            id: current.id,
+            status: "BOARDING_CLOSED",
+            version: current.version,
+          },
+          data: {
+            status: "BOARDING",
+            boardingClosedAt: null,
+            queuePosition: null,
+            startRequestedAt: null,
+            startRequestedById: null,
+            version: { increment: 1 },
+          },
+        });
+        if (reopenedCount.count === 0) {
+          throw new DomainError(
+            "CONCURRENT_DEPARTURE_UPDATE",
+            "El estado de la salida cambió de forma concurrente al intentar reabrir el abordaje.",
+          );
+        }
+
+        const reopened = await this.findDepartureByIdWithClient(tx, current.id);
+        if (!reopened) {
+          throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida reabierta.");
+        }
+
+        const demoted = decision.demoteDepartureId
+          ? await this.findDepartureByIdWithClient(tx, decision.demoteDepartureId)
+          : null;
+
+        await tx.auditLog.create({
+          data: auditLogData({
+            userId: params.actorUserId,
+            action: "DEPARTURE_BOARDING_REOPENED",
+            entity: "departures",
+            entityId: reopened.id,
+            details: {
+              dockId: params.dockId,
+              vesselId: reopened.vesselId,
+              vesselKind: reopened.vesselKind,
+              occupiedSeats: reopened.occupiedSeats,
+              passengerCapacity: reopened.passengerCapacity,
+              demotedDepartureId: demoted?.id ?? null,
+              reopenedAt: params.reopenedAt.toISOString(),
+            },
+          }),
+        });
+
+        if (demoted) {
+          await tx.auditLog.create({
+            data: auditLogData({
+              userId: params.actorUserId,
+              action: "DEPARTURE_BOARDING_RETURNED_TO_QUEUE",
+              entity: "departures",
+              entityId: demoted.id,
+              details: {
+                dockId: params.dockId,
+                vesselId: demoted.vesselId,
+                reopenedDepartureId: reopened.id,
+                queuePosition: 1,
+              },
+            }),
+          });
+        }
+
+        return {
+          reopened,
+          demoted,
+          demotedVesselCode: demoted && otherBoardingRow ? otherBoardingRow.vessel.code : null,
+        };
+      },
+      { maxWait: 10_000 },
+    );
   }
 
   async updateDepartureStatus(params: {

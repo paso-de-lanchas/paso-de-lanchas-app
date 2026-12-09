@@ -329,6 +329,13 @@ repositorio:
   bicicletas sin placas (`vehicle_types.requires_plate`, `vehicles.plate` opcional, migración
   `20261209120000_bicicleta_sin_placas`); `ScrollTable` (`src/components/ui/scroll-table.tsx`) con encabezado fijo en
   las tablas anchas del superadmin.
+- **Ronda de abordaje — parte 2: reabrir abordaje (ADR 0009, 2026-12-09):** el admin del muelle reabre una salida
+  `BOARDING_CLOSED` (Lancha o Transbordador) si no ha zarpado, tiene lugares y el muelle está en servicio
+  (`reopenBoarding`, regla pura `assessReopenBoarding`). Si otra del mismo muelle y tipo ya aborda **sin pasajeros**,
+  regresa a la fila en la posición 1; **con pasajeros** se rechaza (`NEXT_BOARDING_HAS_PASSENGERS`). Una transacción con
+  bloqueos, control de `version` y bitácora (`DEPARTURE_BOARDING_REOPENED`, `DEPARTURE_BOARDING_RETURNED_TO_QUEUE`); se
+  borra la solicitud de salida del chofer. En «Viajes del muelle»: «Reabrir abordaje» (azul, sin confirmación) y
+  «Cancelar» (lleva a `/admin/operacion/{id}?cancelar=1` con el motivo enfocado).
 
 ## Stack (versiones instaladas)
 
@@ -501,6 +508,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 4 de la ronda de ajustes (ADR 0008): Web Push con `web-push` 4.0.0 (VAPID, `PushToggle`, `POST/DELETE /api/pasajero/push`, manejadores `push`/`notificationclick` en `sw.ts`) y bandeja para avisos, suspensión, reanudación, servicio extraordinario, tarifas y horario; notificaciones de operación del admin (insignia en «Operación», campana y cuadro en taquilla, `GET /api/admin/notificaciones`); `VAPID_SUBJECT` mal escrito ya no impide arrancar la app; E2E `notificaciones-admin.spec.ts` y tarifa en `notificaciones.spec.ts` |
 | 2026-12-08 | Omar (con Claude y Antigravity) | Push también al terminar el servicio extraordinario (antes solo bandeja) y para notificaciones personales creadas en transacciones: recarga en línea (webhook sin exponer datos), reembolsos por salida cancelada, incidentes y boleto cancelado en taquilla con reembolso a saldo (nueva notificación `BOARDING_CANCELLED_REFUND`); los casos de uso devuelven las notificaciones creadas y `createPushPersonalNotifications` las envía con `after()` |
 | 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 1: QR «Lancha \| Transbordador» con «Voy a pie» en transbordador, confirmación de abordaje que no aparecía tras un viaje terminado, bicicletas sin placas (`requires_plate`, migración `20261209120000_bicicleta_sin_placas`) y `ScrollTable` en tablas del superadmin; E2E «la bicicleta se registra sin placas» |
+| 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 2 (ADR 0009): reabrir abordaje (`BOARDING_CLOSED → BOARDING`) con degradación a la fila de la salida que abordaba sin pasajeros, botones «Reabrir abordaje» y «Cancelar» en «Viajes del muelle», `?cancelar=1` en el detalle; pruebas de dominio, caso de uso, integración (`reabrir-abordaje.test.ts`) y E2E (`reabrir-abordaje.spec.ts`, embarcación `E2E-02` en Villa Allende) |
 
 ## Registro de errores y soluciones
 
@@ -567,6 +575,8 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-08 | Una salida en fila no aparecía en «Muelles ahora» | La embarcación de la prueba estaba `SEIZED` y la fila solo muestra embarcaciones `ACTIVE` (comportamiento correcto) | Al probar a mano, usar una embarcación activa |
 | 2026-12-09 | El pasajero no veía «¡Listo, abordaste!» al abordar el transbordador después de un viaje en lancha | `shouldPollPassengerBoarding` dejaba de consultar si el último viaje estaba terminado o cancelado (sigue visible 30 min), así que nunca detectaba el abordaje nuevo | `passengerBoardingPollMs`: siempre se consulta mientras la pantalla está visible (4 s en el QR, 10 s en el inicio tras un viaje terminado) |
 | 2026-12-09 | E2E: `Unknown field requiresPlate` en `/pasajero/vehiculos` | El `next dev` seguía con el cliente de Prisma anterior a la migración | Detener el servidor, borrar `.next` y volver a levantarlo tras `prisma generate` |
+| 2026-12-09 | Prueba de integración nueva fallaba con `fares_no_overlap` | Creaba una tarifa `GENERAL` de lancha encima de la vigente (la base no permite vigencias traslapadas) | Reutilizar la tarifa vigente y crear una solo si no hay (como `board-with-qr.test.ts`) |
+| 2026-12-09 | E2E de reabrir: cerraba el abordaje equivocado | La base de desarrollo tenía otra lancha abordando en Villa Allende y la prueba hacía clic mientras la vista se refrescaba | Esperar el mensaje de cada acción y recargar antes de decidir; cerrar las sobrantes hasta que aborde `E2E-02` |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 
 ## Datos pendientes de confirmar en campo

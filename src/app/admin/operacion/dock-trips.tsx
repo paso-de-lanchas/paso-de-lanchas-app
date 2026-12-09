@@ -1,4 +1,4 @@
-import { AlertTriangle, Map as MapIcon, Users } from "lucide-react";
+import { AlertTriangle, Map as MapIcon, Users, XCircle } from "lucide-react";
 import Link from "next/link";
 
 import { TripActionButton } from "@/app/chofer/trip-action-button";
@@ -9,6 +9,7 @@ import { prisma } from "@/infrastructure/db/prisma";
 import { PrismaDockTripsReader } from "@/infrastructure/trips/prisma-dock-trips-reader";
 import { getMaxTripMinutes } from "@/infrastructure/trips/trip-settings";
 
+import { ReopenBoardingButton } from "./reopen-boarding-button";
 import { finishTripAsAdminAction } from "./trip-actions";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -100,7 +101,7 @@ export async function DockTrips({ dockId, area = null }: { dockId: string; area?
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <div className="flex flex-wrap items-start gap-2 pt-0.5">
                 {trip.canFinish && (
                   <TripActionButton
                     departureId={trip.id}
@@ -113,11 +114,21 @@ export async function DockTrips({ dockId, area = null }: { dockId: string; area?
                 )}
                 <Link
                   href={`/admin/operacion/${trip.id}`}
-                  className="border-line text-ink hover:bg-surface inline-flex min-h-9 items-center gap-1 rounded-lg border bg-white px-3 text-xs font-bold"
+                  className="border-line text-ink hover:bg-surface inline-flex min-h-11 items-center gap-1 rounded-lg border bg-white px-3 text-xs font-bold sm:min-h-9"
                 >
                   <Users className="size-3.5" aria-hidden="true" />
                   Pasajeros
                 </Link>
+                {trip.canReopen && <ReopenBoardingButton departureId={trip.id} />}
+                {(trip.status === "BOARDING" || trip.status === "BOARDING_CLOSED") && (
+                  <Link
+                    href={`/admin/operacion/${trip.id}?cancelar=1`}
+                    className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg inline-flex min-h-11 items-center gap-1 rounded-lg border bg-white px-3 text-xs font-bold sm:min-h-9"
+                  >
+                    <XCircle className="size-3.5" aria-hidden="true" />
+                    Cancelar
+                  </Link>
+                )}
               </div>
             </article>
           ))}

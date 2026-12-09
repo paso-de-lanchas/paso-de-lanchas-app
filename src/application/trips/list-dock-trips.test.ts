@@ -46,6 +46,27 @@ describe("listDockTrips", () => {
   it("en tránsito se puede terminar como respaldo", async () => {
     const [result] = await listWith(trip("IN_TRANSIT", 5))("d-1", 60);
     expect(result.canFinish).toBe(true);
+    expect(result.canReopen).toBe(false);
+  });
+
+  it("marca canReopen solo en BOARDING_CLOSED con lugares disponibles", async () => {
+    const closedWithSpace = trip("BOARDING_CLOSED", null);
+    const closedFull: DockTrip = {
+      ...trip("BOARDING_CLOSED", null),
+      id: "t-full",
+      occupiedSeats: 40,
+      passengerCapacity: 40,
+    };
+    const boarding = trip("BOARDING", null);
+
+    const [rSpace, rFull, rBoarding] = await listWith(
+      closedWithSpace,
+      closedFull,
+      boarding,
+    )("d-1", 60);
+    expect(rSpace.canReopen).toBe(true);
+    expect(rFull.canReopen).toBe(false);
+    expect(rBoarding.canReopen).toBe(false);
   });
 
   it("rechaza un muelle vacío", async () => {

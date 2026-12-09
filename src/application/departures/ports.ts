@@ -1,5 +1,9 @@
 import type { AuditEntry } from "@/application/shared/ports";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type {
+  AssessReopenBoardingInput,
+  ReopenBoardingDecision,
+} from "@/domain/departures/reopen-boarding";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
 
@@ -206,6 +210,12 @@ export interface DepartureUnitOfWork {
   recordAudit(tx: unknown, entry: AuditEntry): Promise<void>;
 }
 
+export interface ReopenBoardingResult {
+  reopened: DepartureRecord;
+  demoted: DepartureRecord | null;
+  demotedVesselCode: string | null;
+}
+
 export interface DepartureRepository {
   findDockById(dockId: string): Promise<DockSummary | null>;
   listDocks(): Promise<DockSummary[]>;
@@ -264,6 +274,13 @@ export interface DepartureRepository {
       remaining: DepartureRecord[],
     ) => Array<{ id: string; queuePosition: number }>;
   }): Promise<DepartureRecord | null>;
+  reopenBoardingInTx?(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    reopenedAt: Date;
+    assess: (input: AssessReopenBoardingInput) => ReopenBoardingDecision;
+  }): Promise<ReopenBoardingResult>;
   updateDepartureStatus(params: {
     departureId: string;
     fromStatus: DepartureStatus;

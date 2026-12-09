@@ -113,6 +113,66 @@ async function main() {
     },
   });
 
+  // Embarcación y chofer propios para tests/e2e/reabrir-abordaje.spec.ts (opera en Villa Allende
+  // para no cruzarse con departures-queue.spec.ts en Coatzacoalcos).
+  const e2eReopenDriver = await prisma.user.upsert({
+    where: { email: "chofer.e2e.reabrir@pasolanchas.test" },
+    create: {
+      email: "chofer.e2e.reabrir@pasolanchas.test",
+      fullName: "Chofer Prueba Reabrir E2E",
+      passwordHash: await hash("PasoLanchas2026!"),
+      role: "DRIVER",
+      status: "ACTIVE",
+      emailVerifiedAt: new Date(),
+      mustChangePassword: false,
+    },
+    update: {
+      fullName: "Chofer Prueba Reabrir E2E",
+      role: "DRIVER",
+      status: "ACTIVE",
+      emailVerifiedAt: new Date(),
+      mustChangePassword: false,
+    },
+  });
+
+  const e2eReopenVessel = await prisma.vessel.upsert({
+    where: { code: "E2E-02" },
+    create: {
+      code: "E2E-02",
+      name: "Lancha Reabrir E2E",
+      kind: "BOAT",
+      registration: "MAT-E2E-02",
+      passengerCapacity: 25,
+      status: "ACTIVE",
+    },
+    update: {
+      name: "Lancha Reabrir E2E",
+      kind: "BOAT",
+      passengerCapacity: 25,
+      status: "ACTIVE",
+    },
+  });
+
+  await prisma.departure.deleteMany({
+    where: { vesselId: e2eReopenVessel.id },
+  });
+
+  await prisma.vesselDriver.updateMany({
+    where: {
+      OR: [{ vesselId: e2eReopenVessel.id }, { driverId: e2eReopenDriver.id }],
+      unassignedAt: null,
+    },
+    data: { unassignedAt: e2eNow, activeSince: null },
+  });
+
+  await prisma.vesselDriver.create({
+    data: {
+      vesselId: e2eReopenVessel.id,
+      driverId: e2eReopenDriver.id,
+      activeSince: e2eNow,
+    },
+  });
+
   // Las pruebas no deben depender de la hora: se abre un servicio extraordinario en los dos
   // muelles mientras corre Playwright (el horario del seed es de 6:00 a 22:00).
   const E2E_EXTRA_SERVICE = "Servicio extraordinario de pruebas E2E";
