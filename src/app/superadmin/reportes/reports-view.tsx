@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import type { GeneratedReport } from "@/application/reports/ports";
+import { ScrollTable } from "@/components/ui/scroll-table";
 import type { ReportPreset } from "@/domain/reports/report-metrics";
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -688,7 +689,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <ScrollTable label="Detalle del periodo">
           {tab === "ingresos" && (
             <table className="w-full min-w-[600px] border-collapse text-sm">
               <thead>
@@ -834,7 +835,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
               </tbody>
             </table>
           )}
-        </div>
+        </ScrollTable>
       </section>
     </div>
   );

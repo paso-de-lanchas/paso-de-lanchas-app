@@ -1,6 +1,6 @@
 import { del, delMany, get, keys, set } from "idb-keyval";
 
-export type TravelMode = "PEDESTRIAN" | "VEHICLE";
+export type TravelMode = "BOAT" | "FERRY";
 export type PassengerCategory = "GENERAL" | "STUDENT" | "INAPAM";
 
 export interface StoredQrCredential {
@@ -21,7 +21,7 @@ export interface StoredQrVehicle {
   brand: string;
   model: string;
   color: string;
-  plate: string;
+  plate: string | null;
   fareCents: number | null;
   formattedFare: string | null;
 }
@@ -30,6 +30,7 @@ export interface StoredQrMeta {
   fullName: string;
   category: PassengerCategory;
   boatFareCents: number | null;
+  ferryPedestrianFareCents?: number | null;
   vehicles: StoredQrVehicle[];
 }
 
@@ -60,9 +61,23 @@ export async function deleteStoredQrCredential(userId: string): Promise<void> {
   }
 }
 
+/** Normaliza preferencias viejas (`PEDESTRIAN`/`VEHICLE`) a `BOAT`/`FERRY`. */
+export function normalizeStoredQrPrefs(raw: unknown): StoredQrPrefs | null {
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as { mode?: unknown; vehicleId?: unknown };
+  const vehicleId = typeof candidate.vehicleId === "string" ? candidate.vehicleId : null;
+  if (candidate.mode === "BOAT" || candidate.mode === "PEDESTRIAN") {
+    return { mode: "BOAT", vehicleId };
+  }
+  if (candidate.mode === "FERRY" || candidate.mode === "VEHICLE") {
+    return { mode: "FERRY", vehicleId };
+  }
+  return null;
+}
+
 export async function getStoredQrPrefs(userId: string): Promise<StoredQrPrefs | null> {
   try {
-    return (await get<StoredQrPrefs>(prefsKey(userId))) ?? null;
+    return normalizeStoredQrPrefs(await get<unknown>(prefsKey(userId)));
   } catch {
     return null;
   }

@@ -4,6 +4,7 @@ import type {
   UpdateVehicleData,
   VehicleRecord,
   VehicleRepository,
+  VehicleTypeInfo,
 } from "@/application/vehicles/ports";
 import { DomainError } from "@/domain/shared/domain-error";
 import { prisma } from "@/infrastructure/db/prisma";
@@ -16,7 +17,7 @@ function mapVehicleRow(row: {
   brand: string;
   model: string;
   color: string;
-  plate: string;
+  plate: string | null;
   photoUrl: string | null;
   deletedAt: Date | null;
   vehicleType: { name: string };
@@ -39,8 +40,15 @@ export class PrismaVehicleRepository implements VehicleRepository {
   async findActiveTypes(): Promise<ActiveVehicleType[]> {
     return prisma.vehicleType.findMany({
       where: { active: true },
-      select: { id: true, name: true },
+      select: { id: true, name: true, requiresPlate: true },
       orderBy: { id: "asc" },
+    });
+  }
+
+  async findVehicleType(vehicleTypeId: number): Promise<VehicleTypeInfo | null> {
+    return prisma.vehicleType.findUnique({
+      where: { id: vehicleTypeId },
+      select: { id: true, name: true, requiresPlate: true, active: true },
     });
   }
 

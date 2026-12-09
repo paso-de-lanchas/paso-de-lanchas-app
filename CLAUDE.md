@@ -323,6 +323,13 @@ repositorio:
   «Operación», campana arriba a la derecha (excepto en taquilla) y cuadro «Notificaciones» en `/admin/taquilla`
   (`GET /api/admin/notificaciones`, consulta cada 7 s).
 
+- **Ronda de abordaje — parte 1 (2026-12-09):** QR con selector «Lancha | Transbordador» y opción «Voy a pie (sin
+  vehículo)» en transbordador (preferencias viejas `PEDESTRIAN`/`VEHICLE` se normalizan en `qr-storage.ts`); el QR y el
+  aviso del inicio consultan siempre el abordaje (`passengerBoardingPollMs`), también tras un viaje terminado;
+  bicicletas sin placas (`vehicle_types.requires_plate`, `vehicles.plate` opcional, migración
+  `20261209120000_bicicleta_sin_placas`); `ScrollTable` (`src/components/ui/scroll-table.tsx`) con encabezado fijo en
+  las tablas anchas del superadmin.
+
 ## Stack (versiones instaladas)
 
 - **Next.js 16.4** (App Router, `cacheComponents`) + **React 19** + **TypeScript 5**; **Tailwind CSS 4**.
@@ -493,6 +500,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 3 de la ronda de ajustes (ADR 0007): QR con 1 a 5 boletos; vista previa sin cobro en taquilla (`previewQrBoarding`, `confirmQrBoardingAction`), cobro único al titular con acompañantes sin cuenta y `ticket_code`, descuento solo al titular y por credencial física («Mostró credencial en taquilla»), reembolso al titular al cancelar un acompañante, «Acompañante de …» en la lista y CSV, lugares de la venta en «¡Listo, abordaste!»; pruebas de dominio y caso de uso, E2E `qr-varios-boletos.spec.ts` y E2E de taquilla con el paso «Cobrar 1 boleto» |
 | 2026-12-08 | Omar (con Claude y Antigravity) | Parte 4 de la ronda de ajustes (ADR 0008): Web Push con `web-push` 4.0.0 (VAPID, `PushToggle`, `POST/DELETE /api/pasajero/push`, manejadores `push`/`notificationclick` en `sw.ts`) y bandeja para avisos, suspensión, reanudación, servicio extraordinario, tarifas y horario; notificaciones de operación del admin (insignia en «Operación», campana y cuadro en taquilla, `GET /api/admin/notificaciones`); `VAPID_SUBJECT` mal escrito ya no impide arrancar la app; E2E `notificaciones-admin.spec.ts` y tarifa en `notificaciones.spec.ts` |
 | 2026-12-08 | Omar (con Claude y Antigravity) | Push también al terminar el servicio extraordinario (antes solo bandeja) y para notificaciones personales creadas en transacciones: recarga en línea (webhook sin exponer datos), reembolsos por salida cancelada, incidentes y boleto cancelado en taquilla con reembolso a saldo (nueva notificación `BOARDING_CANCELLED_REFUND`); los casos de uso devuelven las notificaciones creadas y `createPushPersonalNotifications` las envía con `after()` |
+| 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 1: QR «Lancha \| Transbordador» con «Voy a pie» en transbordador, confirmación de abordaje que no aparecía tras un viaje terminado, bicicletas sin placas (`requires_plate`, migración `20261209120000_bicicleta_sin_placas`) y `ScrollTable` en tablas del superadmin; E2E «la bicicleta se registra sin placas» |
 
 ## Registro de errores y soluciones
 
@@ -557,6 +565,8 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-08 | `service-requests.test.ts` (integración) fallaba a veces en la suite completa | Al aceptar, el cambio se aplicaba a **todos** los muelles de la base, que otras pruebas crean y borran en paralelo; y la segunda prueba dependía del servicio extraordinario de la primera | Aceptar una solicitud aplica solo a los dos muelles de la solicitud; la prueba concurrente suspende o reanuda según el estado actual |
 | 2026-12-08 | E2E de notificación de tarifa: el pasajero seguía en `/login` al abrir su bandeja | La prueba navegaba antes de que terminara el inicio de sesión | Esperar `toHaveURL(/\/pasajero/)` después de `login()` antes de `page.goto` |
 | 2026-12-08 | Una salida en fila no aparecía en «Muelles ahora» | La embarcación de la prueba estaba `SEIZED` y la fila solo muestra embarcaciones `ACTIVE` (comportamiento correcto) | Al probar a mano, usar una embarcación activa |
+| 2026-12-09 | El pasajero no veía «¡Listo, abordaste!» al abordar el transbordador después de un viaje en lancha | `shouldPollPassengerBoarding` dejaba de consultar si el último viaje estaba terminado o cancelado (sigue visible 30 min), así que nunca detectaba el abordaje nuevo | `passengerBoardingPollMs`: siempre se consulta mientras la pantalla está visible (4 s en el QR, 10 s en el inicio tras un viaje terminado) |
+| 2026-12-09 | E2E: `Unknown field requiresPlate` en `/pasajero/vehiculos` | El `next dev` seguía con el cliente de Prisma anterior a la migración | Detener el servidor, borrar `.next` y volver a levantarlo tras `prisma generate` |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 
 ## Datos pendientes de confirmar en campo

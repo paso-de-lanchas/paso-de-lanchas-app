@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { createListVessels } from "@/application/fleet/list-vessels";
 import type { VesselActiveDepartureStatus } from "@/application/fleet/vessel-ports";
 import { VesselIcon } from "@/components/fleet/vessel-icon";
+import { ScrollTable } from "@/components/ui/scroll-table";
 import {
   SkeletonCard,
   SkeletonHeader,
@@ -207,126 +208,130 @@ async function FlotaContent({ searchParams }: FlotaPageProps) {
       ) : (
         <section
           aria-label="Lista de embarcaciones"
-          className="border-line overflow-x-auto rounded-2xl border bg-white shadow-xs"
+          className="border-line overflow-hidden rounded-2xl border bg-white shadow-xs"
         >
-          <table className="w-full min-w-[820px] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-line bg-surface/70 text-ink-muted border-b text-xs font-bold uppercase">
-                <th className="px-4 py-3">Embarcación</th>
-                <th className="px-4 py-3">Tipo y color</th>
-                <th className="px-4 py-3">Capacidad</th>
-                <th className="px-4 py-3">Chofer y operación</th>
-                <th className="px-4 py-3">Estado</th>
-                <th className="px-4 py-3 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-line divide-y">
-              {vessels.map((vessel) => {
-                const swatch = vehicleColorFromName(vessel.color ?? "") ?? DEFAULT_VEHICLE_COLOR;
-                const opBadge = vessel.activeDepartureStatus
-                  ? OPERATION_BADGE[vessel.activeDepartureStatus]
-                  : null;
-                const drivers = vessel.assignedDrivers ?? [];
-                const photoSrc = resolveDisplayPhotoSrc(
-                  vessel.photoUrl,
-                  `/api/superadmin/flota/${vessel.id}/foto`,
-                );
+          <ScrollTable label="Tabla de embarcaciones">
+            <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-line bg-surface text-ink-muted border-b text-xs font-bold uppercase">
+                  <th className="px-4 py-3">Embarcación</th>
+                  <th className="px-4 py-3">Tipo y color</th>
+                  <th className="px-4 py-3">Capacidad</th>
+                  <th className="px-4 py-3">Chofer y operación</th>
+                  <th className="px-4 py-3">Estado</th>
+                  <th className="px-4 py-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-line divide-y">
+                {vessels.map((vessel) => {
+                  const swatch = vehicleColorFromName(vessel.color ?? "") ?? DEFAULT_VEHICLE_COLOR;
+                  const opBadge = vessel.activeDepartureStatus
+                    ? OPERATION_BADGE[vessel.activeDepartureStatus]
+                    : null;
+                  const drivers = vessel.assignedDrivers ?? [];
+                  const photoSrc = resolveDisplayPhotoSrc(
+                    vessel.photoUrl,
+                    `/api/superadmin/flota/${vessel.id}/foto`,
+                  );
 
-                return (
-                  <tr key={vessel.id} className="hover:bg-surface/40">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        {photoSrc ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={photoSrc}
-                            alt={vessel.name}
-                            className="border-line size-10 shrink-0 rounded-xl border object-cover"
-                          />
-                        ) : (
-                          <VesselIcon
-                            kind={vessel.kind}
-                            color={vessel.color}
-                            size="sm"
-                            variant="badge"
-                          />
-                        )}
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="bg-surface text-ink border-line rounded-md border px-1.5 py-0.5 font-mono text-xs font-bold">
-                              {vessel.code}
-                            </span>
-                            <span className="text-ink truncate font-bold">{vessel.name}</span>
+                  return (
+                    <tr key={vessel.id} className="hover:bg-surface/40">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          {photoSrc ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={photoSrc}
+                              alt={vessel.name}
+                              className="border-line size-10 shrink-0 rounded-xl border object-cover"
+                            />
+                          ) : (
+                            <VesselIcon
+                              kind={vessel.kind}
+                              color={vessel.color}
+                              size="sm"
+                              variant="badge"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="bg-surface text-ink border-line rounded-md border px-1.5 py-0.5 font-mono text-xs font-bold">
+                                {vessel.code}
+                              </span>
+                              <span className="text-ink truncate font-bold">{vessel.name}</span>
+                            </div>
+                            <p className="text-ink-muted mt-0.5 font-mono text-xs">
+                              Matrícula {vessel.registration}
+                            </p>
                           </div>
-                          <p className="text-ink-muted mt-0.5 font-mono text-xs">
-                            Matrícula {vessel.registration}
-                          </p>
                         </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="text-ink font-semibold">{KIND_LABELS[vessel.kind]}</p>
-                      <div className="text-ink-muted mt-0.5 flex items-center gap-1.5 text-xs">
-                        <span
-                          aria-hidden="true"
-                          className="border-line-strong inline-block size-3 shrink-0 rounded-full border"
-                          style={{ backgroundColor: swatch.hex }}
-                        />
-                        <span>{vessel.color?.trim() || "Sin color"}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">
-                      <p className="text-ink font-semibold">{vessel.passengerCapacity} pasajeros</p>
-                      {vessel.kind === "FERRY" && vessel.vehicleCapacities.length > 0 ? (
-                        <p className="text-ink-muted mt-0.5 text-xs">
-                          {vessel.vehicleCapacities
-                            .filter((vc) => vc.capacity > 0)
-                            .map((vc) => `${vc.label}: ${vc.capacity}`)
-                            .join(" · ") || "Sin vehículos configurados"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="text-ink font-semibold">{KIND_LABELS[vessel.kind]}</p>
+                        <div className="text-ink-muted mt-0.5 flex items-center gap-1.5 text-xs">
+                          <span
+                            aria-hidden="true"
+                            className="border-line-strong inline-block size-3 shrink-0 rounded-full border"
+                            style={{ backgroundColor: swatch.hex }}
+                          />
+                          <span>{vessel.color?.trim() || "Sin color"}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 tabular-nums">
+                        <p className="text-ink font-semibold">
+                          {vessel.passengerCapacity} pasajeros
                         </p>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="text-ink text-xs font-semibold">
-                        {drivers.length > 0
-                          ? drivers.map((d) => d.fullName).join(", ")
-                          : "Sin chofer asignado"}
-                      </p>
-                      {vessel.inUseByName ? (
-                        <span className="bg-brand/10 text-brand mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold">
-                          En uso por {vessel.inUseByName}
-                        </span>
-                      ) : null}
-                      {opBadge ? (
+                        {vessel.kind === "FERRY" && vessel.vehicleCapacities.length > 0 ? (
+                          <p className="text-ink-muted mt-0.5 text-xs">
+                            {vessel.vehicleCapacities
+                              .filter((vc) => vc.capacity > 0)
+                              .map((vc) => `${vc.label}: ${vc.capacity}`)
+                              .join(" · ") || "Sin vehículos configurados"}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="text-ink text-xs font-semibold">
+                          {drivers.length > 0
+                            ? drivers.map((d) => d.fullName).join(", ")
+                            : "Sin chofer asignado"}
+                        </p>
+                        {vessel.inUseByName ? (
+                          <span className="bg-brand/10 text-brand mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold">
+                            En uso por {vessel.inUseByName}
+                          </span>
+                        ) : null}
+                        {opBadge ? (
+                          <span
+                            className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${opBadge.style}`}
+                          >
+                            {opBadge.label}
+                          </span>
+                        ) : (
+                          <span className="text-ink-muted mt-0.5 block text-xs">En espera</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
                         <span
-                          className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${opBadge.style}`}
+                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap ${STATUS_STYLES[vessel.status]}`}
                         >
-                          {opBadge.label}
+                          {STATUS_LABELS[vessel.status]}
                         </span>
-                      ) : (
-                        <span className="text-ink-muted mt-0.5 block text-xs">En espera</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap ${STATUS_STYLES[vessel.status]}`}
-                      >
-                        {STATUS_LABELS[vessel.status]}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Link
-                        href={`/superadmin/flota/${vessel.id}`}
-                        className="border-line-strong text-brand hover:bg-surface inline-flex min-h-9 items-center rounded-xl border bg-white px-3 text-xs font-bold whitespace-nowrap"
-                      >
-                        Gestionar
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Link
+                          href={`/superadmin/flota/${vessel.id}`}
+                          className="border-line-strong text-brand hover:bg-surface inline-flex min-h-9 items-center rounded-xl border bg-white px-3 text-xs font-bold whitespace-nowrap"
+                        >
+                          Gestionar
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </ScrollTable>
         </section>
       )}
     </div>

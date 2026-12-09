@@ -67,13 +67,14 @@ export function VehicleForm({
   const [plate, setPlate] = useState(initialValues?.plate ?? "");
   const [photoLoadFailed, setPhotoLoadFailed] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const { isValid, issues } = useFormValidation(
-    formRef,
-    `${selectedTypeId}|${brand}|${model}|${color}|${plate}`,
-  );
 
   const selectedType =
     vehicleTypes.find((type) => String(type.id) === selectedTypeId) ?? vehicleTypes[0] ?? null;
+  const requiresPlate = selectedType?.requiresPlate ?? true;
+  const { isValid, issues } = useFormValidation(
+    formRef,
+    `${selectedTypeId}|${requiresPlate}|${brand}|${model}|${color}|${plate}`,
+  );
   const selectedKind = vehicleKindFromTypeName(selectedType?.name ?? "");
   const brandOptions = listBrands(selectedKind);
   const modelOptions = listModels(selectedKind, brand);
@@ -212,7 +213,7 @@ export function VehicleForm({
           <FieldError id="model-error" message={errors.model} />
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className={`flex flex-col gap-1.5 ${requiresPlate ? "" : "col-span-2"}`}>
           <label htmlFor="color" className={labelClass}>
             Color
           </label>
@@ -229,31 +230,35 @@ export function VehicleForm({
           <FieldError id="color-error" message={errors.color} />
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="plate" className={labelClass}>
-            Placas
-          </label>
-          <input
-            id="plate"
-            name="plate"
-            {...PLATE_INPUT_PROPS}
-            value={plate}
-            onChange={(event) => setPlate(event.target.value)}
-            placeholder="Ej. YXZ123A"
-            title="Solo letras, números y guiones (entre 3 y 10 caracteres)."
-            required
-            aria-invalid={!!errors.plate}
-            aria-describedby="plate-help plate-error"
-            className={`${inputClass} uppercase`}
-          />
-          <FieldError id="plate-error" message={errors.plate} />
-        </div>
+        {requiresPlate && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="plate" className={labelClass}>
+              Placas
+            </label>
+            <input
+              id="plate"
+              name="plate"
+              {...PLATE_INPUT_PROPS}
+              value={plate}
+              onChange={(event) => setPlate(event.target.value)}
+              placeholder="Ej. YXZ123A"
+              title="Solo letras, números y guiones (entre 3 y 10 caracteres)."
+              required
+              aria-invalid={!!errors.plate}
+              aria-describedby="plate-help plate-error"
+              className={`${inputClass} uppercase`}
+            />
+            <FieldError id="plate-error" message={errors.plate} />
+          </div>
+        )}
       </div>
 
-      <p id="plate-help" className="text-ink-muted -mt-1 text-xs leading-relaxed">
-        No puedes registrar dos vehículos con las mismas placas. Se guardan en mayúsculas y sin
-        espacios ni guiones.
-      </p>
+      {requiresPlate && (
+        <p id="plate-help" className="text-ink-muted -mt-1 text-xs leading-relaxed">
+          No puedes registrar dos vehículos con las mismas placas. Se guardan en mayúsculas y sin
+          espacios ni guiones.
+        </p>
+      )}
 
       <div className="flex flex-col gap-2">
         <label htmlFor="photo" className={labelClass}>

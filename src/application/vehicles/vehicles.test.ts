@@ -18,15 +18,17 @@ import type {
   VehicleFaresMap,
   VehicleRecord,
   VehicleRepository,
+  VehicleTypeInfo,
 } from "./ports";
 import { createRemoveVehicle } from "./remove-vehicle";
 import { createUpdateVehicle } from "./update-vehicle";
 
 class InMemoryVehicleRepository implements VehicleRepository {
   types: ActiveVehicleType[] = [
-    { id: 1, name: "Automóvil" },
-    { id: 2, name: "Motocicleta" },
-    { id: 3, name: "Camioneta" },
+    { id: 1, name: "Automóvil", requiresPlate: true },
+    { id: 2, name: "Motocicleta", requiresPlate: true },
+    { id: 3, name: "Camioneta", requiresPlate: true },
+    { id: 4, name: "Bicicleta", requiresPlate: false },
   ];
   inactiveTypeIds = new Set<number>([99]);
   records: VehicleRecord[] = [];
@@ -34,6 +36,14 @@ class InMemoryVehicleRepository implements VehicleRepository {
 
   async findActiveTypes(): Promise<ActiveVehicleType[]> {
     return [...this.types];
+  }
+
+  async findVehicleType(vehicleTypeId: number): Promise<VehicleTypeInfo | null> {
+    if (this.inactiveTypeIds.has(vehicleTypeId)) {
+      return { id: vehicleTypeId, name: "Inactivo", requiresPlate: true, active: false };
+    }
+    const found = this.types.find((t) => t.id === vehicleTypeId);
+    return found ? { ...found, active: true } : null;
   }
 
   async isActiveType(vehicleTypeId: number): Promise<boolean> {
@@ -54,9 +64,11 @@ class InMemoryVehicleRepository implements VehicleRepository {
   }
 
   async create(data: CreateVehicleData): Promise<VehicleRecord> {
-    const duplicate = this.records.some(
-      (r) => r.ownerId === data.ownerId && r.plate === data.plate,
-    );
+    const duplicate =
+      data.plate !== null &&
+      this.records.some(
+        (r) => r.ownerId === data.ownerId && r.deletedAt === null && r.plate === data.plate,
+      );
     if (duplicate) {
       throw new DomainError("DUPLICATE_PLATE", "Ya registraste un vehículo con esas placas.");
     }
@@ -87,9 +99,15 @@ class InMemoryVehicleRepository implements VehicleRepository {
     );
     if (!existing) return null;
 
-    const duplicate = this.records.some(
-      (r) => r.ownerId === ownerId && r.plate === data.plate && r.id !== vehicleId,
-    );
+    const duplicate =
+      data.plate !== null &&
+      this.records.some(
+        (r) =>
+          r.ownerId === ownerId &&
+          r.deletedAt === null &&
+          r.plate === data.plate &&
+          r.id !== vehicleId,
+      );
     if (duplicate) {
       throw new DomainError("DUPLICATE_PLATE", "Ya registraste un vehículo con esas placas.");
     }
@@ -190,7 +208,7 @@ describe("vehicles application use cases", () => {
     });
     const listTypes = createListActiveVehicleTypes({ vehicles: repo });
 
-    expect(await listTypes()).toHaveLength(3);
+    expect(await listTypes()).toHaveLength(4);
 
     const v1 = await addVehicle("user-1", {
       vehicleTypeId: 1,
@@ -268,5 +286,63 @@ describe("vehicles application use cases", () => {
 
     const fetched = await getMyVehicle("user-1", v1.id);
     expect(fetched.fareCents).toBe(2000);
+  });
+
+  it("permite bicicletas sin placas, ignora texto en placas y limpia/exige placas al cambiar de tipo", async () => {
+    const repo = new InMemoryVehicleRepository();
+    const addVehicle = createAddVehicle({ vehicles: repo });
+    const updateVehicle = createUpdateVehicle({ vehicles: repo });
+
+    // Bicicleta sin placas y otra con texto en placas (se ignora y guarda null; no chocan entre sí).
+    const bike1 = await addVehicle("user-1", {
+      vehicleTypeId: 4,
+      brand: "Benotto",
+      model: "Urbana",
+      color: "Azul",
+    });
+    expect(bike1.plate).toBeNull();
+    expect(bike1.vehicleTypeName).toBe("Bicicleta");
+
+    const bike2 = await addVehicle("user-1", {
+      vehicleTypeId: 4,
+      brand: "Trek",
+      model: "FX",
+      color: "Negro",
+      plate: "BICI123",
+    });
+    expect(bike2.plate).toBeNull();
+
+    // Cambiar de Bicicleta a Automóvil exige placas.
+    await expect(
+      updateVehicle("user-1", bike1.id, {
+        vehicleTypeId: 1,
+        brand: "Nissan",
+        model: "Versa",
+        color: "Blanco",
+        plate: "",
+      }),
+    ).rejects.toMatchObject({
+      fieldErrors: { plate: "Las placas son obligatorias." },
+    });
+
+    // Con placas válidas, el cambio de Bicicleta a Automóvil funciona.
+    const nowCar = await updateVehicle("user-1", bike1.id, {
+      vehicleTypeId: 1,
+      brand: "Nissan",
+      model: "Versa",
+      color: "Blanco",
+      plate: "abc-1234",
+    });
+    expect(nowCar.plate).toBe("ABC1234");
+
+    // Cambiar de Automóvil a Bicicleta limpia las placas a null.
+    const backToBike = await updateVehicle("user-1", bike1.id, {
+      vehicleTypeId: 4,
+      brand: "Benotto",
+      model: "Urbana",
+      color: "Azul",
+      plate: "ABC1234",
+    });
+    expect(backToBike.plate).toBeNull();
   });
 });

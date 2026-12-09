@@ -51,8 +51,18 @@ export function isRecentlyFinishedTrip(arrivedAt: Date | null, now: Date = new D
   return elapsedMs >= -60_000 && elapsedMs <= FINISHED_TRIP_VISIBILITY_MS;
 }
 
-/** Decide si el cliente debe seguir consultando `/api/pasajero/abordaje` cada 5 s. */
-export function shouldPollPassengerBoarding(status: PassengerDepartureStatus | null): boolean {
-  if (status === null) return true;
-  return status !== "FINISHED" && status !== "CANCELLED";
+export type PassengerBoardingPollScreen = "qr" | "home";
+
+/**
+ * Intervalo en milisegundos para consultar `/api/pasajero/abordaje`.
+ * Siempre se mantiene activo mientras la pantalla esté visible y con conexión para detectar
+ * nuevos abordajes incluso después de que un viaje anterior haya terminado o sido cancelado.
+ */
+export function passengerBoardingPollMs(
+  status: PassengerDepartureStatus | null,
+  screen: PassengerBoardingPollScreen,
+): number {
+  if (screen === "qr") return 4_000;
+  if (status === "FINISHED" || status === "CANCELLED") return 10_000;
+  return 5_000;
 }

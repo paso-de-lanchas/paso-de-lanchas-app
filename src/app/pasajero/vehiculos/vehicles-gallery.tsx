@@ -20,7 +20,7 @@ export interface VehicleCardView {
   brand: string;
   model: string;
   color: string;
-  plate: string;
+  plate: string | null;
   formattedFare: string | null;
   hasPhoto?: boolean;
 }
@@ -63,8 +63,15 @@ function VehicleCard({ vehicle }: { vehicle: VehicleCardView }) {
         <div className="min-w-0 flex-1">
           <p className="text-ink truncate text-base leading-snug font-bold">{displayName}</p>
           <p className="text-ink-muted mt-0.5 text-[13px]">
-            {vehicle.vehicleTypeName} · placas{" "}
-            <span className="text-ink font-mono font-bold">{vehicle.plate}</span>
+            {vehicle.vehicleTypeName}
+            {vehicle.plate ? (
+              <>
+                {" "}
+                · placas <span className="text-ink font-mono font-bold">{vehicle.plate}</span>
+              </>
+            ) : (
+              " · Sin placas"
+            )}
           </p>
           {vehicle.formattedFare && (
             <p className="text-brand-accent mt-0.5 text-xs font-bold tabular-nums">
@@ -100,8 +107,16 @@ function VehicleCard({ vehicle }: { vehicle: VehicleCardView }) {
           className="appear border-danger-ink/20 bg-danger-bg/60 flex flex-col gap-2.5 rounded-xl border p-3"
         >
           <p className="text-danger-ink text-xs leading-relaxed font-semibold">
-            ¿Eliminar el vehículo con placas <span className="font-mono">{vehicle.plate}</span>? Tus
-            abordajes anteriores conservarán su historial.
+            {vehicle.plate ? (
+              <>
+                ¿Eliminar el vehículo con placas <span className="font-mono">{vehicle.plate}</span>?
+              </>
+            ) : (
+              <>
+                ¿Eliminar {vehicle.brand} {vehicle.model}?
+              </>
+            )}{" "}
+            Tus abordajes anteriores conservarán su historial.
           </p>
           <FormAlert message={deleteState.error} />
           <div className="flex gap-2">

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { createListCurrentFares } from "@/application/fares/list-current-fares";
 import { createListFareHistory } from "@/application/fares/list-fare-history";
+import { ScrollTable } from "@/components/ui/scroll-table";
 import {
   SkeletonCard,
   SkeletonHeader,
@@ -205,10 +206,10 @@ async function FaresContent() {
         <h2 className="font-heading text-ink text-xl font-bold" id="fare-history-heading">
           Historial de tarifas
         </h2>
-        <div className="overflow-x-auto">
+        <ScrollTable label="Historial de tarifas">
           <table className="w-full min-w-[680px] border-collapse text-left text-sm">
             <thead>
-              <tr className="border-line bg-surface/70 text-ink-muted border-b text-xs font-bold uppercase">
+              <tr className="border-line bg-surface text-ink-muted border-b text-xs font-bold uppercase">
                 <th className="px-3 py-2.5">Tarifa</th>
                 <th className="px-3 py-2.5 text-right">Monto</th>
                 <th className="px-3 py-2.5">Vigente desde</th>
@@ -264,7 +265,7 @@ async function FaresContent() {
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       </section>
     </div>
   );

@@ -47,6 +47,9 @@ async function QrContent() {
     boatFares.find((fare) => fare.category === passengerCategory) ??
     boatFares.find((fare) => fare.category === "GENERAL") ??
     null;
+  const ferryPedestrianFare =
+    currentFares.find((fare) => fare.vesselKind === "FERRY" && fare.category === "PEDESTRIAN") ??
+    null;
 
   return (
     <QrScreen
@@ -54,6 +57,7 @@ async function QrContent() {
       passengerName={user.fullName}
       passengerCategory={passengerCategory}
       boatFareCents={matchingBoatFare ? matchingBoatFare.amount.cents : null}
+      ferryPedestrianFareCents={ferryPedestrianFare ? ferryPedestrianFare.amount.cents : null}
       initialBoarding={initialBoarding}
     />
   );

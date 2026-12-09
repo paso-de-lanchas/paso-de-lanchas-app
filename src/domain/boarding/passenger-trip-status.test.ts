@@ -6,7 +6,7 @@ import {
   formatTripDurationLabel,
   isRecentlyFinishedTrip,
   mapDepartureStatusToPassengerPhase,
-  shouldPollPassengerBoarding,
+  passengerBoardingPollMs,
 } from "./passenger-trip-status";
 
 describe("passenger trip status domain rules", () => {
@@ -30,7 +30,7 @@ describe("passenger trip status domain rules", () => {
     expect(formatTripDurationLabel(null)).toBe("Cruce completado");
   });
 
-  it("muestra viajes terminados durante 30 minutos tras arrivedAt y detiene el polling al terminar", () => {
+  it("muestra viajes terminados durante 30 minutos tras arrivedAt y sigue consultando para detectar el siguiente abordaje", () => {
     const now = new Date("2026-12-06T18:30:00Z");
     const fiveMinAgo = new Date(now.getTime() - 5 * 60_000);
     const thirtyOneMinAgo = new Date(now.getTime() - FINISHED_TRIP_VISIBILITY_MS - 60_000);
@@ -39,10 +39,17 @@ describe("passenger trip status domain rules", () => {
     expect(isRecentlyFinishedTrip(thirtyOneMinAgo, now)).toBe(false);
     expect(isRecentlyFinishedTrip(null, now)).toBe(false);
 
-    expect(shouldPollPassengerBoarding("BOARDING")).toBe(true);
-    expect(shouldPollPassengerBoarding("BOARDING_CLOSED")).toBe(true);
-    expect(shouldPollPassengerBoarding("IN_TRANSIT")).toBe(true);
-    expect(shouldPollPassengerBoarding("FINISHED")).toBe(false);
-    expect(shouldPollPassengerBoarding("CANCELLED")).toBe(false);
+    expect(passengerBoardingPollMs(null, "qr")).toBe(4_000);
+    expect(passengerBoardingPollMs("BOARDING", "qr")).toBe(4_000);
+    expect(passengerBoardingPollMs("IN_TRANSIT", "qr")).toBe(4_000);
+    expect(passengerBoardingPollMs("FINISHED", "qr")).toBe(4_000);
+    expect(passengerBoardingPollMs("CANCELLED", "qr")).toBe(4_000);
+
+    expect(passengerBoardingPollMs(null, "home")).toBe(5_000);
+    expect(passengerBoardingPollMs("BOARDING", "home")).toBe(5_000);
+    expect(passengerBoardingPollMs("BOARDING_CLOSED", "home")).toBe(5_000);
+    expect(passengerBoardingPollMs("IN_TRANSIT", "home")).toBe(5_000);
+    expect(passengerBoardingPollMs("FINISHED", "home")).toBe(10_000);
+    expect(passengerBoardingPollMs("CANCELLED", "home")).toBe(10_000);
   });
 });

@@ -37,3 +37,24 @@ test("la placa conserva cada letra y el botón explica qué falta", async ({ pag
   await submit.click();
   await expect(page.getByText(plate)).toBeVisible();
 });
+
+test("la bicicleta se registra sin placas", async ({ page }) => {
+  await page.goto("/login");
+  await login(page, "pasajero@pasolanchas.test");
+  await expect(page).toHaveURL(/\/pasajero$/);
+  await page.goto("/pasajero/vehiculos");
+  await page.getByRole("button", { name: "Agregar vehículo" }).click();
+
+  await page.getByRole("button", { name: "Bicicleta" }).click();
+  await expect(page.getByRole("textbox", { name: "Placas" })).toHaveCount(0);
+
+  const model = `Ruta ${Date.now().toString(36).slice(-4).toUpperCase()}`;
+  await page.getByLabel("Marca").fill("Benotto");
+  await page.getByLabel("Modelo").fill(model);
+  await page.getByLabel("Color").selectOption("Azul");
+
+  const submit = page.getByRole("button", { name: "Guardar vehículo" });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByText(model).first()).toBeVisible();
+});

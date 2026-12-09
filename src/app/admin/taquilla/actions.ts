@@ -28,7 +28,7 @@ import { assertRole } from "@/lib/auth/require-role";
 
 export interface VehicleChoice {
   id: string;
-  plate: string;
+  plate: string | null;
   color?: string | null;
   description: string;
   vehicleTypeName: string;

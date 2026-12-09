@@ -80,8 +80,8 @@ async function main() {
   for (const item of VEHICLE_TYPES_CATALOG) {
     const vt = await prisma.vehicleType.upsert({
       where: { name: item.name },
-      update: { space: item.space },
-      create: { name: item.name, space: item.space },
+      update: { space: item.space, requiresPlate: item.requiresPlate },
+      create: { name: item.name, space: item.space, requiresPlate: item.requiresPlate },
     });
     vehicleTypes.set(item.name, vt.id);
   }

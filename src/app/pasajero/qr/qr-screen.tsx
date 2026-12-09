@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleCheck, WifiOff } from "lucide-react";
+import { Check, CircleCheck, User, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +9,7 @@ import type { PassengerBoardingView } from "@/application/boarding/boarding-quer
 import { SkeletonQr } from "@/components/ui/skeleton";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { buildQrPayload, timeStepAt } from "@/domain/qr/qr-payload";
-import { shouldPollPassengerBoarding } from "@/domain/boarding/passenger-trip-status";
+import { passengerBoardingPollMs } from "@/domain/boarding/passenger-trip-status";
 import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
 import { bodyStyleFor } from "@/domain/vehicles/vehicle-catalog";
 import { codeForTimeStep } from "@/infrastructure/qr/totp";
@@ -32,8 +32,6 @@ import { PassengerPageHeader } from "../passenger-page-header";
 import { BoardedConfirmation } from "./boarded-confirmation";
 
 type Status = "loading" | "ready" | "offline" | "error";
-
-const BOARDING_POLL_MS = 5_000;
 
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
@@ -79,6 +77,7 @@ export interface QrScreenProps {
   passengerName: string;
   passengerCategory: PassengerCategory;
   boatFareCents: number | null;
+  ferryPedestrianFareCents?: number | null;
   initialBoarding: PassengerBoardingView | null;
 }
 
@@ -87,6 +86,7 @@ export function QrScreen({
   passengerName,
   passengerCategory,
   boatFareCents,
+  ferryPedestrianFareCents = null,
   initialBoarding,
 }: QrScreenProps) {
   const [status, setStatus] = useState<Status>("loading");
@@ -96,7 +96,7 @@ export function QrScreen({
   const [attempt, setAttempt] = useState(0); // subirlo vuelve a intentar
   const [isOffline, setIsOffline] = useState(false);
 
-  const [travelMode, setTravelMode] = useState<TravelMode>("PEDESTRIAN");
+  const [travelMode, setTravelMode] = useState<TravelMode>("BOAT");
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [vehicles, setVehicles] = useState<StoredQrVehicle[]>([]);
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
@@ -105,6 +105,9 @@ export function QrScreen({
     passengerCategory,
   );
   const [displayBoatFareCents, setDisplayBoatFareCents] = useState<number | null>(boatFareCents);
+  const [displayFerryPedestrianFareCents, setDisplayFerryPedestrianFareCents] = useState<
+    number | null
+  >(ferryPedestrianFareCents);
 
   // Estado del abordaje en vivo (Tarea 3)
   const initialBoardingIdRef = useRef<string | null>(initialBoarding?.boardingId ?? null);
@@ -200,6 +203,13 @@ export function QrScreen({
         if (boatFareCents === null && cachedMeta.boatFareCents !== null) {
           setDisplayBoatFareCents(cachedMeta.boatFareCents);
         }
+        if (
+          ferryPedestrianFareCents === null &&
+          cachedMeta.ferryPedestrianFareCents !== undefined &&
+          cachedMeta.ferryPedestrianFareCents !== null
+        ) {
+          setDisplayFerryPedestrianFareCents(cachedMeta.ferryPedestrianFareCents);
+        }
       }
 
       let latestVehicles = cachedVehicles;
@@ -221,29 +231,32 @@ export function QrScreen({
       if (cancelled) return;
       setVehiclesLoaded(true);
 
-      if (latestVehicles.length > 0) {
-        setSelectedVehicleId((current) =>
-          current && latestVehicles.some((v) => v.id === current) ? current : latestVehicles[0].id,
-        );
-      }
+      setSelectedVehicleId((current) =>
+        current && latestVehicles.some((v) => v.id === current) ? current : null,
+      );
+
+      const resolvedFerryPedestrianFareCents =
+        ferryPedestrianFareCents ?? cachedMeta?.ferryPedestrianFareCents ?? null;
 
       await setStoredQrMeta(userId, {
         fullName: passengerName || cachedMeta?.fullName || "",
         category: passengerCategory,
         boatFareCents: boatFareCents ?? cachedMeta?.boatFareCents ?? null,
+        ferryPedestrianFareCents: resolvedFerryPedestrianFareCents,
         vehicles: latestVehicles,
       });
       if (!cancelled) {
         setDisplayName(passengerName || cachedMeta?.fullName || "");
         setDisplayCategory(passengerCategory);
         setDisplayBoatFareCents(boatFareCents ?? cachedMeta?.boatFareCents ?? null);
+        setDisplayFerryPedestrianFareCents(resolvedFerryPedestrianFareCents);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [userId, passengerName, passengerCategory, boatFareCents]);
+  }, [userId, passengerName, passengerCategory, boatFareCents, ferryPedestrianFareCents]);
 
   // 3) Calcular el código TOTP cada segundo (sin internet): solo recalcula al cambiar de ventana.
   useEffect(() => {
@@ -281,13 +294,13 @@ export function QrScreen({
     };
   }, [status, confirmedBoarding, viewingExistingDetail]);
 
-  // 5) Consultar cada 5 s mientras el viaje no esté terminado; al terminar, deja de consultar.
+  // 5) Consultar periódicamente mientras la pantalla esté visible y con red para detectar
+  // abordajes nuevos incluso si el viaje anterior ya terminó o fue cancelado.
   const activeBoardingStatus =
     confirmedBoarding?.departureStatus ?? existingBoarding?.departureStatus ?? null;
-  const keepPollingBoarding = shouldPollPassengerBoarding(activeBoardingStatus);
+  const pollMs = passengerBoardingPollMs(activeBoardingStatus, "qr");
 
   useEffect(() => {
-    if (!keepPollingBoarding) return;
     let active = true;
 
     async function pollBoarding() {
@@ -322,12 +335,12 @@ export function QrScreen({
       }
     }
 
-    const id = setInterval(() => void pollBoarding(), BOARDING_POLL_MS);
+    const id = setInterval(() => void pollBoarding(), pollMs);
     return () => {
       active = false;
       clearInterval(id);
     };
-  }, [keepPollingBoarding]);
+  }, [pollMs]);
 
   function handleDismissFinished(boardingId: string) {
     dismissFinishedBoardingId(userId, boardingId);
@@ -369,9 +382,11 @@ export function QrScreen({
     );
   }
 
-  const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? vehicles[0] ?? null;
+  const selectedVehicle = selectedVehicleId
+    ? (vehicles.find((v) => v.id === selectedVehicleId) ?? null)
+    : null;
   const activeVehicleId =
-    travelMode === "VEHICLE" && selectedVehicle ? selectedVehicle.id : undefined;
+    travelMode === "FERRY" && selectedVehicle ? selectedVehicle.id : undefined;
 
   const payload =
     credential && totp
@@ -396,27 +411,32 @@ export function QrScreen({
     : displayName;
 
   const fareLine =
-    travelMode === "VEHICLE" && selectedVehicle
-      ? selectedVehicle.fareCents !== null
-        ? `Transbordador · ${selectedVehicle.vehicleTypeName} · ${currency.format(selectedVehicle.fareCents / 100)}`
-        : `Transbordador · ${selectedVehicle.vehicleTypeName}`
+    travelMode === "FERRY"
+      ? selectedVehicle
+        ? selectedVehicle.fareCents !== null
+          ? `Transbordador · ${selectedVehicle.vehicleTypeName} · ${currency.format(selectedVehicle.fareCents / 100)}`
+          : `Transbordador · ${selectedVehicle.vehicleTypeName}`
+        : displayFerryPedestrianFareCents !== null
+          ? `Transbordador · Peatón · ${currency.format(displayFerryPedestrianFareCents / 100)}`
+          : "Transbordador · Peatón"
       : displayBoatFareCents !== null
         ? `Lancha · ${FARE_LABEL_BY_CATEGORY[displayCategory ?? "GENERAL"]} ${currency.format(displayBoatFareCents / 100)}`
         : `Lancha · ${FARE_LABEL_BY_CATEGORY[displayCategory ?? "GENERAL"]}`;
 
   function handleSelectMode(nextMode: TravelMode) {
     setTravelMode(nextMode);
-    const nextVehicleId =
-      nextMode === "VEHICLE" ? (selectedVehicle?.id ?? selectedVehicleId) : selectedVehicleId;
-    if (nextMode === "VEHICLE" && nextVehicleId && nextVehicleId !== selectedVehicleId) {
-      setSelectedVehicleId(nextVehicleId);
-    }
-    void setStoredQrPrefs(userId, { mode: nextMode, vehicleId: nextVehicleId });
+    void setStoredQrPrefs(userId, { mode: nextMode, vehicleId: selectedVehicleId });
+  }
+
+  function handleSelectOnFoot() {
+    setSelectedVehicleId(null);
+    void setStoredQrPrefs(userId, { mode: "FERRY", vehicleId: null });
   }
 
   function handleSelectVehicle(vehicleId: string) {
-    setSelectedVehicleId(vehicleId);
-    void setStoredQrPrefs(userId, { mode: "VEHICLE", vehicleId });
+    const nextVehicleId = selectedVehicleId === vehicleId ? null : vehicleId;
+    setSelectedVehicleId(nextVehicleId);
+    void setStoredQrPrefs(userId, { mode: "FERRY", vehicleId: nextVehicleId });
   }
 
   const showExistingBanner =
@@ -471,104 +491,136 @@ export function QrScreen({
       >
         <button
           type="button"
-          aria-pressed={travelMode === "PEDESTRIAN"}
-          onClick={() => handleSelectMode("PEDESTRIAN")}
+          aria-pressed={travelMode === "BOAT"}
+          onClick={() => handleSelectMode("BOAT")}
           className={
             "pressable focus-visible:ring-brand-accent/40 min-h-11 cursor-pointer touch-manipulation rounded-[10px] px-2.5 text-[15px] font-bold transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 " +
-            (travelMode === "PEDESTRIAN"
+            (travelMode === "BOAT"
               ? "text-brand bg-white shadow-[0_1px_3px_rgb(15_36_51/0.14)]"
               : "text-ink-muted bg-transparent")
           }
         >
-          Peatón (lancha)
+          Lancha
         </button>
         <button
           type="button"
-          aria-pressed={travelMode === "VEHICLE"}
-          onClick={() => handleSelectMode("VEHICLE")}
+          aria-pressed={travelMode === "FERRY"}
+          onClick={() => handleSelectMode("FERRY")}
           className={
             "pressable focus-visible:ring-brand-accent/40 min-h-11 cursor-pointer touch-manipulation rounded-[10px] px-2.5 text-[15px] font-bold transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 " +
-            (travelMode === "VEHICLE"
+            (travelMode === "FERRY"
               ? "text-brand bg-white shadow-[0_1px_3px_rgb(15_36_51/0.14)]"
               : "text-ink-muted bg-transparent")
           }
         >
-          Con vehículo
+          Transbordador
         </button>
       </div>
 
-      {/* Lista de vehículos cuando elige "Con vehículo" */}
-      {travelMode === "VEHICLE" && (
-        <section aria-label="Elige tu vehículo" className="flex flex-col gap-2">
+      {/* Opciones cuando elige "Transbordador": a pie o con vehículo */}
+      {travelMode === "FERRY" && (
+        <section aria-label="Elige cómo cruzas en el transbordador" className="flex flex-col gap-2">
           <p className="text-ink-muted text-sm">
-            Elige el vehículo con el que cruzas en el transbordador. Este QR con vehículo es solo
-            para el transbordador; si vas en lancha, cambia a «Peatón (lancha)».
+            Elige tu vehículo o «Voy a pie». Este QR es para el transbordador.
           </p>
 
-          {vehicles.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              {vehicles.map((vehicle) => {
-                const isSelected = selectedVehicle?.id === vehicle.id;
-                return (
-                  <button
-                    key={vehicle.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => handleSelectVehicle(vehicle.id)}
-                    className={
-                      "pressable focus-visible:ring-brand-accent/40 flex min-h-14 w-full cursor-pointer touch-manipulation items-center justify-between gap-3 rounded-[14px] bg-white px-3.5 py-2.5 text-left transition-[border-color,background-color] duration-150 outline-none focus-visible:ring-4 " +
-                      (isSelected
-                        ? "border-brand-accent border-2 bg-[#f7fbfc]"
-                        : "border-line hover:border-brand/40 border")
-                    }
-                  >
-                    <span className="flex min-w-0 items-center gap-3">
-                      <VehicleIcon
-                        typeName={vehicle.vehicleTypeName}
-                        color={vehicle.color}
-                        bodyStyle={bodyStyleFor({
-                          kind: vehicleKindFromTypeName(vehicle.vehicleTypeName),
-                          brand: vehicle.brand,
-                          model: vehicle.model,
-                        })}
-                        variant="badge"
-                        size="md"
-                      />
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-ink truncate text-[15px] font-bold">
-                          {vehicle.brand} {vehicle.model} · {vehicle.color}
-                        </span>
-                        <span className="text-ink-muted text-[13px]">
-                          {vehicle.vehicleTypeName} · {vehicle.plate}
-                        </span>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              aria-pressed={selectedVehicle === null}
+              onClick={handleSelectOnFoot}
+              className={
+                "pressable focus-visible:ring-brand-accent/40 flex min-h-14 w-full cursor-pointer touch-manipulation items-center justify-between gap-3 rounded-[14px] bg-white px-3.5 py-2.5 text-left transition-[border-color,background-color] duration-150 outline-none focus-visible:ring-4 " +
+                (selectedVehicle === null
+                  ? "border-brand-accent border-2 bg-[#f7fbfc]"
+                  : "border-line hover:border-brand/40 border")
+              }
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="border-line bg-surface text-brand flex size-12 shrink-0 items-center justify-center rounded-xl border"
+                >
+                  <User className="size-6" />
+                </span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-ink truncate text-[15px] font-bold">
+                    Voy a pie (sin vehículo)
+                  </span>
+                  <span className="text-ink-muted text-[13px]">
+                    {displayFerryPedestrianFareCents !== null
+                      ? `Peatón · ${currency.format(displayFerryPedestrianFareCents / 100)}`
+                      : "Peatón"}
+                  </span>
+                </span>
+              </span>
+              <span
+                className={
+                  "shrink-0 text-[13px] font-bold " +
+                  (selectedVehicle === null ? "text-brand-accent" : "text-ink-muted")
+                }
+              >
+                {selectedVehicle === null ? "Elegido" : "Elegir"}
+              </span>
+            </button>
+
+            {vehicles.map((vehicle) => {
+              const isSelected = selectedVehicle?.id === vehicle.id;
+              return (
+                <button
+                  key={vehicle.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectVehicle(vehicle.id)}
+                  className={
+                    "pressable focus-visible:ring-brand-accent/40 flex min-h-14 w-full cursor-pointer touch-manipulation items-center justify-between gap-3 rounded-[14px] bg-white px-3.5 py-2.5 text-left transition-[border-color,background-color] duration-150 outline-none focus-visible:ring-4 " +
+                    (isSelected
+                      ? "border-brand-accent border-2 bg-[#f7fbfc]"
+                      : "border-line hover:border-brand/40 border")
+                  }
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <VehicleIcon
+                      typeName={vehicle.vehicleTypeName}
+                      color={vehicle.color}
+                      bodyStyle={bodyStyleFor({
+                        kind: vehicleKindFromTypeName(vehicle.vehicleTypeName),
+                        brand: vehicle.brand,
+                        model: vehicle.model,
+                      })}
+                      variant="badge"
+                      size="md"
+                    />
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-ink truncate text-[15px] font-bold">
+                        {vehicle.brand} {vehicle.model} · {vehicle.color}
+                      </span>
+                      <span className="text-ink-muted text-[13px]">
+                        {vehicle.vehicleTypeName} · {vehicle.plate ?? "Sin placas"}
                       </span>
                     </span>
-                    <span
-                      className={
-                        "shrink-0 text-[13px] font-bold " +
-                        (isSelected ? "text-brand-accent" : "text-ink-muted")
-                      }
-                    >
-                      {isSelected ? "Elegido" : "Elegir"}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : vehiclesLoaded ? (
-            <div className="border-line flex flex-col items-start gap-2.5 rounded-[14px] border bg-white p-4 text-sm">
-              <p className="text-ink">
-                Aún no tienes vehículos registrados en tu cuenta. Registra uno para incluirlo en tu
-                QR del transbordador.
-              </p>
-              <Link
-                href="/pasajero/vehiculos"
-                className="pressable bg-brand hover:bg-brand-hover focus-visible:ring-brand-accent/40 inline-flex min-h-11 cursor-pointer touch-manipulation items-center justify-center rounded-xl px-4 text-sm font-bold text-white outline-none focus-visible:ring-4"
-              >
-                Registrar un vehículo
-              </Link>
-            </div>
-          ) : null}
+                  </span>
+                  <span
+                    className={
+                      "shrink-0 text-[13px] font-bold " +
+                      (isSelected ? "text-brand-accent" : "text-ink-muted")
+                    }
+                  >
+                    {isSelected ? "Elegido" : "Elegir"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {vehicles.length === 0 && vehiclesLoaded && (
+            <Link
+              href="/pasajero/vehiculos"
+              className="pressable border-line-strong text-brand hover:border-brand/40 focus-visible:ring-brand-accent/40 inline-flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-center rounded-xl border bg-white px-4 text-sm font-bold outline-none focus-visible:ring-4"
+            >
+              Registrar un vehículo
+            </Link>
+          )}
         </section>
       )}
 

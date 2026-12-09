@@ -541,3 +541,10 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Administrador:** número amarillo junto a «Operación», campana arriba a la derecha y cuadro «Notificaciones» en taquilla con las llegadas, solicitudes de salida y solicitudes del otro muelle por confirmar; se actualiza cada 7 s.
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
+
+### 2026-12-09 — Ronda de abordaje, parte 1: transbordador en el QR, bicicleta sin placas y tablas del superadmin
+- **QR:** el selector ahora es «Lancha | Transbordador». En transbordador se elige un vehículo o «Voy a pie (sin vehículo)» (se cobra la tarifa de peatón); tocar el vehículo elegido lo quita. Las preferencias viejas del celular se leen sin perderse.
+- **Confirmación tras abordar:** si el pasajero tenía un viaje terminado hace menos de 30 min, la pantalla del QR y el inicio dejaban de consultar y no detectaban el siguiente abordaje (por eso fallaba en el transbordador después de una lancha). Ahora siempre consultan mientras la pantalla está visible (`passengerBoardingPollMs`).
+- **Bicicleta sin placas:** `vehicle_types.requires_plate` y `vehicles.plate` opcional (migración `20261209120000_bicicleta_sin_placas`); el campo «Placas» se oculta para bicicletas y el servidor guarda `NULL`. Donde se muestran placas aparece «Sin placas».
+- **Tablas del superadmin:** `ScrollTable` con alto máximo y encabezado fijo, para que la barra horizontal quede siempre a la vista (cuentas, computadoras, bitácora, flota, choferes, tarifas y reportes).
+- **Siguientes partes decididas con el PO:** reabrir abordaje (si la siguiente embarcación ya está abordando sin pasajeros vuelve a la fila; con pasajeros no se reabre), cancelación del pasajero y «asiento libre» confirmado por el admin, dos viajes activos y boletos que no caben apartados en la siguiente lancha en fila con llegada confirmada.

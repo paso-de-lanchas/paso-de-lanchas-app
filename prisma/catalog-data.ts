@@ -41,15 +41,16 @@ export const DEFAULT_SERVICE_HOURS = {
 export interface VehicleTypeCatalogItem {
   name: VehicleTypeName;
   space: VehicleSpace;
+  requiresPlate: boolean;
 }
 
 /** Tipos de vehículo para el transbordador con el espacio compartido que ocupan. */
 export const VEHICLE_TYPES_CATALOG = [
-  { name: "Automóvil", space: "CAR" },
-  { name: "Motocicleta", space: "SMALL" },
-  { name: "Camioneta", space: "CAR" },
-  { name: "Bicicleta", space: "SMALL" },
-] as const satisfies readonly { name: string; space: VehicleSpace }[];
+  { name: "Automóvil", space: "CAR", requiresPlate: true },
+  { name: "Motocicleta", space: "SMALL", requiresPlate: true },
+  { name: "Camioneta", space: "CAR", requiresPlate: true },
+  { name: "Bicicleta", space: "SMALL", requiresPlate: false },
+] as const satisfies readonly { name: string; space: VehicleSpace; requiresPlate: boolean }[];
 
 export type VehicleTypeName = (typeof VEHICLE_TYPES_CATALOG)[number]["name"];
 

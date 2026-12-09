@@ -97,6 +97,7 @@ export function OfflineHome() {
             passengerName={data.qrMeta?.fullName ?? ""}
             passengerCategory={data.qrMeta?.category ?? "GENERAL"}
             boatFareCents={data.qrMeta?.boatFareCents ?? null}
+            ferryPedestrianFareCents={data.qrMeta?.ferryPedestrianFareCents ?? null}
             initialBoarding={null}
           />
           <section className="space-y-3 px-4">

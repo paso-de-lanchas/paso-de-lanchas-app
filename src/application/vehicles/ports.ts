@@ -3,6 +3,11 @@ export type VehicleFaresMap = Map<number, number>;
 export interface ActiveVehicleType {
   id: number;
   name: string;
+  requiresPlate: boolean;
+}
+
+export interface VehicleTypeInfo extends ActiveVehicleType {
+  active: boolean;
 }
 
 export interface VehicleRecord {
@@ -13,7 +18,7 @@ export interface VehicleRecord {
   brand: string;
   model: string;
   color: string;
-  plate: string;
+  plate: string | null;
   photoUrl: string | null;
   deletedAt: Date | null;
 }
@@ -29,7 +34,7 @@ export interface CreateVehicleData {
   brand: string;
   model: string;
   color: string;
-  plate: string;
+  plate: string | null;
   photoUrl: string | null;
 }
 
@@ -38,12 +43,13 @@ export interface UpdateVehicleData {
   brand: string;
   model: string;
   color: string;
-  plate: string;
+  plate: string | null;
   photoUrl: string | null;
 }
 
 export interface VehicleRepository {
   findActiveTypes(): Promise<ActiveVehicleType[]>;
+  findVehicleType(vehicleTypeId: number): Promise<VehicleTypeInfo | null>;
   isActiveType(vehicleTypeId: number): Promise<boolean>;
   listByOwner(ownerId: string): Promise<VehicleRecord[]>;
   findByIdAndOwner(vehicleId: string, ownerId: string): Promise<VehicleRecord | null>;
