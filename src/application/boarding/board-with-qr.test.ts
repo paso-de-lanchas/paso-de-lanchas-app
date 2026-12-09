@@ -16,7 +16,9 @@ import type {
   BoardingStore,
   BoardingVehicle,
   CreateBoardingData,
+  CreateReservedBoardingData,
   LockedDeparture,
+  LockedNextDeparture,
   ScannedQr,
 } from "./ports";
 
@@ -45,6 +47,7 @@ interface StoredBoarding {
 
 interface State {
   departure: (LockedDeparture & { dockId: string }) | null;
+  nextDeparture?: (LockedNextDeparture & { dockId: string }) | null;
   passengers: Map<string, BoardingPassenger>;
   balances: Map<string, number>;
   vehicles: Map<string, BoardingVehicle[]>;
@@ -85,6 +88,7 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
     return {
       ...this.state,
       departure: this.state.departure ? { ...this.state.departure } : null,
+      nextDeparture: this.state.nextDeparture ? { ...this.state.nextDeparture } : null,
       balances: new Map(this.state.balances),
       vehicleSpace: new Map([...this.state.vehicleSpace].map(([k, v]) => [k, { ...v }])),
       boardings: [...this.state.boardings],
@@ -116,6 +120,24 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
   async findBoardingDeparture(_tx: "tx", dockId: string) {
     const d = this.state.departure;
     return d && d.dockId === dockId && d.status === "BOARDING" ? { ...d } : null;
+  }
+
+  async findNextConfirmedBoatDeparture(_tx: "tx", dockId: string) {
+    const n = this.state.nextDeparture ?? null;
+    if (
+      !n ||
+      n.dockId !== dockId ||
+      n.vesselKind !== "BOAT" ||
+      n.status !== "QUEUED" ||
+      n.arrivalConfirmedAt === null
+    ) {
+      return null;
+    }
+    return { ...n };
+  }
+
+  async lockNextConfirmedBoatDeparture(_tx: "tx", dockId: string) {
+    return this.findNextConfirmedBoatDeparture(_tx, dockId);
   }
 
   async findPassenger(_tx: "tx", userId: string) {
@@ -226,6 +248,77 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
       balanceAfter: Money.fromCents(balance),
       companionBoardings,
     };
+  }
+
+  async createReservedBoarding(_tx: "tx", data: CreateReservedBoardingData, audit: ChangeAudit) {
+    const balance = this.state.balances.get(data.passengerId)! - data.totalAmount.cents;
+    this.state.balances.set(data.passengerId, balance);
+    const saleId = `sale-${this.state.sales.length + 1}`;
+    this.state.sales.push({
+      id: saleId,
+      passengerId: data.passengerId,
+      ticketCount: data.tickets.length,
+      totalCents: data.totalAmount.cents,
+    });
+    const tickets: Array<{
+      boardingId: string;
+      seatNumber: number;
+      ticketCode: string;
+      amount: Money;
+    }> = [];
+    for (const t of data.tickets) {
+      const bid = `boarding-${this.state.boardings.length + 1}`;
+      this.state.boardings.push({
+        id: bid,
+        saleId,
+        departureId: data.departureId,
+        passengerId: null,
+        vehicleId: null,
+        seatNumber: t.seatNumber,
+        fareId: t.fareId,
+        fareCategory: t.fareCategory,
+        amount: t.amount,
+        qrCredentialId: null,
+        qrTimeStep: null,
+        ticketCode: t.ticketCode,
+        registeredById: data.registeredById,
+        deviceId: data.deviceId,
+        status: "BOARDED",
+      });
+      tickets.push({
+        boardingId: bid,
+        seatNumber: t.seatNumber,
+        ticketCode: t.ticketCode,
+        amount: t.amount,
+      });
+    }
+    this.state.audits.push({
+      ...audit,
+      details: { ...audit.details, saleId, originSaleId: data.originSaleId },
+    });
+    return {
+      saleId,
+      balanceAfter: Money.fromCents(balance),
+      tickets,
+    };
+  }
+
+  async occupyReservedSeats(
+    _tx: "tx",
+    input: { departureId: string; seats: number; passengerCapacity: number },
+  ) {
+    const n = this.state.nextDeparture;
+    if (
+      !n ||
+      n.id !== input.departureId ||
+      n.status !== "QUEUED" ||
+      n.arrivalConfirmedAt === null ||
+      n.occupiedSeats + input.seats > input.passengerCapacity
+    ) {
+      throw new BoardingError("NOT_ENOUGH_SEATS", "No hay cupo suficiente en la siguiente lancha.");
+    }
+    n.occupiedSeats += input.seats;
+    n.highestSeat = (n.highestSeat ?? 0) + input.seats;
   }
 
   async occupySeat(
@@ -976,5 +1069,157 @@ describe("vista previa del QR (previewQrBoarding)", () => {
     expect(rejectedAudits).toEqual([
       expect.objectContaining({ action: "BOARDING_QR_REJECTED", userId: "admin-1" }),
     ]);
+  });
+});
+
+describe("boletos que no caben: apartados en la siguiente lancha confirmada (solo Lancha)", () => {
+  const nextBoat: LockedNextDeparture & { dockId: string } = {
+    id: "dep-next",
+    dockId: "dock-coa",
+    status: "QUEUED",
+    vesselKind: "BOAT",
+    vesselName: "Lancha 2",
+    vesselCode: "L-02",
+    destinationDockName: "Villa Allende",
+    passengerCapacity: 10,
+    occupiedSeats: 0,
+    arrivalConfirmedAt: NOW,
+    highestSeat: null,
+  };
+
+  beforeEach(() => {
+    setup();
+    store.state.departure!.passengerCapacity = 5;
+    store.state.departure!.occupiedSeats = 3; // quedan 2 lugares
+    store.state.departure!.highestSeat = 3;
+    store.state.nextDeparture = { ...nextBoat };
+  });
+
+  it("vista previa incluye nextDeparture y amplía maxTickets con el excedente", async () => {
+    const result = await preview({ qr: "QR-ANA" }, ADMIN);
+    expect(result.departure.availableSeats).toBe(2);
+    expect(result.nextDeparture).toEqual({
+      id: "dep-next",
+      vesselName: "Lancha 2",
+      vesselCode: "L-02",
+      availableSeats: 10,
+    });
+    expect(result.maxTickets).toBe(5);
+  });
+
+  it("pide 3 con 2 libres y siguiente confirmada → 2 en actual + 1 apartado en la siguiente", async () => {
+    store.state.passengers.set("ana", {
+      ...ana,
+      discount: {
+        type: "STUDENT",
+        status: "APPROVED",
+        validUntil: new Date("2026-12-31T00:00:00.000Z"),
+      },
+    });
+
+    const result = await board({ qr: "QR-ANA", ticketCount: 3 }, ADMIN);
+
+    expect(result).toMatchObject({
+      seatNumber: 4,
+      seats: [4, 5],
+      ticketCount: 3,
+      fareCategory: "STUDENT",
+      amountCents: 500,
+      totalCents: 2500, // $5 titular + $10 acompañante actual + $10 apartado
+      balanceAfterCents: 7500,
+      departureClosed: true,
+      companionTickets: [{ seatNumber: 5, ticketCode: "TKT-0001", amountCents: 1000 }],
+      reserved: {
+        departureId: "dep-next",
+        vesselName: "Lancha 2",
+        vesselCode: "L-02",
+        seats: [1],
+        ticketCodes: ["TKT-0002"],
+        totalCents: 1000,
+      },
+    });
+
+    expect(store.state.sales).toHaveLength(2);
+    expect(store.state.sales[0]).toMatchObject({ ticketCount: 2, totalCents: 1500 });
+    expect(store.state.sales[1]).toMatchObject({ ticketCount: 1, totalCents: 1000 });
+    expect(store.state.balances.get("ana")).toBe(7500);
+    expect(store.state.departure!.occupiedSeats).toBe(5);
+    expect(store.state.nextDeparture!.occupiedSeats).toBe(1);
+
+    const reservedBoarding = store.state.boardings.find((b) => b.departureId === "dep-next");
+    expect(reservedBoarding).toMatchObject({
+      passengerId: null,
+      fareCategory: "GENERAL",
+      seatNumber: 1,
+      ticketCode: "TKT-0002",
+    });
+
+    const reservedAudit = store.state.audits.find((a) => a.action === "QR_BOARDING_RESERVED_NEXT");
+    expect(reservedAudit?.details).toEqual({
+      departureId: "dep-next",
+      saleId: store.state.sales[1]!.id,
+      ticketCount: 1,
+      seatNumbers: [1],
+      totalCents: 1000,
+      originSaleId: store.state.sales[0]!.id,
+    });
+  });
+
+  it("sin siguiente lancha confirmada rechaza y no cobra nada", async () => {
+    store.state.nextDeparture = null;
+    const prev = await preview({ qr: "QR-ANA" }, ADMIN);
+    expect(prev.nextDeparture).toBeNull();
+    expect(prev.maxTickets).toBe(2);
+
+    const error = await errorOf(board({ qr: "QR-ANA", ticketCount: 3 }, ADMIN));
+    expect(error.code).toBe("NOT_ENOUGH_SEATS");
+    expect(store.state.balances.get("ana")).toBe(10_000);
+    expect(store.state.sales).toHaveLength(0);
+    expect(store.state.boardings).toHaveLength(0);
+  });
+
+  it("siguiente lancha sin llegada confirmada no cuenta", async () => {
+    store.state.nextDeparture!.arrivalConfirmedAt = null;
+    const prev = await preview({ qr: "QR-ANA" }, ADMIN);
+    expect(prev.nextDeparture).toBeNull();
+    expect(prev.maxTickets).toBe(2);
+
+    const error = await errorOf(board({ qr: "QR-ANA", ticketCount: 3 }, ADMIN));
+    expect(error.code).toBe("NOT_ENOUGH_SEATS");
+    expect(store.state.balances.get("ana")).toBe(10_000);
+    expect(store.state.boardings).toHaveLength(0);
+  });
+
+  it("en Transbordador nunca ofrece ni cobra excedente", async () => {
+    store.state.departure!.vesselKind = "FERRY";
+    store.state.fares = [
+      fare({
+        id: "fare-ped",
+        vesselKind: "FERRY",
+        category: "PEDESTRIAN",
+        amount: Money.fromPesos("1.00"),
+      }),
+    ];
+
+    const prev = await preview({ qr: "QR-ANA" }, ADMIN);
+    expect(prev.nextDeparture).toBeNull();
+    expect(prev.maxTickets).toBe(2);
+
+    const error = await errorOf(board({ qr: "QR-ANA", ticketCount: 3 }, ADMIN));
+    expect(error.code).toBe("NOT_ENOUGH_SEATS");
+    expect(store.state.balances.get("ana")).toBe(10_000);
+    expect(store.state.boardings).toHaveLength(0);
+  });
+
+  it("con saldo insuficiente para el total (actual + apartado) rechaza sin cobrar nada", async () => {
+    store.state.balances.set("ana", 2500); // alcanza para 2 ($20) pero no para 3 ($30)
+    const error = await errorOf(board({ qr: "QR-ANA", ticketCount: 3 }, ADMIN));
+    expect(error.code).toBe("INSUFFICIENT_BALANCE");
+    expect(error.details).toMatchObject({ fareCents: 3000, shortfallCents: 500 });
+    expect(store.state.balances.get("ana")).toBe(2500);
+    expect(store.state.sales).toHaveLength(0);
+    expect(store.state.boardings).toHaveLength(0);
+    expect(store.state.departure!.occupiedSeats).toBe(3);
+    expect(store.state.nextDeparture!.occupiedSeats).toBe(0);
   });
 });

@@ -5,7 +5,10 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
+import type {
+  PassengerBoardingView,
+  PassengerTripSummary,
+} from "@/application/boarding/boarding-queries";
 import { SkeletonQr } from "@/components/ui/skeleton";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { buildQrPayload, timeStepAt } from "@/domain/qr/qr-payload";
@@ -79,6 +82,7 @@ export interface QrScreenProps {
   boatFareCents: number | null;
   ferryPedestrianFareCents?: number | null;
   initialBoarding: PassengerBoardingView | null;
+  initialTrips?: PassengerTripSummary[];
 }
 
 export function QrScreen({
@@ -88,6 +92,7 @@ export function QrScreen({
   boatFareCents,
   ferryPedestrianFareCents = null,
   initialBoarding,
+  initialTrips = [],
 }: QrScreenProps) {
   const [status, setStatus] = useState<Status>("loading");
   const [credential, setCredential] = useState<StoredQrCredential | null>(null);
@@ -115,6 +120,7 @@ export function QrScreen({
   const [existingBoarding, setExistingBoarding] = useState<PassengerBoardingView | null>(
     initialBoarding,
   );
+  const [activeTrips, setActiveTrips] = useState<PassengerTripSummary[]>(initialTrips);
   const [confirmedBoarding, setConfirmedBoarding] = useState<PassengerBoardingView | null>(null);
   const [viewingExistingDetail, setViewingExistingDetail] = useState(false);
   const [dismissedFinishedId, setDismissedFinishedId] = useState<string | null>(null);
@@ -305,8 +311,14 @@ export function QrScreen({
     try {
       const response = await fetch("/api/pasajero/abordaje", { cache: "no-store" });
       if (!response.ok) return;
-      const body = (await response.json()) as { boarding?: PassengerBoardingView | null };
+      const body = (await response.json()) as {
+        boarding?: PassengerBoardingView | null;
+        trips?: PassengerTripSummary[];
+      };
       const current = body.boarding ?? null;
+      if (Array.isArray(body.trips)) {
+        setActiveTrips(body.trips);
+      }
 
       if (current) {
         if (current.boardingId !== initialBoardingIdRef.current) {
@@ -363,6 +375,17 @@ export function QrScreen({
     void pollBoarding();
   }
 
+  function companionReservedFor(target: PassengerBoardingView): PassengerTripSummary[] {
+    const targetTime = new Date(target.boardedAt).getTime();
+    return activeTrips.filter((trip) => {
+      if (trip.departureStatus !== "QUEUED") return false;
+      if (trip.originDockName !== target.originDockName) return false;
+      const tripTime = new Date(trip.boardedAt).getTime();
+      if (Number.isNaN(targetTime) || Number.isNaN(tripTime)) return true;
+      return Math.abs(tripTime - targetTime) <= 5_000;
+    });
+  }
+
   if (
     confirmedBoarding &&
     !(
@@ -374,6 +397,7 @@ export function QrScreen({
     return (
       <BoardedConfirmation
         boarding={confirmedBoarding}
+        reservedTrips={companionReservedFor(confirmedBoarding)}
         onBackToQr={handleBackToQrFromConfirmed}
         onDismissFinished={handleDismissFinished}
         onTicketsUpdated={() => void pollBoarding()}
@@ -394,6 +418,7 @@ export function QrScreen({
     return (
       <BoardedConfirmation
         boarding={existingBoarding}
+        reservedTrips={companionReservedFor(existingBoarding)}
         onBackToQr={() => setViewingExistingDetail(false)}
         onDismissFinished={handleDismissFinished}
         onTicketsUpdated={() => void pollBoarding()}

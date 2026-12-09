@@ -1,8 +1,13 @@
 import { assertDepartureTransition } from "@/domain/departures/departure-state";
 import type { PersonalNotification } from "@/domain/notifications/notification";
 import { DomainError } from "@/domain/shared/domain-error";
+import { Money } from "@/domain/shared/money";
 import type { AuditLogger, Clock } from "@/application/shared/ports";
-import type { CashRefundItem, PassengerRefundDetail } from "./refund-boardings";
+import type {
+  CashRefundItem,
+  PassengerRefundDetail,
+  RefundBoardingsSummary,
+} from "./refund-boardings";
 import { processBoardingRefunds } from "./refund-boardings";
 import { createStartNextBoarding } from "./start-next-boarding";
 import type { ScheduleAvailabilityChecker } from "./enqueue-departure";
@@ -95,16 +100,21 @@ export function createCancelDeparture(
       });
 
       // Garantiza explícitamente que la embarcación no conserve salidas activas en ningún muelle.
+      const extraRefundSummaries: RefundBoardingsSummary[] = [];
       const cancelledOtherDeparturesCount = uow.cancelOtherActiveDeparturesForVessel
         ? await uow.cancelOtherActiveDeparturesForVessel(tx, {
             vesselId: current.vesselId,
             excludeDepartureId: current.id,
             cancelReason,
+            actorUserId: input.actorUserId,
+            onRefundSummary: (summary) => {
+              extraRefundSummaries.push(summary);
+            },
           })
         : 0;
 
       const boardings = await uow.listBoardingsForDeparture(tx, current.id);
-      const refundSummary = await processBoardingRefunds(
+      const primaryRefundSummary = await processBoardingRefunds(
         tx,
         {
           markBoardingCancelled: uow.markBoardingCancelled.bind(uow),
@@ -122,6 +132,30 @@ export function createCancelDeparture(
           actorUserId: input.actorUserId,
         },
       );
+
+      const allSummaries = [primaryRefundSummary, ...extraRefundSummaries];
+      const mergedTotalRefunded = allSummaries.reduce(
+        (acc, item) => acc.add(Money.fromPesos(item.totalRefundedBalance)),
+        Money.zero(),
+      );
+      const refundSummary: RefundBoardingsSummary = {
+        cancelledBoardingsCount: allSummaries.reduce(
+          (acc, item) => acc + item.cancelledBoardingsCount,
+          0,
+        ),
+        refundedBalanceCount: allSummaries.reduce(
+          (acc, item) => acc + item.refundedBalanceCount,
+          0,
+        ),
+        totalRefundedBalance: mergedTotalRefunded.toDecimalString(),
+        refundsByBoarding: allSummaries.flatMap((item) => item.refundsByBoarding),
+        cashRefundsReady: allSummaries.flatMap((item) => item.cashRefundsReady),
+        notifiedPassengersCount: allSummaries.reduce(
+          (acc, item) => acc + item.notifiedPassengersCount,
+          0,
+        ),
+        notifications: allSummaries.flatMap((item) => item.notifications),
+      };
 
       return {
         departure: updatedDeparture,

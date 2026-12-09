@@ -17,7 +17,7 @@ export type PassengerCancellationPolicy =
 
 /**
  * Política de cancelación desde la app del pasajero (solo Lancha):
- * - En `BOARDING`: se permite y se reembolsa al saldo.
+ * - En `QUEUED` (apartado en siguiente lancha) o `BOARDING`: se permite y se reembolsa al saldo.
  * - En `BOARDING_CLOSED`: se permite, pero sin reembolso (libera lugares para que el chofer avise).
  * - En `IN_TRANSIT` o `FINISHED`: ya inició el viaje, no se puede cancelar.
  * - En transbordador (`FERRY`): siempre se cancela en taquilla.
@@ -34,7 +34,7 @@ export function passengerCancellationPolicy(input: {
     };
   }
 
-  if (input.departureStatus === "BOARDING") {
+  if (input.departureStatus === "QUEUED" || input.departureStatus === "BOARDING") {
     return { allowed: true, refund: true };
   }
 

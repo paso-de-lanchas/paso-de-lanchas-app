@@ -25,10 +25,11 @@ export interface PassengerTripSummary {
   saleId: string;
   departureId: string;
   vesselName: string;
+  vesselCode?: string;
   vesselKind: VesselKind;
   originDockName: string;
   destinationDockName: string;
-  departureStatus: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
+  departureStatus: "QUEUED" | "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
   seats: number[];
   ticketCount: number;
   totalCents: number;

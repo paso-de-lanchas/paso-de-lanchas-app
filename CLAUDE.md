@@ -343,6 +343,12 @@ repositorio:
   reabriendo (`reopenBoardingInTx`) o lo rechaza con motivo. El pasajero ve todos sus viajes en curso
   (`findActivePassengerTrips`, «Tus viajes en curso»), puede volver a mostrar su QR tras la confirmación y el descuento
   sigue sin aplicar a dos abordajes a la vez.
+- **Ronda de abordaje — parte 4: boletos apartados en la siguiente lancha (ADR 0011, 2026-12-09, solo lancha):** si con
+  QR piden más boletos que lugares libres, el excedente se cobra y se aparta en la **siguiente lancha en fila con llegada
+  confirmada** (`splitTicketsAcrossDepartures`, venta apartada con acompañantes `GENERAL`, dos cargos en una sola
+  transacción, bitácora `QR_BOARDING_RESERVED_NEXT`). Cancelar esa salida reembolsa al titular (también las que se
+  cancelan de paso en `cancelOtherActiveDeparturesForVessel`); el chofer no puede soltar una lancha con apartados
+  (`DEPARTURE_HAS_RESERVATIONS`). El pasajero ve «Lugar apartado en …» y puede cancelarlo con reembolso.
 
 ## Stack (versiones instaladas)
 
@@ -517,6 +523,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 1: QR «Lancha \| Transbordador» con «Voy a pie» en transbordador, confirmación de abordaje que no aparecía tras un viaje terminado, bicicletas sin placas (`requires_plate`, migración `20261209120000_bicicleta_sin_placas`) y `ScrollTable` en tablas del superadmin; E2E «la bicicleta se registra sin placas» |
 | 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 2 (ADR 0009): reabrir abordaje (`BOARDING_CLOSED → BOARDING`) con degradación a la fila de la salida que abordaba sin pasajeros, botones «Reabrir abordaje» y «Cancelar» en «Viajes del muelle», `?cancelar=1` en el detalle; pruebas de dominio, caso de uso, integración (`reabrir-abordaje.test.ts`) y E2E (`reabrir-abordaje.spec.ts`, embarcación `E2E-02` en Villa Allende) |
 | 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 3 (ADR 0010): cancelación de boletos desde la app del pasajero (reembolso mientras aborda, sin reembolso con abordaje cerrado, más baratos primero), «Avisar asiento libre» del chofer confirmado por el admin (migración `20261209130000_asiento_libre_del_chofer`), «Tus viajes en curso» y «Mostrar mi QR otra vez»; pruebas de dominio, casos de uso, integración (`cancelar-boletos-pasajero.test.ts`) y E2E (`cancelar-boletos-pasajero.spec.ts`) |
+| 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 4 (ADR 0011): boletos que no caben se cobran y se apartan en la siguiente lancha en fila con llegada confirmada (aviso ámbar y desglose en taquilla, «Apartado · código · lugar» al imprimir), reembolso al cancelar esa salida, chofer sin poder soltar una lancha con apartados y apartado cancelable con reembolso desde la app; pruebas de dominio, caso de uso, integración y E2E (`qr-varios-boletos.spec.ts` con `E2E-L2`) |
 
 ## Registro de errores y soluciones
 

@@ -140,6 +140,7 @@ describe("todas las acciones que escribe el código tienen nombre y categoría",
     "SEAT_RELEASE_REQUEST_CANCELLED",
     "SEAT_RELEASE_CONFIRMED",
     "SEAT_RELEASE_REJECTED",
+    "QR_BOARDING_RESERVED_NEXT",
   ];
   it.each(acciones)("%s tiene nombre en español", (accion) => {
     expect(auditActionLabel(accion)).not.toBe(accion);

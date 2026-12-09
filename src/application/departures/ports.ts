@@ -6,6 +6,7 @@ import type {
 } from "@/domain/departures/reopen-boarding";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
+import type { RefundBoardingsSummary } from "./refund-boardings";
 
 export interface DockSummary {
   id: string;
@@ -177,6 +178,8 @@ export interface DepartureUnitOfWork {
       vesselId: string;
       excludeDepartureId: string;
       cancelReason: string;
+      actorUserId?: string;
+      onRefundSummary?: (summary: RefundBoardingsSummary) => void;
     },
   ): Promise<number>;
   listBoardingsForDeparture(

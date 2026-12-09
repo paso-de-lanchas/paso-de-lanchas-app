@@ -29,6 +29,17 @@ async function cancelQueuedDepartureAndRenumber(
   },
 ): Promise<void> {
   await tx.$executeRaw`SELECT id FROM docks WHERE id = ${params.originDockId}::uuid FOR UPDATE`;
+  await tx.$executeRaw`SELECT id FROM departures WHERE id = ${params.departureId}::uuid FOR UPDATE`;
+
+  const reservedCount = await tx.boarding.count({
+    where: { departureId: params.departureId, status: "BOARDED" },
+  });
+  if (reservedCount > 0) {
+    throw new DomainError(
+      "DEPARTURE_HAS_RESERVATIONS",
+      `Tu lancha tiene ${reservedCount} ${reservedCount === 1 ? "pasajero" : "pasajeros"} con lugar apartado. Pide al administrador que cancele la salida para reembolsarles.`,
+    );
+  }
 
   await tx.departure.update({
     where: { id: params.departureId },

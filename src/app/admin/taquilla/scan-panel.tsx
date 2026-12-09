@@ -359,17 +359,30 @@ function QrPreviewCard({
       : preview.holderFare.category;
 
   const companionCount = ticketCount - 1;
+  const currentSeatsCount = Math.min(ticketCount, preview.departure.availableSeats);
+  const currentCompanionCount = Math.max(0, currentSeatsCount - 1);
+  const reservedCount = Math.max(0, ticketCount - preview.departure.availableSeats);
+  const isOverflow = reservedCount > 0 && preview.nextDeparture !== null;
+  const currentSaleCents =
+    holderAmountCents + currentCompanionCount * preview.companionFare.amountCents;
+  const reservedSaleCents = reservedCount * preview.companionFare.amountCents;
   const totalCents = holderAmountCents + companionCount * preview.companionFare.amountCents;
   const balanceAfterCents = preview.balanceCents - totalCents;
   const insufficientBalance = balanceAfterCents < 0;
   const shortfallCents = Math.max(0, totalCents - preview.balanceCents);
 
   const limitHint =
-    preview.departure.availableSeats < MAX_QR_TICKETS
+    preview.nextDeparture &&
+    preview.departure.availableSeats < MAX_QR_TICKETS &&
+    preview.maxTickets > preview.departure.availableSeats
       ? preview.departure.availableSeats === 1
-        ? "Queda 1 lugar"
-        : `Quedan ${preview.departure.availableSeats} lugares`
-      : `Máximo ${MAX_QR_TICKETS} por QR`;
+        ? `Queda 1 lugar en esta lancha · hasta ${preview.maxTickets} apartando en ${preview.nextDeparture.vesselCode}`
+        : `Quedan ${preview.departure.availableSeats} lugares en esta lancha · hasta ${preview.maxTickets} apartando en ${preview.nextDeparture.vesselCode}`
+      : preview.departure.availableSeats < MAX_QR_TICKETS
+        ? preview.departure.availableSeats === 1
+          ? "Queda 1 lugar"
+          : `Quedan ${preview.departure.availableSeats} lugares`
+        : `Máximo ${MAX_QR_TICKETS} por QR`;
 
   const showDiscountInUseNotice =
     preview.discountAlreadyInUse && (preview.hasAppDiscount || usePhysicalCredential);
@@ -520,6 +533,21 @@ function QrPreviewCard({
         </div>
       )}
 
+      {isOverflow && preview.nextDeparture && (
+        <div
+          role="status"
+          className="border-warning-ink/30 bg-warning-bg text-warning-ink flex items-start gap-2.5 rounded-xl border p-3 text-sm font-bold"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>
+            Caben {currentSeatsCount} en {preview.departure.vesselName}. {reservedCount}{" "}
+            {reservedCount === 1 ? "boleto se aparta" : "boletos se apartan"} en{" "}
+            {preview.nextDeparture.vesselName} ({preview.nextDeparture.vesselCode}), que está en
+            fila.
+          </p>
+        </div>
+      )}
+
       {/* Desglose y total */}
       <div className="bg-surface/80 space-y-1.5 rounded-xl p-3.5 text-sm">
         <div className="flex items-center justify-between gap-2">
@@ -528,15 +556,47 @@ function QrPreviewCard({
           </span>
           <span className="text-ink font-bold tabular-nums">{pesos(holderAmountCents)}</span>
         </div>
-        {companionCount > 0 && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-ink-muted">
-              Acompañantes ({companionCount} × {pesos(preview.companionFare.amountCents)})
-            </span>
-            <span className="text-ink font-bold tabular-nums">
-              {pesos(companionCount * preview.companionFare.amountCents)}
-            </span>
-          </div>
+        {isOverflow && preview.nextDeparture ? (
+          <>
+            {currentCompanionCount > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-muted">
+                  Acompañantes en {preview.departure.vesselName} ({currentCompanionCount} ×{" "}
+                  {pesos(preview.companionFare.amountCents)})
+                </span>
+                <span className="text-ink font-bold tabular-nums">
+                  {pesos(currentCompanionCount * preview.companionFare.amountCents)}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-ink-muted font-semibold">
+                Venta actual · {preview.departure.vesselName} ({currentSeatsCount}{" "}
+                {currentSeatsCount === 1 ? "boleto" : "boletos"})
+              </span>
+              <span className="text-ink font-bold tabular-nums">{pesos(currentSaleCents)}</span>
+            </div>
+            <div className="border-line/70 flex items-center justify-between gap-2 border-t pt-1.5">
+              <span className="text-warning-ink font-semibold">
+                Apartados · {preview.nextDeparture.vesselName} ({preview.nextDeparture.vesselCode})
+                ({reservedCount} × {pesos(preview.companionFare.amountCents)})
+              </span>
+              <span className="text-warning-ink font-bold tabular-nums">
+                {pesos(reservedSaleCents)}
+              </span>
+            </div>
+          </>
+        ) : (
+          companionCount > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">
+                Acompañantes ({companionCount} × {pesos(preview.companionFare.amountCents)})
+              </span>
+              <span className="text-ink font-bold tabular-nums">
+                {pesos(companionCount * preview.companionFare.amountCents)}
+              </span>
+            </div>
+          )
         )}
         <div className="border-line flex items-center justify-between gap-2 border-t pt-2">
           <span className="text-ink text-base font-bold">Total</span>
@@ -606,7 +666,18 @@ function ScanResult({ state }: { state: ScanState }) {
   if (state.status === "success") {
     const c = state.confirmation;
     const isMulti = c.ticketCount > 1;
-    const seatsSummary = `${c.ticketCount} boletos · lugares ${formatSeatList(c.seats)}`;
+    const currentIsMulti = c.seats.length > 1;
+    const seatsSummary = c.reserved
+      ? `${c.seats.length} ${c.seats.length === 1 ? "boleto" : "boletos"} en ${c.vesselName} · ${currentIsMulti ? `lugares ${formatSeatList(c.seats)}` : `lugar ${c.seats[0]}`}`
+      : `${c.ticketCount} boletos · lugares ${formatSeatList(c.seats)}`;
+    const hasPrintableTickets =
+      c.companionTickets.length > 0 || (c.reserved !== null && c.reserved.ticketCodes.length > 0);
+    const totalPrintableCount =
+      c.companionTickets.length + (c.reserved ? c.reserved.ticketCodes.length : 0);
+    const reservedUnitCents =
+      c.reserved && c.reserved.seats.length > 0
+        ? Math.round(c.reserved.totalCents / c.reserved.seats.length)
+        : 0;
 
     return (
       <article
@@ -627,17 +698,31 @@ function ScanResult({ state }: { state: ScanState }) {
           </div>
 
           <div
-            aria-label={isMulti ? "Lugares asignados" : "Número de lugar"}
+            aria-label={currentIsMulti ? "Lugares asignados" : "Número de lugar"}
             className="flex flex-col items-center rounded-xl bg-white px-5 py-2 shadow-xs"
           >
             <span className="text-ink-muted text-xs font-semibold">
-              {isMulti ? "Lugares" : "Lugar"}
+              {currentIsMulti ? "Lugares" : "Lugar"}
             </span>
             <span className="font-heading text-ink text-4xl leading-none font-bold tabular-nums">
-              {isMulti ? formatSeatList(c.seats) : `Lugar ${c.seatNumber}`}
+              {currentIsMulti ? formatSeatList(c.seats) : `Lugar ${c.seatNumber}`}
             </span>
           </div>
         </div>
+
+        {c.reserved && (
+          <div className="border-warning-ink/30 bg-warning-bg text-warning-ink mt-4 flex items-center gap-2.5 rounded-xl border p-3 text-sm font-bold print:hidden">
+            <AlertCircle className="size-5 shrink-0" aria-hidden="true" />
+            <p>
+              + {c.reserved.seats.length}{" "}
+              {c.reserved.seats.length === 1 ? "boleto apartado" : "boletos apartados"} en{" "}
+              {c.reserved.vesselName} ({c.reserved.vesselCode}) ·{" "}
+              {c.reserved.seats.length === 1
+                ? `lugar ${c.reserved.seats[0]}`
+                : `lugares ${formatSeatList(c.reserved.seats)}`}
+            </p>
+          </div>
+        )}
 
         {c.discountType && !c.physicalCredential && (
           <div className="bg-warning-bg text-warning-ink mt-4 flex items-center gap-2.5 rounded-xl p-3 text-sm font-bold print:hidden">
@@ -712,16 +797,16 @@ function ScanResult({ state }: { state: ScanState }) {
           </div>
         </dl>
 
-        {c.companionTickets.length > 0 && (
+        {hasPrintableTickets && (
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
               <p className="text-xs font-bold tracking-wider uppercase">
-                Boletos de acompañantes ({c.companionTickets.length})
+                Boletos de acompañantes ({totalPrintableCount})
               </p>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border bg-white px-3.5 text-xs font-bold transition-colors"
+                className="border-line-strong text-ink hover:bg-surface inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border bg-white px-3.5 text-xs font-bold transition-colors"
               >
                 <Printer className="size-4" aria-hidden="true" />
                 Imprimir boletos
@@ -750,6 +835,35 @@ function ScanResult({ state }: { state: ScanState }) {
                   </span>
                 </div>
               ))}
+              {c.reserved &&
+                c.reserved.ticketCodes.map((code, idx) => {
+                  const seat = c.reserved!.seats[idx]!;
+                  return (
+                    <div
+                      key={code}
+                      className="print-ticket-block border-warning-ink text-ink flex min-w-[190px] flex-1 flex-col gap-1 rounded-2xl border-2 border-dashed bg-white p-3.5 sm:flex-none"
+                    >
+                      <span
+                        className="text-ink-muted font-mono text-xs font-bold"
+                        aria-label="Código del boleto"
+                      >
+                        BOLETO {code}
+                      </span>
+                      <span className="text-warning-ink text-xs font-bold tabular-nums">
+                        Apartado · {c.reserved!.vesselCode} · lugar {seat}
+                      </span>
+                      <span className="font-heading text-2xl font-bold tabular-nums">
+                        Lugar {seat}
+                      </span>
+                      <span className="text-xs font-semibold">
+                        {c.reserved!.vesselName} → {c.destinationDockName}
+                      </span>
+                      <span className="text-ink-muted text-xs">
+                        Acompañante de {c.passengerName} · {pesos(reservedUnitCents)}
+                      </span>
+                    </div>
+                  );
+                })}
             </div>
           </div>
         )}

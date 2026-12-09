@@ -27,7 +27,7 @@ async function QrContent() {
   const fareRepo = prismaFareRepository(prisma);
   const boardingQueries = createPrismaBoardingQueries(prisma);
 
-  const [approvedDiscount, currentFares, initialBoarding] = await Promise.all([
+  const [approvedDiscount, currentFares, initialBoarding, initialTrips] = await Promise.all([
     prisma.discountRequest.findFirst({
       where: { userId: user.id, status: "APPROVED" },
       orderBy: [{ reviewedAt: "desc" }, { createdAt: "desc" }],
@@ -35,6 +35,7 @@ async function QrContent() {
     }),
     fareRepo.listCurrentFares(now),
     boardingQueries.findCurrentPassengerBoarding(user.id),
+    boardingQueries.findActivePassengerTrips(user.id),
   ]);
 
   const passengerCategory: PassengerCategory =
@@ -59,6 +60,7 @@ async function QrContent() {
       boatFareCents={matchingBoatFare ? matchingBoatFare.amount.cents : null}
       ferryPedestrianFareCents={ferryPedestrianFare ? ferryPedestrianFare.amount.cents : null}
       initialBoarding={initialBoarding}
+      initialTrips={initialTrips}
     />
   );
 }

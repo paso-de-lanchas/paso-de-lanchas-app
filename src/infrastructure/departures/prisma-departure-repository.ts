@@ -14,6 +14,10 @@ import {
 } from "@/domain/departures/reopen-boarding";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
+import {
+  processBoardingRefunds,
+  type RefundBoardingsSummary,
+} from "@/application/departures/refund-boardings";
 import type {
   CashRefundRecordInput,
   CreateDepartureData,
@@ -224,6 +228,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
           vesselId: string;
           excludeDepartureId: string;
           cancelReason: string;
+          actorUserId?: string;
+          onRefundSummary?: (summary: RefundBoardingsSummary) => void;
         },
       ): Promise<number> => {
         const client = asTx(tx, this.prisma);
@@ -241,6 +247,10 @@ export class PrismaDepartureRepository implements DepartureRepository {
         });
         if (others.length === 0) return 0;
 
+        for (const other of others) {
+          await client.$executeRaw`SELECT id FROM departures WHERE id = ${other.id}::uuid FOR UPDATE`;
+        }
+
         await client.departure.updateMany({
           where: {
             id: { in: others.map((d) => d.id) },
@@ -255,6 +265,31 @@ export class PrismaDepartureRepository implements DepartureRepository {
             version: { increment: 1 },
           },
         });
+
+        for (const other of others) {
+          const otherBoardings = await this.unitOfWork.listBoardingsForDeparture(tx, other.id);
+          if (otherBoardings.some((b) => b.status === "BOARDED")) {
+            const summary = await processBoardingRefunds(
+              tx,
+              {
+                markBoardingCancelled: this.unitOfWork.markBoardingCancelled.bind(this.unitOfWork),
+                creditWalletRefund: this.unitOfWork.creditWalletRefund.bind(this.unitOfWork),
+                recordCashRefund: this.unitOfWork.recordCashRefund.bind(this.unitOfWork),
+                createNotification: this.unitOfWork.createNotification.bind(this.unitOfWork),
+              },
+              {
+                boardings: otherBoardings,
+                departureId: other.id,
+                reason: params.cancelReason,
+                reasonPrefix: "Reembolso por cancelación de salida",
+                notificationType: "DEPARTURE_CANCELLED",
+                notificationTitle: "Salida cancelada",
+                actorUserId: params.actorUserId ?? "",
+              },
+            );
+            params.onRefundSummary?.(summary);
+          }
+        }
 
         const affectedPairs = new Map<string, { dockId: string; vesselKind: VesselKind }>();
         for (const other of others) {
@@ -378,7 +413,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
             amount: refundAmount.toDecimalString(),
             balanceAfter: nextBalance.toDecimalString(),
             saleId: input.saleId,
-            performedById: input.performedById,
+            performedById: input.performedById || null,
             reason: input.reason,
           },
         });
@@ -388,7 +423,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
         const client = asTx(tx, this.prisma);
         await client.auditLog.create({
           data: {
-            userId: input.performedById,
+            userId: input.performedById || null,
             action: "CASH_REFUND_READY",
             entity: "boardings",
             entityId: input.boardingId,
@@ -870,6 +905,17 @@ export class PrismaDepartureRepository implements DepartureRepository {
           throw new DomainError(
             "ALREADY_AT_DOCK",
             "Tu embarcación ya está registrada en este muelle.",
+          );
+        }
+
+        await tx.$executeRaw`SELECT id FROM departures WHERE id = ${active.id}::uuid FOR UPDATE`;
+        const reservedCount = await tx.boarding.count({
+          where: { departureId: active.id, status: "BOARDED" },
+        });
+        if (reservedCount > 0) {
+          throw new DomainError(
+            "DEPARTURE_HAS_RESERVATIONS",
+            `Tu lancha tiene ${reservedCount} ${reservedCount === 1 ? "pasajero" : "pasajeros"} con lugar apartado. Pide al administrador que cancele la salida para reembolsarles.`,
           );
         }
 
