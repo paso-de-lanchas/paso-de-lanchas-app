@@ -33,6 +33,21 @@ export interface LockedDeparture {
   highestSeat: number | null;
 }
 
+/** Primera salida `QUEUED` de tipo `BOAT` con llegada confirmada en el mismo muelle. */
+export interface LockedNextDeparture {
+  id: string;
+  status: string;
+  vesselKind: VesselKind;
+  vesselName: string;
+  vesselCode: string;
+  destinationDockName: string;
+  passengerCapacity: number;
+  occupiedSeats: number;
+  arrivalConfirmedAt: Date | null;
+  /** Mayor número de lugar ya usado en la salida (incluye cancelados); null si no hay. */
+  highestSeat: number | null;
+}
+
 export interface BoardingPassenger {
   id: string;
   fullName: string;
@@ -86,6 +101,29 @@ export interface CreatedBoarding {
   boardingId: string;
   balanceAfter: Money;
   companionBoardings?: Array<{
+    boardingId: string;
+    seatNumber: number;
+    ticketCode: string;
+    amount: Money;
+  }>;
+}
+
+export interface CreateReservedBoardingData {
+  departureId: string;
+  vesselName: string;
+  passengerId: string;
+  originSaleId: string;
+  tickets: CompanionBoardingData[];
+  totalAmount: Money;
+  registeredById: string;
+  deviceId: string;
+  at: Date;
+}
+
+export interface CreatedReservedBoarding {
+  saleId: string;
+  balanceAfter: Money;
+  tickets: Array<{
     boardingId: string;
     seatNumber: number;
     ticketCode: string;
@@ -241,6 +279,10 @@ export interface BoardingStore<Tx = unknown> {
     dockId: string,
     vesselKind?: VesselKind,
   ): Promise<LockedDeparture | null>;
+  /** Lectura sin bloqueo de la primera lancha en fila con llegada confirmada (vista previa). */
+  findNextConfirmedBoatDeparture?(tx: Tx, dockId: string): Promise<LockedNextDeparture | null>;
+  /** `SELECT … FOR UPDATE` de la primera lancha en fila con llegada confirmada del muelle. */
+  lockNextConfirmedBoatDeparture?(tx: Tx, dockId: string): Promise<LockedNextDeparture | null>;
   findPassenger(tx: Tx, userId: string): Promise<BoardingPassenger | null>;
   hasActiveBoarding(tx: Tx, departureId: string, passengerId: string): Promise<boolean>;
   /** True si el pasajero ya tiene un abordaje con descuento (Estudiante/INAPAM) en un viaje en curso. */
@@ -259,6 +301,21 @@ export interface BoardingStore<Tx = unknown> {
   getBalance(tx: Tx, userId: string): Promise<Money | null>;
   /** Crea la venta (canal QR_BALANCE), cobra del saldo (FARE_CHARGE) y crea el/los abordajes. */
   createBoarding(tx: Tx, data: CreateBoardingData, audit: ChangeAudit): Promise<CreatedBoarding>;
+  /** Crea la venta apartada en la siguiente lancha, cobra del saldo y registra bitácora. */
+  createReservedBoarding?(
+    tx: Tx,
+    data: CreateReservedBoardingData,
+    audit: ChangeAudit,
+  ): Promise<CreatedReservedBoarding>;
+  /** Incrementa `occupied_seats` de la salida apartada (`QUEUED` confirmada) con `updateMany` condicionado. */
+  occupyReservedSeats?(
+    tx: Tx,
+    input: {
+      departureId: string;
+      seats: number;
+      passengerCapacity: number;
+    },
+  ): Promise<void>;
   /** Ocupa los lugares (y el espacio del vehículo); si se llena, cierra y pasa la siguiente. */
   occupySeat(
     tx: Tx,
@@ -278,6 +335,7 @@ export type BoardingPreviewStore<Tx = unknown> = Pick<
   | "run"
   | "lockBoardingDeparture"
   | "findBoardingDeparture"
+  | "findNextConfirmedBoatDeparture"
   | "findPassenger"
   | "hasActiveBoarding"
   | "hasActiveDiscountedBoarding"

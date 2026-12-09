@@ -6,8 +6,11 @@ import type {
   BoardingVehicle,
   CreateBoardingData,
   CreatedBoarding,
+  CreateReservedBoardingData,
+  CreatedReservedBoarding,
   LockedBoardingCancellation,
   LockedDeparture,
+  LockedNextDeparture,
   LockedPassengerSale,
   LockedPassengerSaleBoarding,
   OccupySeatResult,
@@ -45,6 +48,11 @@ interface LockedRow {
   vessel_kind: VesselKind;
   vessel_name: string;
   destination_dock_name: string;
+}
+
+interface LockedNextRow extends LockedRow {
+  vessel_code: string;
+  arrival_confirmed_at: Date | null;
 }
 
 interface LockedCancellationRow {
@@ -225,6 +233,92 @@ export class PrismaBoardingStore
       destinationDockName: departure.destinationDock.name,
       passengerCapacity: departure.passengerCapacity,
       occupiedSeats: departure.occupiedSeats,
+      highestSeat: seats._max.seatNumber ?? null,
+    };
+  }
+
+  async findNextConfirmedBoatDeparture(
+    tx: Tx,
+    dockId: string,
+  ): Promise<LockedNextDeparture | null> {
+    const departure = await tx.departure.findFirst({
+      where: {
+        originDockId: dockId,
+        vesselKind: "BOAT",
+        status: "QUEUED",
+        arrivalConfirmedAt: { not: null },
+      },
+      orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        status: true,
+        vesselKind: true,
+        passengerCapacity: true,
+        occupiedSeats: true,
+        arrivalConfirmedAt: true,
+        vessel: { select: { name: true, code: true } },
+        destinationDock: { select: { name: true } },
+      },
+    });
+    if (!departure) return null;
+
+    const seats = await tx.boarding.aggregate({
+      where: { departureId: departure.id },
+      _max: { seatNumber: true },
+    });
+
+    return {
+      id: departure.id,
+      status: departure.status,
+      vesselKind: departure.vesselKind,
+      vesselName: departure.vessel.name,
+      vesselCode: departure.vessel.code,
+      destinationDockName: departure.destinationDock.name,
+      passengerCapacity: departure.passengerCapacity,
+      occupiedSeats: departure.occupiedSeats,
+      arrivalConfirmedAt: departure.arrivalConfirmedAt,
+      highestSeat: seats._max.seatNumber ?? null,
+    };
+  }
+
+  async lockNextConfirmedBoatDeparture(
+    tx: Tx,
+    dockId: string,
+  ): Promise<LockedNextDeparture | null> {
+    // Se invoca DESPUÉS de `lockBoardingDeparture` (muelle → salida abordando → salida en fila)
+    // para mantener un orden determinista de bloqueos sin interbloqueos.
+    const rows = await tx.$queryRaw<LockedNextRow[]>`
+      SELECT d.id, d.status::text AS status, d.passenger_capacity, d.occupied_seats,
+             d.vessel_kind::text AS vessel_kind, v.name AS vessel_name, v.code AS vessel_code,
+             dd.name AS destination_dock_name, d.arrival_confirmed_at
+      FROM departures d
+      JOIN vessels v ON v.id = d.vessel_id
+      JOIN docks dd ON dd.id = d.destination_dock_id
+      WHERE d.origin_dock_id = ${dockId}::uuid
+        AND d.vessel_kind = 'BOAT'::vessel_kind
+        AND d.status = 'QUEUED'
+        AND d.arrival_confirmed_at IS NOT NULL
+      ORDER BY d.queue_position ASC NULLS LAST, d.created_at ASC
+      LIMIT 1
+      FOR UPDATE OF d`;
+    const row = rows[0];
+    if (!row) return null;
+
+    const seats = await tx.boarding.aggregate({
+      where: { departureId: row.id },
+      _max: { seatNumber: true },
+    });
+
+    return {
+      id: row.id,
+      status: row.status,
+      vesselKind: row.vessel_kind,
+      vesselName: row.vessel_name,
+      vesselCode: row.vessel_code,
+      destinationDockName: row.destination_dock_name,
+      passengerCapacity: Number(row.passenger_capacity),
+      occupiedSeats: Number(row.occupied_seats),
+      arrivalConfirmedAt: row.arrival_confirmed_at,
       highestSeat: seats._max.seatNumber ?? null,
     };
   }
@@ -855,6 +949,122 @@ export class PrismaBoardingStore
       balanceAfter: Money.fromCents(charge.balanceAfterCents),
       companionBoardings,
     };
+  }
+
+  async createReservedBoarding(
+    tx: Tx,
+    data: CreateReservedBoardingData,
+    audit: ChangeAudit,
+  ): Promise<CreatedReservedBoarding> {
+    const ticketCount = data.tickets.length;
+    const seatNumbers = data.tickets.map((t) => t.seatNumber);
+    const debitReason =
+      ticketCount === 1
+        ? `Apartado en ${data.vesselName} · lugar ${seatNumbers[0]}`
+        : `Apartado en ${data.vesselName} · ${ticketCount} boletos · lugares ${formatSeatRange(seatNumbers)}`;
+
+    const sale = await tx.sale.create({
+      data: {
+        channel: "QR_BALANCE",
+        passengerId: data.passengerId,
+        registeredById: data.registeredById,
+        deviceId: data.deviceId,
+        paymentMethod: "BALANCE",
+        ticketCount,
+        totalAmount: data.totalAmount.toDecimalString(),
+        createdAt: data.at,
+      },
+      select: { id: true },
+    });
+
+    const charge = await this.wallets.debit(
+      tx,
+      {
+        userId: data.passengerId,
+        amount: data.totalAmount,
+        type: "FARE_CHARGE",
+        performedById: data.registeredById,
+        at: data.at,
+        reason: debitReason,
+        saleId: sale.id,
+      },
+      { userId: audit.userId, action: "WALLET_FARE_CHARGE", details: { saleId: sale.id } },
+    );
+
+    const createdTickets: CreatedReservedBoarding["tickets"] = [];
+    for (const ticket of data.tickets) {
+      const created = await tx.boarding.create({
+        data: {
+          departureId: data.departureId,
+          saleId: sale.id,
+          passengerId: null,
+          vehicleId: null,
+          seatNumber: ticket.seatNumber,
+          fareId: ticket.fareId,
+          fareCategory: ticket.fareCategory,
+          amountCharged: ticket.amount.toDecimalString(),
+          qrCredentialId: null,
+          qrTimeStep: null,
+          ticketCode: ticket.ticketCode,
+          createdAt: data.at,
+        },
+        select: { id: true },
+      });
+      createdTickets.push({
+        boardingId: created.id,
+        seatNumber: ticket.seatNumber,
+        ticketCode: ticket.ticketCode,
+        amount: ticket.amount,
+      });
+    }
+
+    await tx.auditLog.create({
+      data: auditLogData({
+        ...audit,
+        deviceId: data.deviceId,
+        entity: "sales",
+        entityId: sale.id,
+        details: {
+          ...audit.details,
+          saleId: sale.id,
+          originSaleId: data.originSaleId,
+        },
+      }),
+    });
+
+    return {
+      saleId: sale.id,
+      balanceAfter: Money.fromCents(charge.balanceAfterCents),
+      tickets: createdTickets,
+    };
+  }
+
+  async occupyReservedSeats(
+    tx: Tx,
+    input: {
+      departureId: string;
+      seats: number;
+      passengerCapacity: number;
+    },
+  ): Promise<void> {
+    const updated = await tx.departure.updateMany({
+      where: {
+        id: input.departureId,
+        status: "QUEUED",
+        arrivalConfirmedAt: { not: null },
+        occupiedSeats: { lte: input.passengerCapacity - input.seats },
+      },
+      data: {
+        occupiedSeats: { increment: input.seats },
+        version: { increment: 1 },
+      },
+    });
+    if (updated.count !== 1) {
+      throw new BoardingError(
+        "NOT_ENOUGH_SEATS",
+        "No se pudieron apartar los lugares en la siguiente lancha porque el cupo cambió.",
+      );
+    }
   }
 
   async occupySeat(

@@ -11,10 +11,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBoardWithQr, type BoardingActor } from "@/application/boarding/board-with-qr";
 import { createCancelBoarding } from "@/application/boarding/cancel-boarding";
 import type { QrScanVerifier, ScannedQr } from "@/application/boarding/ports";
+import { createCancelDeparture } from "@/application/departures/cancel-departure";
 import { BoardingError } from "@/domain/boarding/boarding";
+import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import { PrismaClient } from "@/generated/prisma/client";
+import { cryptoTicketCodeGenerator } from "@/infrastructure/boarding/crypto-ticket-code-generator";
 import { PrismaBoardingStore } from "@/infrastructure/boarding/prisma-boarding-store";
+import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
+import { PrismaDriverVesselUsageRepository } from "@/infrastructure/trips/prisma-driver-vessel-usage-repository";
 
 const url = process.env.DATABASE_URL_TEST;
 const prisma = url ? new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) }) : null;
@@ -120,7 +125,12 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
     Money.fromPesos((await db.wallet.findUniqueOrThrow({ where: { userId } })).balance).cents;
 
   const board = (store = new PrismaBoardingStore(db)) =>
-    createBoardWithQr({ verifier, store, auditLogger: { log: async () => {} } });
+    createBoardWithQr({
+      verifier,
+      store,
+      auditLogger: { log: async () => {} },
+      ticketCodes: cryptoTicketCodeGenerator,
+    });
 
   beforeAll(async () => {
     destinationDockId = (await createDock()).id;
@@ -524,5 +534,155 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
     const r3 = await board()({ qr: qrStep3 }, thirdDock.actor);
     expect(r3.fareCategory).toBe("STUDENT");
     expect(r3.discountAlreadyInUse).toBe(false);
+  });
+
+  it("aparta 1 boleto en la siguiente lancha confirmada, cancelarla reembolsa al titular y el chofer no puede soltar una lancha con apartados", async () => {
+    const { dock, departure: currentDep, actor } = await createBoardingDock(2);
+    const nextVessel = await db.vessel.create({
+      data: {
+        code: uniq("A").slice(0, 10),
+        name: "Lancha apartada",
+        kind: "BOAT",
+        registration: uniq("MAT"),
+        passengerCapacity: 5,
+      },
+    });
+    const driver = await db.user.create({
+      data: {
+        email: `${uniq("chf")}@pasolanchas.test`,
+        fullName: "Chofer de prueba",
+        passwordHash: "test-hash",
+        role: "DRIVER",
+        status: "ACTIVE",
+      },
+    });
+    await db.vesselDriver.create({
+      data: {
+        vesselId: nextVessel.id,
+        driverId: driver.id,
+        activeSince: new Date(),
+      },
+    });
+    const nextDep = await db.departure.create({
+      data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
+        vesselId: nextVessel.id,
+        driverId: driver.id,
+        originDockId: dock.id,
+        destinationDockId,
+        status: "QUEUED",
+        queuePosition: 1,
+        passengerCapacity: 5,
+      },
+    });
+
+    const { user, qr } = await createPassenger("100.00");
+    const confirmation = await board()({ qr, ticketCount: 3 }, actor);
+
+    expect(confirmation.seats).toEqual([1, 2]);
+    expect(confirmation.departureClosed).toBe(true);
+    expect(confirmation.reserved).toMatchObject({
+      departureId: nextDep.id,
+      vesselName: "Lancha apartada",
+      vesselCode: nextVessel.code,
+      seats: [1],
+      totalCents: fareCents,
+    });
+    expect(await balanceOf(user.id)).toBe(10_000 - 3 * fareCents);
+
+    // La lancha actual se cerró y la siguiente pasó a BOARDING conservando su lugar apartado.
+    const currentAfter = await db.departure.findUniqueOrThrow({ where: { id: currentDep.id } });
+    const nextAfter = await db.departure.findUniqueOrThrow({ where: { id: nextDep.id } });
+    expect(currentAfter.status).toBe("BOARDING_CLOSED");
+    expect(nextAfter.status).toBe("BOARDING");
+    expect(nextAfter.occupiedSeats).toBe(1);
+
+    // Cancelar esa salida reembolsa al titular y marca el lugar apartado como CANCELLED.
+    const depRepo = new PrismaDepartureRepository(db);
+    const cancelDeparture = createCancelDeparture(
+      depRepo,
+      { now: () => new Date() },
+      { log: async () => {} },
+    );
+    const cancelResult = await cancelDeparture({
+      departureId: nextDep.id,
+      cancelReason: "Falla mecánica antes de zarpar",
+      actorUserId: actor.adminId,
+      actorDockId: dock.id,
+    });
+    expect(cancelResult.cancelledBoardingsCount).toBe(1);
+    expect(cancelResult.refundedBalanceCount).toBe(1);
+    expect(await balanceOf(user.id)).toBe(10_000 - 2 * fareCents);
+
+    const reservedBoardingAfter = await db.boarding.findFirstOrThrow({
+      where: { departureId: nextDep.id },
+    });
+    expect(reservedBoardingAfter.status).toBe("CANCELLED");
+
+    // El chofer NO puede soltar la embarcación ni cambiar de muelle si su salida QUEUED tiene apartados.
+    const queuedWithReservation = await db.departure.create({
+      data: {
+        vesselKind: "BOAT",
+        arrivalConfirmedAt: new Date(),
+        vesselId: nextVessel.id,
+        driverId: driver.id,
+        originDockId: dock.id,
+        destinationDockId,
+        status: "QUEUED",
+        queuePosition: 1,
+        passengerCapacity: 5,
+        occupiedSeats: 1,
+      },
+    });
+    const fare = await db.fare.findFirstOrThrow({
+      where: { vesselKind: "BOAT", category: "GENERAL" },
+    });
+    const reservedSale = await db.sale.create({
+      data: {
+        channel: "QR_BALANCE",
+        passengerId: user.id,
+        registeredById: actor.adminId,
+        deviceId: actor.deviceId!,
+        paymentMethod: "BALANCE",
+        ticketCount: 1,
+        totalAmount: Money.fromCents(fareCents).toDecimalString(),
+      },
+    });
+    await db.boarding.create({
+      data: {
+        departureId: queuedWithReservation.id,
+        saleId: reservedSale.id,
+        passengerId: null,
+        seatNumber: 1,
+        fareId: fare.id,
+        fareCategory: "GENERAL",
+        amountCharged: Money.fromCents(fareCents).toDecimalString(),
+        ticketCode: cryptoTicketCodeGenerator.generate(),
+        status: "BOARDED",
+      },
+    });
+
+    const usageRepo = new PrismaDriverVesselUsageRepository(db);
+    const releaseError = await usageRepo
+      .releaseVesselInTx({ driverId: driver.id, at: new Date() })
+      .catch((e: DomainError) => e);
+    expect(releaseError).toBeInstanceOf(DomainError);
+    expect((releaseError as DomainError).code).toBe("DEPARTURE_HAS_RESERVATIONS");
+
+    const declareError = await depRepo
+      .declareDriverDockInTx({
+        driverId: driver.id,
+        vesselId: nextVessel.id,
+        vesselKind: "BOAT",
+        dockId: destinationDockId,
+        destinationDockId: dock.id,
+        passengerCapacity: 5,
+        vehicleCapacities: [],
+        declaredAt: new Date(),
+      })
+      .catch((e: DomainError) => e);
+    expect(declareError).toBeInstanceOf(DomainError);
+    expect((declareError as DomainError).code).toBe("DEPARTURE_HAS_RESERVATIONS");
   });
 });

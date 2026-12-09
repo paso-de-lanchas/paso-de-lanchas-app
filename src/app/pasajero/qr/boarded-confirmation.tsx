@@ -4,7 +4,10 @@ import { Check, Flag, History, Map as MapIcon, Navigation, QrCode, XCircle } fro
 import Link from "next/link";
 import { useState } from "react";
 
-import type { PassengerBoardingView } from "@/application/boarding/boarding-queries";
+import type {
+  PassengerBoardingView,
+  PassengerTripSummary,
+} from "@/application/boarding/boarding-queries";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import { formatSeatList } from "@/domain/boarding/boarding";
 import { DISCOUNT_IN_USE_NOTICE } from "@/domain/boarding/discount-eligibility";
@@ -50,12 +53,14 @@ function formatBoardedTime(iso: string): string {
 
 export function BoardedConfirmation({
   boarding,
+  reservedTrips = [],
   onBackToQr,
   onDismissFinished,
   onTicketsUpdated,
   onAllCancelled,
 }: {
   boarding: PassengerBoardingView;
+  reservedTrips?: PassengerTripSummary[];
   onBackToQr?: () => void;
   onDismissFinished?: (boardingId: string) => void;
   onTicketsUpdated?: () => void;
@@ -313,6 +318,35 @@ export function BoardedConfirmation({
         )}
         <span className="mt-1 text-[15px] text-[#cfe3ec]">{vesselLabel}</span>
       </section>
+
+      {reservedTrips.length > 0 && (
+        <section
+          aria-label="Boletos apartados en la siguiente lancha"
+          className="border-warning-ink/30 bg-warning-bg text-warning-ink flex flex-col gap-1.5 rounded-[18px] border-2 px-4 py-3.5"
+        >
+          {reservedTrips.map((trip) => {
+            const vesselWithCode = trip.vesselCode
+              ? `${trip.vesselName} (${trip.vesselCode})`
+              : trip.vesselName;
+            const seatsText =
+              trip.ticketCount > 1
+                ? `lugares ${formatSeatList(trip.seats)}`
+                : `lugar ${trip.seats[0]}`;
+            return (
+              <div key={trip.saleId} className="space-y-0.5">
+                <p className="font-heading text-base font-bold">
+                  + {trip.ticketCount}{" "}
+                  {trip.ticketCount === 1 ? "boleto apartado" : "boletos apartados"} en{" "}
+                  {trip.vesselName}
+                </p>
+                <p className="text-xs font-semibold tabular-nums">
+                  Lugar apartado en {vesselWithCode} · sale después de la actual · {seatsText}
+                </p>
+              </div>
+            );
+          })}
+        </section>
+      )}
 
       {/* Detalles del viaje y cobro */}
       <section

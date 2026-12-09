@@ -25,6 +25,13 @@ const STATUS_LABELS: Record<PassengerBoardingView["departureStatus"], string> = 
   CANCELLED: "Salida cancelada",
 };
 
+const TRIP_STATUS_LABELS: Record<PassengerTripSummary["departureStatus"], string> = {
+  QUEUED: "Apartado",
+  BOARDING: STATUS_LABELS.BOARDING,
+  BOARDING_CLOSED: STATUS_LABELS.BOARDING_CLOSED,
+  IN_TRANSIT: STATUS_LABELS.IN_TRANSIT,
+};
+
 const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
 const timeFormatter = new Intl.DateTimeFormat("es-MX", {
@@ -108,8 +115,9 @@ export function BoardingNotice({
     />
   );
 
-  // Varios viajes en curso a la vez: muestra "Tus viajes en curso" con una tarjeta por venta.
-  if (trips.length > 1) {
+  // Varios viajes en curso a la vez (o un único viaje apartado en fila): muestra tarjeta por venta.
+  const onlyReservedTrip = trips.length === 1 && trips[0]!.departureStatus === "QUEUED";
+  if (trips.length > 1 || (onlyReservedTrip && !boarding)) {
     return (
       <>
         <section aria-labelledby="active-trips-heading" className="space-y-3">
@@ -118,27 +126,35 @@ export function BoardingNotice({
               id="active-trips-heading"
               className="font-heading text-ink text-lg font-bold tracking-[-0.02em]"
             >
-              Tus viajes en curso
+              {trips.length > 1 ? "Tus viajes en curso" : "Tu lugar apartado"}
             </h2>
-            <span className="bg-brand/10 text-brand rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums">
-              {trips.length} viajes
-            </span>
+            {trips.length > 1 && (
+              <span className="bg-brand/10 text-brand rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums">
+                {trips.length} viajes
+              </span>
+            )}
           </div>
 
           <div className="flex flex-col gap-3">
             {trips.map((trip) => {
+              const tripQueued = trip.departureStatus === "QUEUED";
               const tripInTransit = trip.departureStatus === "IN_TRANSIT";
               const tripIsMulti = trip.ticketCount > 1;
               const seatsSummary = tripIsMulti
                 ? `${trip.ticketCount} boletos · lugares ${formatSeatList(trip.seats)}`
                 : `Lugar ${trip.seats[0]}`;
+              const vesselWithCode = trip.vesselCode
+                ? `${trip.vesselName} (${trip.vesselCode})`
+                : trip.vesselName;
               return (
                 <article
                   key={trip.saleId}
                   className={`rounded-2xl border-2 p-4 ${
-                    tripInTransit
-                      ? "border-brand-accent/30 bg-[#eef7f9] text-[#0b3c5d]"
-                      : "border-success-ink/25 bg-success-bg text-success-ink"
+                    tripQueued
+                      ? "border-warning-ink/30 bg-warning-bg text-warning-ink"
+                      : tripInTransit
+                        ? "border-brand-accent/30 bg-[#eef7f9] text-[#0b3c5d]"
+                        : "border-success-ink/25 bg-success-bg text-success-ink"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -148,14 +164,22 @@ export function BoardingNotice({
                     </span>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                        tripInTransit
-                          ? "bg-brand-accent/15 text-[#0b3c5d]"
-                          : "bg-success-ink/12 text-success-ink"
+                        tripQueued
+                          ? "bg-warning-ink/12 text-warning-ink"
+                          : tripInTransit
+                            ? "bg-brand-accent/15 text-[#0b3c5d]"
+                            : "bg-success-ink/12 text-success-ink"
                       }`}
                     >
-                      {STATUS_LABELS[trip.departureStatus]}
+                      {TRIP_STATUS_LABELS[trip.departureStatus]}
                     </span>
                   </div>
+
+                  {tripQueued && (
+                    <p className="mt-1.5 text-sm font-bold">
+                      Lugar apartado en {vesselWithCode} · sale después de la actual
+                    </p>
+                  )}
 
                   <p className="font-heading mt-2 text-xl leading-tight font-bold tabular-nums">
                     {seatsSummary}

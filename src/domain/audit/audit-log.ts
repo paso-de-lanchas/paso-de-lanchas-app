@@ -112,6 +112,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 
   // Operación de muelles y viajes
   BOARDING_QR: "Abordaje con QR",
+  QR_BOARDING_RESERVED_NEXT: "Boletos apartados en siguiente lancha",
   BOARDING_QR_REJECTED: "QR rechazado",
   BOARDING_CANCELLED: "Abordaje cancelado",
   BOARDING_CANCELLED_BY_PASSENGER: "Boleto cancelado por el pasajero",
@@ -225,6 +226,7 @@ const ACTION_CATEGORY_MAP: Record<string, AuditCategory> = {
 
   // Operación
   BOARDING_QR: "OPERATION",
+  QR_BOARDING_RESERVED_NEXT: "OPERATION",
   BOARDING_QR_REJECTED: "OPERATION",
   BOARDING_CANCELLED: "OPERATION",
   BOARDING_CANCELLED_BY_PASSENGER: "OPERATION",
@@ -374,6 +376,8 @@ export function summarizeAuditDetails(action: string, details: unknown): string 
     parts.push(formatCents(d.amountCents));
   } else if (typeof d.totalAmountCents === "number") {
     parts.push(formatCents(d.totalAmountCents));
+  } else if (typeof d.totalCents === "number") {
+    parts.push(formatCents(d.totalCents));
   } else if (typeof d.amount === "string" || typeof d.amount === "number") {
     parts.push(`$${d.amount}`);
   }

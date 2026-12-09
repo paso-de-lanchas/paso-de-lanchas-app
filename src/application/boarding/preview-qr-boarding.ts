@@ -7,9 +7,9 @@ import {
   assertSeatsAvailable,
   assertVehicleSpace,
   BoardingError,
-  MAX_QR_TICKETS,
 } from "@/domain/boarding/boarding";
 import { resolveDiscountForBoarding } from "@/domain/boarding/discount-eligibility";
+import { maxQrTicketsWithOverflow } from "@/domain/boarding/overflow-tickets";
 import type { FareCategory, VesselKind } from "@/domain/fares/fare";
 import { createFareStrategy } from "@/domain/fares/fare-strategy-factory";
 import { parseQrPayload } from "@/domain/qr/qr-payload";
@@ -44,6 +44,13 @@ export interface QrBoardingPreview {
     passengerCapacity: number;
     occupiedSeats: number;
   };
+  /** Siguiente lancha en fila con llegada confirmada y lugares disponibles (solo Lancha). */
+  nextDeparture: {
+    id: string;
+    vesselName: string;
+    vesselCode: string;
+    availableSeats: number;
+  } | null;
   holderFare: {
     category: FareCategory;
     amountCents: number;
@@ -264,6 +271,27 @@ export function createPreviewQrBoarding<Tx>(deps: PreviewQrBoardingDeps<Tx>) {
 
       const availableSeats = Math.max(0, departure.passengerCapacity - departure.occupiedSeats);
 
+      let nextDeparture: QrBoardingPreview["nextDeparture"] = null;
+      if (departure.vesselKind === "BOAT" && deps.store.findNextConfirmedBoatDeparture) {
+        const queued = await deps.store.findNextConfirmedBoatDeparture(tx, dockId);
+        if (queued && queued.status === "QUEUED" && queued.arrivalConfirmedAt !== null) {
+          const nextAvailable = Math.max(0, queued.passengerCapacity - queued.occupiedSeats);
+          if (nextAvailable > 0) {
+            nextDeparture = {
+              id: queued.id,
+              vesselName: queued.vesselName,
+              vesselCode: queued.vesselCode,
+              availableSeats: nextAvailable,
+            };
+          }
+        }
+      }
+
+      const maxTickets = maxQrTicketsWithOverflow({
+        currentAvailable: availableSeats,
+        next: nextDeparture ? { available: nextDeparture.availableSeats } : null,
+      });
+
       return {
         qr: input.qr,
         vesselKind: departure.vesselKind,
@@ -279,6 +307,7 @@ export function createPreviewQrBoarding<Tx>(deps: PreviewQrBoardingDeps<Tx>) {
           passengerCapacity: departure.passengerCapacity,
           occupiedSeats: departure.occupiedSeats,
         },
+        nextDeparture,
         holderFare: {
           category: holderFare.category,
           amountCents: holderFare.amount.cents,
@@ -299,7 +328,7 @@ export function createPreviewQrBoarding<Tx>(deps: PreviewQrBoardingDeps<Tx>) {
               color: vehicle.color ?? null,
             }
           : null,
-        maxTickets: Math.min(MAX_QR_TICKETS, availableSeats),
+        maxTickets,
       };
     });
   };

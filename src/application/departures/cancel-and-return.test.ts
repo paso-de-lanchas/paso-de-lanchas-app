@@ -275,11 +275,12 @@ describe("cancelDeparture, createReturnDeparture y listDepartureBoardings (#46)"
     expect(res.departure.status).toBe("CANCELLED");
     expect(repo.unitOfWork.cancelOtherActiveDeparturesForVessel).toHaveBeenCalledWith(
       expect.anything(),
-      {
+      expect.objectContaining({
         vesselId: "ves-1",
         excludeDepartureId: "dep-1",
         cancelReason: "Falla en bomba de achique",
-      },
+        actorUserId: "admin-1",
+      }),
     );
     expect(repo.createDeparture).not.toHaveBeenCalled();
     expect(repo.enqueueDepartureInTx).not.toHaveBeenCalled();

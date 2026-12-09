@@ -5,10 +5,14 @@ import { DomainError } from "@/domain/shared/domain-error";
 import { passengerCancellationPolicy, pickBoardingsToCancel } from "./passenger-cancellation";
 
 describe("passengerCancellationPolicy", () => {
-  it("permite cancelar con reembolso en lancha abordando", () => {
+  it("permite cancelar con reembolso en lancha abordando o en fila (apartado)", () => {
     expect(
       passengerCancellationPolicy({ vesselKind: "BOAT", departureStatus: "BOARDING" }),
     ).toEqual({ allowed: true, refund: true });
+    expect(passengerCancellationPolicy({ vesselKind: "BOAT", departureStatus: "QUEUED" })).toEqual({
+      allowed: true,
+      refund: true,
+    });
   });
 
   it("permite cancelar sin reembolso en lancha con abordaje cerrado", () => {
@@ -37,13 +41,13 @@ describe("passengerCancellationPolicy", () => {
     }
   });
 
-  it("rechaza salidas canceladas o en fila", () => {
-    for (const departureStatus of ["CANCELLED", "QUEUED"]) {
-      expect(passengerCancellationPolicy({ vesselKind: "BOAT", departureStatus })).toMatchObject({
-        allowed: false,
-        code: "DEPARTURE_NOT_ACTIVE",
-      });
-    }
+  it("rechaza salidas canceladas", () => {
+    expect(
+      passengerCancellationPolicy({ vesselKind: "BOAT", departureStatus: "CANCELLED" }),
+    ).toMatchObject({
+      allowed: false,
+      code: "DEPARTURE_NOT_ACTIVE",
+    });
   });
 });
 

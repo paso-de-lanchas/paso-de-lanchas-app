@@ -19,6 +19,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/infrastructure/db/prisma";
 
 const ACTIVE_DEPARTURE = ["BOARDING", "BOARDING_CLOSED", "IN_TRANSIT"] as const;
+const ACTIVE_TRIP_DEPARTURE = ["QUEUED", "BOARDING", "BOARDING_CLOSED", "IN_TRANSIT"] as const;
 
 function firstNameOf(fullName: string | null | undefined): string | null {
   if (!fullName) return null;
@@ -240,7 +241,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
       const rows = await db.boarding.findMany({
         where: {
           status: "BOARDED",
-          departure: { status: { in: [...ACTIVE_DEPARTURE] } },
+          departure: { status: { in: [...ACTIVE_TRIP_DEPARTURE] } },
           OR: [{ passengerId }, { sale: { passengerId } }],
         },
         orderBy: [{ createdAt: "desc" }, { seatNumber: "asc" }],
@@ -256,7 +257,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
             select: {
               status: true,
               vesselKind: true,
-              vessel: { select: { name: true } },
+              vessel: { select: { name: true, code: true } },
               originDock: { select: { name: true } },
               destinationDock: { select: { name: true } },
             },
@@ -270,10 +271,11 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           saleId: string;
           departureId: string;
           vesselName: string;
+          vesselCode: string;
           vesselKind: "BOAT" | "FERRY";
           originDockName: string;
           destinationDockName: string;
-          departureStatus: "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT";
+          departureStatus: PassengerTripSummary["departureStatus"];
           boardedAt: Date;
           isOwnedQrSale: boolean;
           tickets: PassengerTripTicket[];
@@ -297,10 +299,11 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
             saleId: row.saleId,
             departureId: row.departureId,
             vesselName: row.departure.vessel.name,
+            vesselCode: row.departure.vessel.code,
             vesselKind: row.departure.vesselKind,
             originDockName: row.departure.originDock.name,
             destinationDockName: row.departure.destinationDock.name,
-            departureStatus: row.departure.status as "BOARDING" | "BOARDING_CLOSED" | "IN_TRANSIT",
+            departureStatus: row.departure.status as PassengerTripSummary["departureStatus"],
             boardedAt: row.createdAt,
             isOwnedQrSale:
               row.sale.channel === "QR_BALANCE" && row.sale.passengerId === passengerId,
@@ -321,6 +324,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
             saleId: group.saleId,
             departureId: group.departureId,
             vesselName: group.vesselName,
+            vesselCode: group.vesselCode,
             vesselKind: group.vesselKind,
             originDockName: group.originDockName,
             destinationDockName: group.destinationDockName,

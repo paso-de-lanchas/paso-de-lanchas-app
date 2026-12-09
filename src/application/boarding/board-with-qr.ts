@@ -16,15 +16,18 @@ import {
   resolveDiscountForBoarding,
   resolvePhysicalCredentialDiscount,
 } from "@/domain/boarding/discount-eligibility";
+import { splitTicketsAcrossDepartures } from "@/domain/boarding/overflow-tickets";
 import type { FareCategory } from "@/domain/fares/fare";
 import { createFareStrategy } from "@/domain/fares/fare-strategy-factory";
 import { isDiscountActive, type DiscountType } from "@/domain/account/discount";
 import { parseQrPayload } from "@/domain/qr/qr-payload";
+import { Money } from "@/domain/shared/money";
 
 import type {
   BoardingStore,
   BoardingVehicle,
   CompanionBoardingData,
+  LockedNextDeparture,
   QrScanVerifier,
   TicketCodeGenerator,
 } from "./ports";
@@ -62,6 +65,15 @@ export interface CompanionTicketConfirmation {
   amountCents: number;
 }
 
+export interface ReservedBoardingConfirmation {
+  departureId: string;
+  vesselName: string;
+  vesselCode: string;
+  seats: number[];
+  ticketCodes: string[];
+  totalCents: number;
+}
+
 export interface BoardingConfirmation {
   boardingId: string;
   saleId: string;
@@ -82,6 +94,8 @@ export interface BoardingConfirmation {
   /** Si el descuento del titular se otorgó por credencial física mostrada en taquilla. */
   physicalCredential: DiscountType | null;
   companionTickets: CompanionTicketConfirmation[];
+  /** Boletos excedentes apartados en la siguiente lancha en fila confirmada (solo Lancha). */
+  reserved: ReservedBoardingConfirmation | null;
   vehicle: { plate: string | null; vehicleTypeName: string; color?: string | null } | null;
   departureClosed: boolean;
 }
@@ -173,7 +187,38 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             `No hay ${kindLabel} abordando en este muelle.`,
           );
         }
-        assertSeatsAvailable(departure, input.ticketCount);
+        const currentAvailable = departure.passengerCapacity - departure.occupiedSeats;
+        let nextDeparture: LockedNextDeparture | null = null;
+        let split = { current: input.ticketCount, reserved: 0 };
+
+        if (
+          departure.vesselKind === "BOAT" &&
+          departure.status === "BOARDING" &&
+          currentAvailable > 0 &&
+          input.ticketCount > currentAvailable
+        ) {
+          if (deps.store.lockNextConfirmedBoatDeparture) {
+            const candidate = await deps.store.lockNextConfirmedBoatDeparture(tx, dockId);
+            if (
+              candidate &&
+              candidate.status === "QUEUED" &&
+              candidate.vesselKind === "BOAT" &&
+              candidate.arrivalConfirmedAt !== null
+            ) {
+              nextDeparture = candidate;
+            }
+          }
+          const nextAvailable = nextDeparture
+            ? Math.max(0, nextDeparture.passengerCapacity - nextDeparture.occupiedSeats)
+            : 0;
+          split = splitTicketsAcrossDepartures({
+            requested: input.ticketCount,
+            currentAvailable,
+            next: nextDeparture ? { available: nextAvailable } : null,
+          });
+        } else {
+          assertSeatsAvailable(departure, input.ticketCount);
+        }
 
         const passenger = await deps.store.findPassenger(tx, scanned.userId);
         if (!passenger || !passenger.active) {
@@ -276,32 +321,76 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           at,
         );
 
-        const companionCount = input.ticketCount - 1;
+        const currentCompanionCount = split.current - 1;
+        const reservedCount = split.reserved;
+        const totalCompanionCount = currentCompanionCount + reservedCount;
         const companionFare =
-          companionCount > 0
+          totalCompanionCount > 0
             ? strategy.resolve({ vehicleTypeId: null, discount: null }, fares, at)
             : null;
 
-        const total = companionFare
-          ? holderFare.amount.add(companionFare.amount.multiply(companionCount))
-          : holderFare.amount;
+        const currentTotal =
+          companionFare && currentCompanionCount > 0
+            ? holderFare.amount.add(companionFare.amount.multiply(currentCompanionCount))
+            : holderFare.amount;
+        const reservedTotal =
+          companionFare && reservedCount > 0
+            ? companionFare.amount.multiply(reservedCount)
+            : Money.zero();
+        const grandTotal = currentTotal.add(reservedTotal);
 
         const balance = await deps.store.getBalance(tx, passenger.id);
         if (!balance) {
           throw new BoardingError("PASSENGER_NOT_ACTIVE", "El pasajero no tiene monedero.");
         }
-        assertEnoughBalance(balance, total);
+        assertEnoughBalance(balance, grandTotal);
 
         const seatNumber = nextSeatNumber(departure.highestSeat);
-        const seats = Array.from({ length: input.ticketCount }, (_, idx) => seatNumber + idx);
+        const seats = Array.from({ length: split.current }, (_, idx) => seatNumber + idx);
         const companions: CompanionBoardingData[] = [];
-        if (companionFare && companionCount > 0) {
+        if (companionFare && currentCompanionCount > 0) {
           if (!deps.ticketCodes) {
             throw new Error("TicketCodeGenerator es requerido para boletos de acompañantes.");
           }
-          for (let i = 1; i < input.ticketCount; i += 1) {
+          for (let i = 1; i < split.current; i += 1) {
             companions.push({
               seatNumber: seatNumber + i,
+              fareId: companionFare.fareId,
+              fareCategory: companionFare.category,
+              amount: companionFare.amount,
+              ticketCode: deps.ticketCodes.generate(),
+            });
+          }
+        }
+
+        const reservedTickets: CompanionBoardingData[] = [];
+        let reservedSeats: number[] = [];
+        if (reservedCount > 0) {
+          if (!nextDeparture || !companionFare) {
+            throw new BoardingError(
+              "NOT_ENOUGH_SEATS",
+              currentAvailable === 1
+                ? "Solo queda 1 lugar."
+                : `Solo quedan ${currentAvailable} lugares.`,
+              { available: currentAvailable, requested: input.ticketCount },
+            );
+          }
+          if (!deps.ticketCodes) {
+            throw new Error("TicketCodeGenerator es requerido para boletos apartados.");
+          }
+          if (!deps.store.createReservedBoarding || !deps.store.occupyReservedSeats) {
+            throw new Error(
+              "El almacén de abordaje no soporta apartar boletos en la siguiente lancha.",
+            );
+          }
+          const firstReservedSeat = nextSeatNumber(nextDeparture.highestSeat);
+          reservedSeats = Array.from(
+            { length: reservedCount },
+            (_, idx) => firstReservedSeat + idx,
+          );
+          for (const reservedSeat of reservedSeats) {
+            reservedTickets.push({
+              seatNumber: reservedSeat,
               fareId: companionFare.fareId,
               fareCategory: companionFare.category,
               amount: companionFare.amount,
@@ -321,7 +410,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             fareCategory: holderFare.category,
             amount: holderFare.amount,
             companions,
-            totalAmount: total,
+            totalAmount: currentTotal,
             qrCredentialId: scanned.credentialId,
             qrTimeStep: scanned.timeStep,
             registeredById: actor.adminId,
@@ -336,11 +425,11 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
               passengerId: passenger.id,
               seatNumber,
               seatNumbers: seats,
-              ticketCount: input.ticketCount,
+              ticketCount: split.current,
               fareId: holderFare.fareId,
               fareCategory: holderFare.category,
               amountCents: holderFare.amount.cents,
-              totalCents: total.cents,
+              totalCents: currentTotal.cents,
               discountAlreadyInUse,
               physicalCredential: appliedPhysicalCredential,
               vehicleId: vehicle?.id ?? null,
@@ -350,11 +439,58 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           },
         );
 
+        let balanceAfterCents = created.balanceAfter.cents;
+        let reservedConfirmation: ReservedBoardingConfirmation | null = null;
+
+        if (reservedCount > 0 && nextDeparture) {
+          const reservedCreated = await deps.store.createReservedBoarding!(
+            tx,
+            {
+              departureId: nextDeparture.id,
+              vesselName: nextDeparture.vesselName,
+              passengerId: passenger.id,
+              originSaleId: created.saleId,
+              tickets: reservedTickets,
+              totalAmount: reservedTotal,
+              registeredById: actor.adminId,
+              deviceId,
+              at,
+            },
+            {
+              userId: actor.adminId,
+              action: "QR_BOARDING_RESERVED_NEXT",
+              details: {
+                departureId: nextDeparture.id,
+                ticketCount: reservedCount,
+                seatNumbers: reservedSeats,
+                totalCents: reservedTotal.cents,
+                originSaleId: created.saleId,
+              },
+            },
+          );
+
+          await deps.store.occupyReservedSeats!(tx, {
+            departureId: nextDeparture.id,
+            seats: reservedCount,
+            passengerCapacity: nextDeparture.passengerCapacity,
+          });
+
+          balanceAfterCents = reservedCreated.balanceAfter.cents;
+          reservedConfirmation = {
+            departureId: nextDeparture.id,
+            vesselName: nextDeparture.vesselName,
+            vesselCode: nextDeparture.vesselCode,
+            seats: reservedSeats,
+            ticketCodes: reservedTickets.map((t) => t.ticketCode),
+            totalCents: reservedTotal.cents,
+          };
+        }
+
         const occupied = await deps.store.occupySeat(tx, {
           departureId: departure.id,
           vehicleSpace: vehicle?.vehicleSpace ?? null,
-          seats: input.ticketCount,
-          closeWhenFull: isFullAfterBoarding(departure, input.ticketCount),
+          seats: split.current,
+          closeWhenFull: isFullAfterBoarding(departure, split.current),
           at,
         });
 
@@ -374,8 +510,8 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           ticketCount: input.ticketCount,
           fareCategory: holderFare.category,
           amountCents: holderFare.amount.cents,
-          totalCents: total.cents,
-          balanceAfterCents: created.balanceAfter.cents,
+          totalCents: grandTotal.cents,
+          balanceAfterCents,
           discountType,
           discountAlreadyInUse,
           physicalCredential: appliedPhysicalCredential,
@@ -384,6 +520,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             ticketCode: c.ticketCode,
             amountCents: c.amount.cents,
           })),
+          reserved: reservedConfirmation,
           vehicle: vehicle
             ? {
                 plate: vehicle.plate,

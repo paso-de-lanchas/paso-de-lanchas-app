@@ -542,6 +542,16 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-09 — Ronda de abordaje, parte 4: boletos apartados en la siguiente lancha (solo lancha)
+
+- Si el pasajero pide con su QR más boletos que lugares libres, el excedente se cobra y se aparta en la siguiente lancha
+  en fila con llegada confirmada; nunca en una que aún viene cruzando (decisión del PO). Si no hay o no caben, no se
+  ofrece.
+- Si esa lancha se cancela, se reembolsa al titular. El chofer no puede soltarla ni cambiar de muelle mientras tenga
+  lugares apartados; el administrador debe cancelar la salida.
+- El pasajero ve «Lugar apartado en …» y puede cancelarlo con reembolso (ADR 0011). Con esto termina la ronda de
+  abordaje (partes 1 a 4).
+
 ### 2026-12-09 — Ronda de abordaje, parte 3: el pasajero cancela, asiento libre y varios viajes (solo lancha)
 
 - El pasajero cancela desde la app cuántos boletos quiera de su compra con QR; se cancelan primero los más baratos (los
