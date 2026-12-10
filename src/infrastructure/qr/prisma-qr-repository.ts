@@ -36,5 +36,21 @@ export function createPrismaQrRepository(client: PrismaClient = prisma): QrCrede
         encryptedSecret: Buffer.from(row.totpSecretEnc).toString("utf8"),
       };
     },
+
+    async findById(id) {
+      if (!UUID.test(id)) return null;
+
+      const row = await client.qrCredential.findUnique({
+        where: { id },
+        select: { id: true, userId: true, totpSecretEnc: true, revokedAt: true },
+      });
+      if (!row) return null;
+      return {
+        id: row.id,
+        userId: row.userId,
+        encryptedSecret: Buffer.from(row.totpSecretEnc).toString("utf8"),
+        revokedAt: row.revokedAt,
+      };
+    },
   };
 }

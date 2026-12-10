@@ -36,6 +36,8 @@ export function LoginForm() {
     verificationParam === "invalido"
       ? verificationParam
       : null;
+  const sessionParam = searchParams.get("sesion");
+  const signedOutEverywhere = sessionParam === "cerrada-todos";
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
   const formRef = useRef<HTMLFormElement>(null);
   const { isValid, issues } = useFormValidation(formRef, state);
@@ -122,6 +124,15 @@ export function LoginForm() {
           </Link>
           .
         </div>
+      )}
+
+      {!state.error && signedOutEverywhere && (
+        <p
+          role="status"
+          className="bg-success-bg text-success-ink rounded-xl border border-[#1e6b3a]/25 px-4 py-3 text-sm font-bold"
+        >
+          Cerraste sesión en todos tus dispositivos.
+        </p>
       )}
 
       <FormAlert message={state.error} tone={state.tone} />

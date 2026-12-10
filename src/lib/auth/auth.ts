@@ -13,6 +13,7 @@ import { createRegisterPassenger } from "@/application/auth/register-passenger";
 import { createRequestPasswordReset } from "@/application/auth/request-password-reset";
 import { createResetPassword } from "@/application/auth/reset-password";
 import { createGetCurrentUser, createLogout } from "@/application/auth/session";
+import { createSignOutEverywhere } from "@/application/auth/sign-out-everywhere";
 import { createVerifyEmail } from "@/application/auth/verify-email";
 import { systemClock } from "@/application/shared/ports";
 import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
@@ -21,6 +22,7 @@ import { cryptoTokenService } from "@/infrastructure/auth/crypto-token-service";
 import {
   prismaAuthorizedDeviceRepository,
   prismaSessionRepository,
+  prismaSignOutEverywhereRepository,
   prismaUserCredentialsRepository,
 } from "@/infrastructure/auth/prisma-auth-repositories";
 import { prismaAuthSettings } from "@/infrastructure/auth/prisma-auth-settings";
@@ -69,6 +71,10 @@ const getCurrentUserUseCase = createGetCurrentUser({
   clock: systemClock,
 });
 const logoutUseCase = createLogout({ sessions, tokens: cryptoTokenService, audit });
+const signOutEverywhereUseCase = createSignOutEverywhere({
+  repository: prismaSignOutEverywhereRepository(prisma),
+  clock: systemClock,
+});
 
 const passwords = prismaPasswordRepository(prisma);
 const emailTokens = prismaEmailTokenRepository(prisma);
@@ -163,6 +169,19 @@ export async function signIn(input: LoginInput): Promise<LoginResult> {
 export async function signOut(): Promise<void> {
   const store = await cookies();
   await logoutUseCase(store.get(SESSION_COOKIE)?.value);
+  store.delete(SESSION_COOKIE);
+}
+
+/**
+ * Cierra todas las sesiones del pasajero, revoca sus credenciales QR activas, borra sus
+ * suscripciones push, registra la bitácora y borra la cookie local (RF-038).
+ */
+export async function signOutPassengerEverywhere(actor: {
+  id: string;
+  role: CurrentUser["role"];
+}): Promise<void> {
+  await signOutEverywhereUseCase({ userId: actor.id, role: actor.role });
+  const store = await cookies();
   store.delete(SESSION_COOKIE);
 }
 

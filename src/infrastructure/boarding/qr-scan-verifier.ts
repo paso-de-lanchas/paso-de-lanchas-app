@@ -20,12 +20,13 @@ export function createQrScanVerifier(): QrScanVerifier {
       });
       return result.valid
         ? {
+            valid: true,
             userId: result.userId,
             credentialId: result.credentialId,
             timeStep: result.timeStep,
             ...(result.vehicleId ? { vehicleId: result.vehicleId } : {}),
           }
-        : null;
+        : { valid: false, reason: result.reason };
     },
   };
 }

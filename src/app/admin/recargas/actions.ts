@@ -8,6 +8,7 @@ import type { PassengerWalletSummary } from "@/application/wallet/ports";
 import { createSearchPassenger } from "@/application/wallet/search-passenger";
 import { createTopUpCash } from "@/application/wallet/top-up-cash";
 import { isDiscountActive } from "@/domain/account/discount";
+import { qrRejectMessage } from "@/domain/boarding/boarding";
 import {
   buildRechargeCreditedNotification,
   toPushPayload,
@@ -69,10 +70,10 @@ export async function searchPassengerAction(
 
     if (rawContact.startsWith("PL1.")) {
       const scanned = await createQrScanVerifier().verify(rawContact);
-      if (!scanned) {
+      if (!scanned.valid) {
         return {
           status: "error",
-          message: "El código QR no es válido o ya venció. Pide al pasajero que lo abra de nuevo.",
+          message: qrRejectMessage(scanned.reason),
         };
       }
       passenger = await repo.findPassengerById(scanned.userId);

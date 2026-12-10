@@ -349,6 +349,12 @@ repositorio:
   transacción, bitácora `QR_BOARDING_RESERVED_NEXT`). Cancelar esa salida reembolsa al titular (también las que se
   cancelan de paso en `cancelOtherActiveDeparturesForVessel`); el chofer no puede soltar una lancha con apartados
   (`DEPARTURE_HAS_RESERVATIONS`). El pasajero ve «Lugar apartado en …» y puede cancelarlo con reembolso.
+- **QR completo (issue #39, 2026-12-09):** la taquilla muestra el motivo concreto del rechazo después de «QR no válido.»:
+  vencido, alterado, no es de Paso de Lanchas, sesión cerrada (credencial revocada) o ya usado (mismo código antes de
+  cobrar o por el índice `boardings_qr_credential_id_qr_time_step_key`). `verifyQr` devuelve
+  `{ valid: false, reason }` y la bitácora `BOARDING_QR_REJECTED` guarda el motivo real. «Cerrar sesión en todos mis
+  dispositivos» en `/pasajero/cuenta` → Seguridad (`signOutEverywhere`): en una transacción borra sesiones y
+  suscripciones push y revoca el QR, con bitácora `SIGNED_OUT_EVERYWHERE`; lleva a `/login?sesion=cerrada-todos`.
 
 ## Stack (versiones instaladas)
 
@@ -525,6 +531,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 3 (ADR 0010): cancelación de boletos desde la app del pasajero (reembolso mientras aborda, sin reembolso con abordaje cerrado, más baratos primero), «Avisar asiento libre» del chofer confirmado por el admin (migración `20261209130000_asiento_libre_del_chofer`), «Tus viajes en curso» y «Mostrar mi QR otra vez»; pruebas de dominio, casos de uso, integración (`cancelar-boletos-pasajero.test.ts`) y E2E (`cancelar-boletos-pasajero.spec.ts`) |
 | 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 4 (ADR 0011): boletos que no caben se cobran y se apartan en la siguiente lancha en fila con llegada confirmada (aviso ámbar y desglose en taquilla, «Apartado · código · lugar» al imprimir), reembolso al cancelar esa salida, chofer sin poder soltar una lancha con apartados y apartado cancelable con reembolso desde la app; pruebas de dominio, caso de uso, integración y E2E (`qr-varios-boletos.spec.ts` con `E2E-L2`) |
 | 2026-12-09 | Omar (con Claude) | Logo nuevo (lancha con sol, olas y faro): `public/brand/logo-paso-de-lanchas*.png` recortados; versión clara `logo-paso-de-lanchas-claro-640.png` (barco en blanco) para el fondo azul marino, elegida con `tone="onDark"` (predeterminado) en `BrandLogo`; íconos de la PWA, `apple-icon`, `icon.png` y `favicon.ico` sobre fondo blanco; logo del panel de `AuthShell` más pequeño por la nueva proporción (~1.56:1) |
+| 2026-12-09 | Omar (con Claude y Antigravity) | QR completo (#39), sin quitar nada de lo existente: motivos de rechazo en taquilla (vencido, alterado, no es de Paso de Lanchas, sesión cerrada, ya usado) y en recargas, `ALREADY_USED` antes de cobrar y por `P2002`; «Cerrar sesión en todos mis dispositivos» (sesiones, QR y push) con bitácora `SIGNED_OUT_EVERYWHERE`; pruebas unitarias, de integración (`sign-out-everywhere.test.ts`) y E2E (`cerrar-sesion-todos.spec.ts`) |
 
 ## Registro de errores y soluciones
 
@@ -595,6 +602,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-09 | E2E de reabrir: cerraba el abordaje equivocado | La base de desarrollo tenía otra lancha abordando en Villa Allende y la prueba hacía clic mientras la vista se refrescaba | Esperar el mensaje de cada acción y recargar antes de decidir; cerrar las sobrantes hasta que aborde `E2E-02` |
 | 2026-12-09 | Prueba de integración nueva fallaba al limpiar con `audit_logs es de solo inserción` | Borrar un usuario hace `SET NULL` en `audit_logs`, que la base no permite modificar | No borrar usuarios de prueba que tengan bitácora (correos únicos por prueba) |
 | 2026-12-09 | `prisma migrate status` decía que faltaba una migración tras renombrar su carpeta | Se renombró la carpeta después de aplicarla en local y `_prisma_migrations` guardaba el nombre viejo | `UPDATE _prisma_migrations SET migration_name = '<nuevo>'` con `npx prisma db execute --stdin` (solo en la base local) |
+| 2026-12-09 | E2E: `getByRole("button", { name: "Cerrar sesión" })` encontraba dos botones | El botón nuevo «Cerrar sesión en todos mis dispositivos» también contiene «Cerrar sesión» | Buscar con una expresión exacta (`/^(Salir \()?Cerrar sesión\)?$/`) o `exact: true` |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 
 ## Datos pendientes de confirmar en campo

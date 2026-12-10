@@ -28,4 +28,11 @@ export const E2E_ACCOUNTS = {
     role: "PASSENGER",
     mustChangePassword: false,
   },
+  // Pasajero exclusivo para cerrar-sesion-todos.spec.ts (RF-038).
+  signOutEverywhere: {
+    email: "e2e.cerrar-todos@pasolanchas.test",
+    password: "cerrar-todos-2026",
+    role: "PASSENGER",
+    mustChangePassword: false,
+  },
 } as const;

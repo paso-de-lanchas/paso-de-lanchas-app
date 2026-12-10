@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createBoardWithQr, type BoardingActor } from "@/application/boarding/board-with-qr";
 import { createCancelBoarding } from "@/application/boarding/cancel-boarding";
-import type { QrScanVerifier, ScannedQr } from "@/application/boarding/ports";
+import type { QrScanResult, QrScanVerifier, ScannedQr } from "@/application/boarding/ports";
 import { createCancelDeparture } from "@/application/departures/cancel-departure";
 import { BoardingError } from "@/domain/boarding/boarding";
 import { DomainError } from "@/domain/shared/domain-error";
@@ -32,8 +32,9 @@ const uniq = (prefix: string) => `${prefix}${++seq}${run}`.slice(0, 30);
 /** El QR ya verificado: aquí se prueba la transacción, no la firma TOTP (#20 tiene sus pruebas). */
 class MapVerifier implements QrScanVerifier {
   readonly codes = new Map<string, ScannedQr>();
-  async verify(raw: string) {
-    return this.codes.get(raw) ?? null;
+  async verify(raw: string): Promise<QrScanResult> {
+    const found = this.codes.get(raw);
+    return found ? { valid: true, ...found } : { valid: false, reason: "TAMPERED" };
   }
 }
 
@@ -243,7 +244,8 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const failure = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     expect(failure?.reason).toBeInstanceOf(BoardingError);
-    expect(failure?.reason.code).toBe("QR_ALREADY_USED");
+    expect(failure?.reason.code).toBe("QR_REJECTED");
+    expect((failure?.reason as BoardingError).details.reason).toBe("ALREADY_USED");
     expect(await balanceOf(user.id)).toBe(10_000 - fareCents);
   });
 

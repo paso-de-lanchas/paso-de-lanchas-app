@@ -21,6 +21,24 @@ export class BoardingError extends DomainError {
 
 export const MAX_QR_TICKETS = 5;
 
+export type QrBoardingRejectReason =
+  "MALFORMED" | "TAMPERED" | "EXPIRED" | "REVOKED" | "ALREADY_USED";
+
+export const QR_REJECT_MESSAGES: Record<QrBoardingRejectReason, string> = {
+  EXPIRED: "El código QR ya venció. Pide al pasajero que muestre el código nuevo en su pantalla.",
+  TAMPERED: "El código QR no es válido o fue alterado.",
+  MALFORMED: "Esto no es un código QR de Paso de Lanchas.",
+  REVOKED:
+    "Este QR pertenece a una sesión cerrada. El pasajero debe abrir la app con internet para renovarlo.",
+  ALREADY_USED:
+    "Este código QR ya se usó. Pide al pasajero que espere el siguiente código (cambia cada 30 s).",
+};
+
+/** Siempre empieza con «QR no válido.» (el texto de siempre) y luego el motivo concreto. */
+export function qrRejectMessage(reason: QrBoardingRejectReason): string {
+  return `QR no válido. ${QR_REJECT_MESSAGES[reason]}`;
+}
+
 export type BoardingErrorCode =
   | "NO_DOCK_ASSIGNED"
   | "AUTHORIZED_DEVICE_REQUIRED"

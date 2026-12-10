@@ -192,3 +192,18 @@ export interface PasswordRepository {
    */
   changePassword(userId: string, passwordHash: string, keepSessionTokenHash: string): Promise<void>;
 }
+
+export interface SignOutEverywhereResult {
+  sessionsClosed: number;
+  credentialsRevoked: number;
+}
+
+/** Cierre de sesión en todos los dispositivos del pasajero (RF-038). */
+export interface SignOutEverywhereRepository {
+  /**
+   * En UNA transacción: borra todas las sesiones del usuario, marca `revoked_at = at` en sus
+   * credenciales QR activas, borra sus suscripciones push y registra bitácora
+   * `SIGNED_OUT_EVERYWHERE`.
+   */
+  signOutEverywhere(userId: string, at: Date): Promise<SignOutEverywhereResult>;
+}

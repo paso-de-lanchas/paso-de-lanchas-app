@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect, RedirectType } from "next/navigation";
 
 import { updateProfile } from "@/application/account/update-profile";
 import { uploadValidatedImage } from "@/application/files/file-storage";
@@ -9,6 +10,7 @@ import { DomainError } from "@/domain/shared/domain-error";
 import { PrismaAccountRepository } from "@/infrastructure/account/prisma-account-repository";
 import { getFileStorage } from "@/infrastructure/files/file-storage-factory";
 import { PrismaNotificationRepository } from "@/infrastructure/notifications/prisma-notification-repository";
+import { signOutPassengerEverywhere } from "@/lib/auth/auth";
 import { assertRole } from "@/lib/auth/require-role";
 
 export interface ProfileActionState {
@@ -136,4 +138,10 @@ export async function updateNotificationPreferencesAction(
       message: "No se pudo actualizar tu preferencia de notificaciones.",
     };
   }
+}
+
+export async function signOutEverywhereAction(): Promise<void> {
+  const sessionUser = await assertRole("PASSENGER");
+  await signOutPassengerEverywhere({ id: sessionUser.id, role: sessionUser.role });
+  redirect("/login?sesion=cerrada-todos", RedirectType.replace);
 }

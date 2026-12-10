@@ -542,6 +542,13 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-09 — QR completo (issue #39)
+
+- El PO pidió que lo nuevo sume sin quitar nada del QR actual. La taquilla ahora dice por qué no pasa un QR (vencido,
+  alterado, no es de Paso de Lanchas, sesión cerrada o ya usado), siempre después de «QR no válido.».
+- El pasajero puede «Cerrar sesión en todos mis dispositivos» si pierde el celular: se cierran sus sesiones, se revoca
+  su QR y se apagan sus notificaciones push.
+
 ### 2026-12-09 — Ronda de abordaje, parte 4: boletos apartados en la siguiente lancha (solo lancha)
 
 - Si el pasajero pide con su QR más boletos que lugares libres, el excedente se cobra y se aparta en la siguiente lancha

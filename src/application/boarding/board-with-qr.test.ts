@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import type { QrRejectReason } from "@/application/qr/verify-qr";
 import type { AuditEntry, ChangeAudit } from "@/application/shared/ports";
 import { InputError } from "@/application/shared/input-error";
-import { BoardingError } from "@/domain/boarding/boarding";
+import { BoardingError, qrRejectMessage } from "@/domain/boarding/boarding";
 import type { FareOption } from "@/domain/fares/fare-strategy";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import { buildQrPayload } from "@/domain/qr/qr-payload";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
+import { Prisma } from "@/generated/prisma/client";
+import { toBoardingError } from "@/infrastructure/boarding/prisma-boarding-store";
 
 import { createBoardWithQr, type BoardingActor } from "./board-with-qr";
 import { createPreviewQrBoarding } from "./preview-qr-boarding";
@@ -19,6 +22,8 @@ import type {
   CreateReservedBoardingData,
   LockedDeparture,
   LockedNextDeparture,
+  QrScanResult,
+  QrScanVerifier,
   ScannedQr,
 } from "./ports";
 
@@ -148,6 +153,12 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
     return this.state.boardings.some(
       (b) =>
         b.departureId === departureId && b.passengerId === passengerId && b.status === "BOARDED",
+    );
+  }
+
+  async hasUsedQrCode(_tx: "tx", qrCredentialId: string, qrTimeStep: number) {
+    return this.state.boardings.some(
+      (b) => b.qrCredentialId === qrCredentialId && b.qrTimeStep === qrTimeStep,
     );
   }
 
@@ -341,10 +352,15 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
   }
 }
 
-class FakeVerifier {
-  constructor(private readonly codes: Map<string, ScannedQr>) {}
-  async verify(raw: string) {
-    return this.codes.get(raw) ?? null;
+class FakeVerifier implements QrScanVerifier {
+  constructor(
+    private readonly codes: Map<string, ScannedQr>,
+    private readonly rejections: Map<string, QrRejectReason> = new Map(),
+  ) {}
+  async verify(raw: string): Promise<QrScanResult> {
+    const found = this.codes.get(raw);
+    if (found) return { valid: true, ...found };
+    return { valid: false, reason: this.rejections.get(raw) ?? "TAMPERED" };
   }
 }
 
@@ -496,12 +512,138 @@ describe("escanear el QR: cobro y lugar en una sola transacción", () => {
     expect(result).toMatchObject({ fareCategory: "GENERAL", discountType: null });
   });
 
-  it("rechaza un QR inválido sin decir por qué y lo deja en la bitácora", async () => {
+  it("rechaza un QR inválido con motivo claro y lo deja en la bitácora", async () => {
     const error = await errorOf(board({ qr: "PL1.basura.123456" }, ADMIN));
     expect(error.code).toBe("QR_REJECTED");
+    expect(error.details.reason).toBe("TAMPERED");
+    expect(error.message).toBe(qrRejectMessage("TAMPERED"));
     expect(store.runs).toBe(0);
     expect(rejectedAudits).toEqual([
-      expect.objectContaining({ action: "BOARDING_QR_REJECTED", userId: "admin-1" }),
+      expect.objectContaining({
+        action: "BOARDING_QR_REJECTED",
+        userId: "admin-1",
+        details: expect.objectContaining({ reason: "TAMPERED" }),
+      }),
+    ]);
+  });
+
+  it.each(["EXPIRED", "TAMPERED", "MALFORMED", "REVOKED"] as const)(
+    "propaga el motivo %s en details.reason, mensaje y bitácora al abordar y en vista previa",
+    async (reason) => {
+      const verifier = new FakeVerifier(new Map(), new Map([["QR-BAD", reason]]));
+      const localAudits: AuditEntry[] = [];
+      const auditLogger = { log: async (entry: AuditEntry) => void localAudits.push(entry) };
+      const boardLocal = createBoardWithQr<"tx">({
+        verifier,
+        store,
+        auditLogger,
+        ticketCodes: fakeTicketCodes,
+        clock: { now: () => NOW },
+      });
+      const previewLocal = createPreviewQrBoarding<"tx">({
+        verifier,
+        store,
+        auditLogger,
+        clock: { now: () => NOW },
+      });
+
+      const previewErr = await errorOf(previewLocal({ qr: "QR-BAD" }, ADMIN));
+      expect(previewErr.code).toBe("QR_REJECTED");
+      expect(previewErr.details.reason).toBe(reason);
+      expect(previewErr.message).toBe(qrRejectMessage(reason));
+
+      const boardErr = await errorOf(boardLocal({ qr: "QR-BAD" }, ADMIN));
+      expect(boardErr.code).toBe("QR_REJECTED");
+      expect(boardErr.details.reason).toBe(reason);
+      expect(boardErr.message).toBe(qrRejectMessage(reason));
+
+      expect(localAudits).toHaveLength(2);
+      expect(localAudits[0]?.details).toMatchObject({ reason });
+      expect(localAudits[1]?.details).toMatchObject({ reason });
+    },
+  );
+
+  it("rechaza con ALREADY_USED antes de cobrar si la credencial y paso ya se usaron en otra salida", async () => {
+    await board({ qr: "QR-ANA" }, ADMIN);
+    // Cambia a otra salida distinta para probar reutilización del mismo código TOTP.
+    store.state.departure = {
+      ...store.state.departure!,
+      id: "dep-2",
+      occupiedSeats: 0,
+      highestSeat: null,
+    };
+
+    const previewErr = await errorOf(preview({ qr: "QR-ANA" }, ADMIN));
+    expect(previewErr.code).toBe("QR_REJECTED");
+    expect(previewErr.details.reason).toBe("ALREADY_USED");
+    expect(previewErr.message).toBe(qrRejectMessage("ALREADY_USED"));
+
+    const boardErr = await errorOf(board({ qr: "QR-ANA" }, ADMIN));
+    expect(boardErr.code).toBe("QR_REJECTED");
+    expect(boardErr.details.reason).toBe("ALREADY_USED");
+    expect(boardErr.message).toBe(qrRejectMessage("ALREADY_USED"));
+    expect(store.state.balances.get("ana")).toBe(9000); // no se cobró dos veces
+    expect(rejectedAudits).toEqual([
+      expect.objectContaining({
+        action: "BOARDING_QR_REJECTED",
+        details: expect.objectContaining({ reason: "ALREADY_USED" }),
+      }),
+      expect.objectContaining({
+        action: "BOARDING_QR_REJECTED",
+        details: expect.objectContaining({ reason: "ALREADY_USED" }),
+      }),
+    ]);
+  });
+
+  it("traduce Prisma P2002 del índice único de QR a QR_REJECTED con reason ALREADY_USED", async () => {
+    const prismaError = new Prisma.PrismaClientKnownRequestError(
+      "Unique constraint failed on the constraint: `boardings_qr_credential_id_qr_time_step_key`",
+      {
+        code: "P2002",
+        clientVersion: "7.10.1",
+        meta: { target: ["qr_credential_id", "qr_time_step"] },
+      },
+    );
+    const mapped = toBoardingError(prismaError);
+    expect(mapped).toBeInstanceOf(BoardingError);
+    expect((mapped as BoardingError).code).toBe("QR_REJECTED");
+    expect((mapped as BoardingError).details.reason).toBe("ALREADY_USED");
+    expect((mapped as BoardingError).message).toBe(qrRejectMessage("ALREADY_USED"));
+
+    // Si la carrera ocurre al insertar (P2002), boardWithQr también lo registra en bitácora.
+    const racingStore: BoardingStore<"tx"> = {
+      ...store,
+      run: (work) => store.run(work),
+      lockBoardingDeparture: (tx, dockId) => store.lockBoardingDeparture(tx, dockId),
+      findPassenger: (tx, userId) => store.findPassenger(tx, userId),
+      hasActiveBoarding: (tx, depId, userId) => store.hasActiveBoarding(tx, depId, userId),
+      hasUsedQrCode: async () => false,
+      hasActiveDiscountedBoarding: (tx, userId) => store.hasActiveDiscountedBoarding(tx, userId),
+      listPassengerVehicles: (tx, ownerId) => store.listPassengerVehicles(tx, ownerId),
+      getVehicleSpace: (tx, depId, space) => store.getVehicleSpace(tx, depId, space),
+      listFares: () => store.listFares(),
+      getBalance: (tx, userId) => store.getBalance(tx, userId),
+      createBoarding: async () => {
+        throw toBoardingError(prismaError);
+      },
+      occupySeat: (tx, input) => store.occupySeat(tx, input),
+    };
+    const boardRacing = createBoardWithQr<"tx">({
+      verifier: new FakeVerifier(new Map([["QR-ANA", qrAna]])),
+      store: racingStore,
+      auditLogger: { log: async (entry) => void rejectedAudits.push(entry) },
+      ticketCodes: fakeTicketCodes,
+      clock: { now: () => NOW },
+    });
+
+    const err = await errorOf(boardRacing({ qr: "QR-ANA" }, ADMIN));
+    expect(err.code).toBe("QR_REJECTED");
+    expect(err.details.reason).toBe("ALREADY_USED");
+    expect(rejectedAudits).toEqual([
+      expect.objectContaining({
+        action: "BOARDING_QR_REJECTED",
+        details: expect.objectContaining({ reason: "ALREADY_USED" }),
+      }),
     ]);
   });
 
@@ -542,7 +684,9 @@ describe("escanear el QR: cobro y lugar en una sola transacción", () => {
 
   it("rechaza a un pasajero inactivo o sin cuenta", async () => {
     store.state.passengers.set("ana", { ...ana, active: false });
-    expect((await errorOf(board({ qr: "QR-ANA" }, ADMIN))).code).toBe("PASSENGER_NOT_ACTIVE");
+    const inactiveErr = await errorOf(board({ qr: "QR-ANA" }, ADMIN));
+    expect(inactiveErr.code).toBe("PASSENGER_NOT_ACTIVE");
+    expect(inactiveErr.message).toBe("La cuenta del pasajero está bloqueada o inactiva.");
     store.state.passengers.delete("ana");
     expect((await errorOf(board({ qr: "QR-ANA" }, ADMIN))).code).toBe("PASSENGER_NOT_ACTIVE");
   });
@@ -753,7 +897,7 @@ describe("abordar el transbordador con vehículo", () => {
 
     const error = await errorOf(board({ qr: qrWithForeign }, ADMIN));
     expect(error.code).toBe("VEHICLE_NOT_FOUND");
-    expect(error.message).toBe("Este vehículo no está registrado a nombre del pasajero.");
+    expect(error.message).toBe("El vehículo del QR no pertenece al pasajero o ya no está activo.");
     expect(store.state.balances.get("ana")).toBe(10_000);
     expect(store.state.boardings).toHaveLength(0);
   });
@@ -774,7 +918,7 @@ describe("abordar el transbordador con vehículo", () => {
 
     const error = await errorOf(board({ qr: qrWithCar }, ADMIN));
     expect(error.code).toBe("VEHICLE_NOT_FOUND");
-    expect(error.message).toBe("Este vehículo no está registrado a nombre del pasajero.");
+    expect(error.message).toBe("El vehículo del QR no pertenece al pasajero o ya no está activo.");
     expect(store.state.balances.get("ana")).toBe(10_000);
   });
 
