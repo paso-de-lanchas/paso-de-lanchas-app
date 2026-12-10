@@ -1,0 +1,191 @@
+"use client";
+
+import { ChevronDown, XCircle } from "lucide-react";
+import { useActionState } from "react";
+
+import type { CancellableBoardingView } from "@/application/boarding/ticket-office-queries";
+
+import { cancelBoardingAction, type CancelBoardingState } from "./actions";
+
+const currency = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+const peso = (cents: number) => currency.format(cents / 100);
+
+const timeFormat = new Intl.DateTimeFormat("es-MX", {
+  timeZone: "America/Mexico_City",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const CATEGORY_LABELS: Record<string, string> = {
+  GENERAL: "General",
+  STUDENT: "Estudiante",
+  INAPAM: "INAPAM",
+  PEDESTRIAN: "Peatón",
+  VEHICLE: "Vehículo",
+};
+
+export function CancellableBoardings({
+  items,
+  cancellationMessage,
+  onBoardingCancelled,
+}: {
+  items: CancellableBoardingView[];
+  cancellationMessage: string | null;
+  onBoardingCancelled: (boardingId: string, message: string) => void;
+}) {
+  return (
+    <section
+      aria-label="Abordajes de la salida"
+      className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs print:hidden"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 className="font-heading text-ink text-xl font-bold">Abordajes de la salida</h2>
+          <p className="text-ink-muted text-xs">
+            Puedes cancelar y reembolsar un boleto antes de que inicie el viaje.
+          </p>
+        </div>
+        <span className="bg-surface text-ink-muted rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums">
+          {items.length} activos
+        </span>
+      </div>
+
+      {cancellationMessage && (
+        <p
+          role="status"
+          className="bg-success-bg text-success-ink rounded-xl p-3 text-sm font-bold"
+        >
+          {cancellationMessage}
+        </p>
+      )}
+
+      {items.length === 0 ? (
+        <p className="text-ink-muted text-sm">No hay abordajes activos que se puedan cancelar.</p>
+      ) : (
+        <ul className="divide-line divide-y">
+          {items.map((item) => {
+            const folio = item.ticketCode ?? `ABD-${item.id.slice(0, 6).toUpperCase()}`;
+            return (
+              <li key={item.id} className="py-3 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="bg-brand/10 text-brand rounded-lg px-2 py-0.5 font-mono text-xs font-bold tabular-nums">
+                      Lugar {item.seatNumber}
+                    </span>
+                    <span className="text-ink font-bold">
+                      {item.passengerName ?? "Sin cuenta (boleto)"}
+                    </span>
+                    <span className="bg-surface text-ink rounded-full px-2 py-0.5 text-xs font-semibold">
+                      {item.vesselKind === "FERRY" ? "Transbordador" : "Lancha"}
+                    </span>
+                    <span className="text-ink-muted text-xs">
+                      · {CATEGORY_LABELS[item.fareCategory] ?? item.fareCategory} ·{" "}
+                      {item.vesselName} → {item.destinationDockName}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-ink font-bold tabular-nums">
+                      {peso(item.amountCents)}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-bold ${
+                        item.paymentMethod === "CASH"
+                          ? "bg-warning-bg text-warning-ink"
+                          : "bg-sky-100 text-sky-900"
+                      }`}
+                    >
+                      {item.paymentMethod === "CASH" ? "Efectivo" : "Saldo (QR)"}
+                    </span>
+                    <span className="text-ink-muted tabular-nums">
+                      {timeFormat.format(new Date(item.createdAt))}
+                    </span>
+                    <span className="text-ink-muted font-mono">{folio}</span>
+                  </div>
+                </div>
+
+                <details className="group mt-2">
+                  <summary className="text-danger-ink inline-flex cursor-pointer list-none items-center gap-1 text-xs font-bold hover:underline">
+                    <XCircle className="size-3.5" aria-hidden="true" />
+                    Cancelar este abordaje
+                    <ChevronDown
+                      className="size-3.5 transition-transform group-open:rotate-180"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <CancelBoardingForm
+                    boardingId={item.id}
+                    paymentMethod={item.paymentMethod}
+                    onBoardingCancelled={onBoardingCancelled}
+                  />
+                </details>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function CancelBoardingForm({
+  boardingId,
+  paymentMethod,
+  onBoardingCancelled,
+}: {
+  boardingId: string;
+  paymentMethod: "BALANCE" | "CASH";
+  onBoardingCancelled: (boardingId: string, message: string) => void;
+}) {
+  const [state, formAction, pending] = useActionState<CancelBoardingState, FormData>(
+    async (previousState, formData) => {
+      const result = await cancelBoardingAction(previousState, formData);
+      if (result.status === "success") {
+        onBoardingCancelled(result.boardingId, result.message);
+      }
+      return result;
+    },
+    { status: "idle" },
+  );
+
+  return (
+    <form
+      action={formAction}
+      className="bg-danger-bg/50 border-danger-ink/25 mt-2 flex flex-col gap-2.5 rounded-xl border p-3 sm:flex-row sm:items-end"
+    >
+      <input type="hidden" name="boardingId" value={boardingId} />
+      <label
+        htmlFor={`motivo-${boardingId}`}
+        className="text-danger-ink flex flex-1 flex-col gap-1 text-xs font-bold"
+      >
+        Motivo obligatorio (
+        {paymentMethod === "CASH" ? "registra devolución en efectivo" : "reembolsa al saldo"})
+        <input
+          id={`motivo-${boardingId}`}
+          name="reason"
+          required
+          maxLength={500}
+          disabled={pending}
+          placeholder="Ej. Error de captura o el pasajero desistió"
+          className="border-danger-ink/30 text-ink min-h-10 rounded-lg border bg-white px-3 text-sm font-normal"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={pending}
+        className="bg-danger-ink min-h-10 cursor-pointer rounded-xl px-4 text-sm font-bold text-white hover:opacity-90 disabled:opacity-60"
+      >
+        {pending ? "Cancelando…" : "Cancelar abordaje"}
+      </button>
+      {state.status !== "idle" && (
+        <p
+          role={state.status === "error" ? "alert" : "status"}
+          className={`text-xs font-bold ${
+            state.status === "error" ? "text-danger-ink" : "text-success-ink"
+          }`}
+        >
+          {state.message}
+        </p>
+      )}
+    </form>
+  );
+}

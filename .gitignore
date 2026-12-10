@@ -43,3 +43,16 @@ desktop.ini
 ~$*
 *.drawio.bkp
 .$*.bkp
+
+# Prisma Client generado
+src/generated/
+
+# Next.js extra
+*.pem
+.yarn/*
+
+# Credenciales subidas en desarrollo (Issue #18)
+uploads/
+
+# Worker de MapLibre copiado de node_modules (scripts/copy-maplibre-worker.mjs)
+/public/vendor/

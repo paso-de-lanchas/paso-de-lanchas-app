@@ -1,0 +1,617 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Colores del prototipo (Claude Design) y del logo. Úsalos como clases: bg-brand, text-ink, etc. */
+:root {
+  --brand: #0b3c5d;
+  --brand-hover: #082f49;
+  --brand-accent: #0b5e70;
+  /* Identidad morada del módulo de Superadministración (#3B2A5C del prototipo). */
+  --super: #3b2a5c;
+  --super-hover: #2d1f48;
+  --super-soft: #ece6f5;
+  --super-border: #8c7bb0;
+  --surface: #f3f6f8;
+  --ink: #0f2433;
+  --ink-muted: #4a5b68;
+  --line: #d5dee5;
+  /* Borde de campos: 3.3:1 sobre blanco (WCAG 1.4.11 pide 3:1 en controles). */
+  --line-strong: #7c8f9c;
+  --success-bg: #e3f2e8;
+  --success-ink: #1e4d2e;
+  --danger-bg: #fbe4e4;
+  --danger-ink: #7a1414;
+  --warning-bg: #fff1d6;
+  --warning-ink: #5c3900;
+  /* Colores del logo (lanchas, olas y sol): solo acentos, nunca texto sobre blanco. */
+  --sea: #0a88b8;
+  --sky: #46c2dc;
+  --sun: #f5ad0a;
+  --background: var(--surface);
+  --foreground: var(--ink);
+  --card: #ffffff;
+  --card-foreground: var(--ink);
+  --popover: #ffffff;
+  --primary: var(--brand);
+}
+
+/* Tema morado para Superadministración: reasigna las variables de marca sin duplicar vistas.
+   --brand-accent (#5b4590) mantiene contraste 7.78:1 sobre blanco y 7.16:1 sobre --surface (AAA). */
+.theme-super {
+  --brand: var(--super);
+  --brand-hover: var(--super-hover);
+  --brand-accent: #5b4590;
+  --primary: var(--super);
+}
+
+@theme inline {
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-accent: var(--brand-accent);
+  --color-super: var(--super);
+  --color-super-hover: var(--super-hover);
+  --color-super-soft: var(--super-soft);
+  --color-super-border: var(--super-border);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-success-bg: var(--success-bg);
+  --color-success-ink: var(--success-ink);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-ink: var(--danger-ink);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-ink: var(--warning-ink);
+  --color-sea: var(--sea);
+  --color-sky: var(--sky);
+  --color-sun: var(--sun);
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-heading: var(--font-heading-src), system-ui, sans-serif;
+}
+
+/* Curvas de movimiento (Emil Kowalski): ease-out fuerte para que la respuesta se sienta inmediata. */
+@theme {
+  --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* Botones y elementos que se presionan: se hunden un poco al tocarlos (respuesta táctil). */
+.pressable {
+  transition:
+    transform 160ms var(--ease-snappy),
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Avisos que aparecen (errores del formulario): entran sin brincar desde la nada. */
+.appear {
+  transition:
+    opacity 200ms var(--ease-snappy),
+    transform 200ms var(--ease-snappy);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* Banner marquee de la pantalla inicial: solo transform en la pista. */
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: marquee-scroll 28s linear infinite;
+}
+
+.marquee-static {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .marquee:hover .marquee-track {
+    animation-play-state: paused;
+  }
+}
+
+.marquee:focus-within .marquee-track {
+  animation-play-state: paused;
+}
+
+/* Cursor del efecto máquina de escribir. */
+@keyframes cursor-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.typewriter-cursor {
+  animation: cursor-blink 800ms step-end infinite;
+}
+
+/* Entrada suave de los botones de la pantalla inicial (sin bloquear clics). */
+@keyframes home-cta-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.home-cta-1 {
+  animation: home-cta-enter 280ms var(--ease-snappy) 360ms both;
+}
+
+.home-cta-2 {
+  animation: home-cta-enter 280ms var(--ease-snappy) 430ms both;
+}
+
+/* Crecimiento sutil al pasar el puntero en los botones de la pantalla inicial (solo ratón). */
+.home-cta-hover {
+  transition:
+    transform 200ms var(--ease-snappy),
+    box-shadow 200ms var(--ease-snappy),
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-cta-hover:hover {
+    transform: scale(1.04);
+    box-shadow: 0 10px 26px rgb(4 22 36 / 0.28);
+  }
+}
+
+.home-cta-hover:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Parpadeo de atención cada 5 min (300 s) en avisos del servicio: 2–3 pulsos en los primeros ~2.4 s. */
+@keyframes notice-attention-flash {
+  0%,
+  0.9%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 1px 2px rgb(15 36 51 / 0.05);
+  }
+  0.15%,
+  0.45%,
+  0.72% {
+    transform: scale(1.018);
+    box-shadow:
+      0 0 0 4px var(--notice-ring, rgb(245 173 10 / 0.45)),
+      0 6px 18px rgb(15 36 51 / 0.12);
+  }
+  0.3%,
+  0.58% {
+    transform: scale(1);
+    box-shadow: 0 1px 2px rgb(15 36 51 / 0.05);
+  }
+}
+
+.notice-attention-warning {
+  --notice-ring: rgb(245 173 10 / 0.5);
+  animation: notice-attention-flash 300s var(--ease-snappy) 400ms infinite;
+}
+
+.notice-attention-danger {
+  --notice-ring: rgb(185 28 28 / 0.45);
+  animation: notice-attention-flash 300s var(--ease-snappy) 400ms infinite;
+}
+
+/* Microanimaciones de las ilustraciones de avisos (solo transform/opacity). */
+@keyframes notice-rain-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  25% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes notice-lightning {
+  0%,
+  68%,
+  74%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.96);
+  }
+  70%,
+  76% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes notice-wind-flow {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateX(-3px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(4px);
+  }
+}
+
+@keyframes notice-fog-drift {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: translateX(-3px);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translateX(3px);
+  }
+}
+
+@keyframes notice-wave-rock {
+  0%,
+  100% {
+    transform: translateX(-2px) translateY(0);
+  }
+  50% {
+    transform: translateX(3px) translateY(-1.5px);
+  }
+}
+
+@keyframes notice-sun-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes notice-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+.notice-anim-drop-1 {
+  animation: notice-rain-drop 1.4s ease-in infinite;
+}
+.notice-anim-drop-2 {
+  animation: notice-rain-drop 1.4s ease-in 0.45s infinite;
+}
+.notice-anim-drop-3 {
+  animation: notice-rain-drop 1.4s ease-in 0.9s infinite;
+}
+.notice-anim-bolt {
+  transform-origin: center;
+  animation: notice-lightning 3.2s ease-in-out infinite;
+}
+.notice-anim-wind-1 {
+  animation: notice-wind-flow 2.2s ease-in-out infinite;
+}
+.notice-anim-wind-2 {
+  animation: notice-wind-flow 2.2s ease-in-out 0.4s infinite;
+}
+.notice-anim-fog-1 {
+  animation: notice-fog-drift 3.4s ease-in-out infinite;
+}
+.notice-anim-fog-2 {
+  animation: notice-fog-drift 3.4s ease-in-out 0.9s infinite;
+}
+.notice-anim-wave-1 {
+  animation: notice-wave-rock 2.4s ease-in-out infinite;
+}
+.notice-anim-wave-2 {
+  animation: notice-wave-rock 2.4s ease-in-out 0.6s infinite;
+}
+.notice-anim-sun {
+  transform-origin: 32px 32px;
+  animation: notice-sun-spin 18s linear infinite;
+}
+.notice-anim-float {
+  animation: notice-float 2.8s ease-in-out infinite;
+}
+
+/* Pulso del marcador de embarcación y la insignia "En vivo" del mapa (solo transform/opacity). */
+@keyframes vessel-ping {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  75%,
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.vessel-marker-pulse {
+  animation: vessel-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes live-dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.55;
+  }
+}
+
+.live-dot-pulse {
+  animation: live-dot-pulse 1.8s ease-in-out infinite;
+}
+
+/* Entrada suave escalonada de secciones (solo al cargar, desactivada con reduce-motion). */
+@keyframes section-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.section-enter {
+  animation: section-enter 240ms var(--ease-snappy) both;
+}
+
+.enter-delay-1 {
+  animation-delay: 45ms;
+}
+
+.enter-delay-2 {
+  animation-delay: 90ms;
+}
+
+.enter-delay-3 {
+  animation-delay: 135ms;
+}
+
+.enter-delay-4 {
+  animation-delay: 180ms;
+}
+
+.enter-delay-5 {
+  animation-delay: 225ms;
+}
+
+.enter-delay-6 {
+  animation-delay: 270ms;
+}
+
+/* Cross-fade suave cuando el QR TOTP se renueva cada 30 s (solo opacity, sin salto de layout). */
+@keyframes qr-refresh-fade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.qr-refresh-fade {
+  animation: qr-refresh-fade 150ms ease-out both;
+}
+
+/* Ola continua en la barra de progreso del QR (solo transform, quieta en reduced-motion). */
+@keyframes qr-wave-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.qr-wave {
+  will-change: transform;
+  animation: qr-wave-slide 2.4s linear infinite;
+}
+
+/* Botón principal con silueta de casco de lancha: leve balanceo al presionar (120 ms). */
+.boat-btn {
+  transition:
+    transform 120ms var(--ease-snappy),
+    filter 150ms ease;
+}
+
+.boat-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: rotate(-1deg) translateY(1px);
+}
+
+.boat-hull {
+  clip-path: polygon(0% 0%, calc(100% - 22px) 0%, 100% 50%, calc(100% - 22px) 100%, 0% 100%);
+  border-radius: 14px 0 0 14px;
+}
+
+/* Modal de mapa ampliado: entrada centrada (scale 0.96 -> 1 + opacity, 200 ms ease-out). */
+.map-modal-dialog {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 200ms var(--ease-snappy),
+    transform 200ms var(--ease-snappy);
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.map-modal-dialog::backdrop {
+  background: rgb(15 36 51 / 0.55);
+  backdrop-filter: blur(4px);
+}
+
+/* Entrada celebratoria corta al confirmar abordaje (solo transform/opacity). */
+@keyframes boarded-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.boarded-enter {
+  animation: boarded-enter 260ms var(--ease-snappy) both;
+}
+
+/* Brillo de los skeletons: solo transform sobre un pseudo-elemento. */
+@keyframes skeleton-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.55) 50%, transparent 100%);
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .pressable:active:not(:disabled) {
+    transform: none;
+  }
+  .appear {
+    @starting-style {
+      transform: none;
+    }
+  }
+  .marquee-track {
+    display: none;
+    animation: none;
+  }
+  .marquee-static {
+    display: flex;
+  }
+  .typewriter-cursor {
+    animation: none;
+  }
+  .home-cta-1,
+  .home-cta-2,
+  .section-enter,
+  .notice-attention-warning,
+  .notice-attention-danger,
+  .notice-anim-drop-1,
+  .notice-anim-drop-2,
+  .notice-anim-drop-3,
+  .notice-anim-bolt,
+  .notice-anim-wind-1,
+  .notice-anim-wind-2,
+  .notice-anim-fog-1,
+  .notice-anim-fog-2,
+  .notice-anim-wave-1,
+  .notice-anim-wave-2,
+  .notice-anim-sun,
+  .notice-anim-float,
+  .vessel-marker-pulse,
+  .live-dot-pulse,
+  .qr-refresh-fade,
+  .qr-wave,
+  .boarded-enter {
+    animation: none;
+  }
+  .boat-btn:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: none;
+  }
+  .map-modal-dialog {
+    transition: none;
+    @starting-style {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .home-cta-hover:hover,
+  .home-cta-hover:active:not(:disabled) {
+    transform: none;
+  }
+  .skeleton-shimmer::after {
+    display: none;
+    animation: none;
+  }
+}
+
+/* Impresión limpia para boletos de taquilla, listas de pasajeros, corte de caja y reportes. */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-ticket-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+/* Detecta el autocompletado del navegador: Chrome/Safari no disparan `input` al rellenar,
+   pero sí `animationstart`; useFormValidity lo escucha para habilitar el botón principal. */
+@keyframes autofill-detect {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+input:-webkit-autofill {
+  animation-name: autofill-detect;
+  animation-duration: 1ms;
+}
