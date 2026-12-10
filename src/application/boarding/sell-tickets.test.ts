@@ -42,7 +42,7 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
     destinationDockName: "Villa Allende",
     passengerCapacity: 4,
     occupiedSeats: 0,
-    highestSeat: null,
+    activeSeats: [],
   };
   maxTickets = 5;
   fares: FareOption[] = [
@@ -55,7 +55,9 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
 
   async run<T>(work: (tx: "tx") => Promise<T>): Promise<T> {
     const original = {
-      departure: this.departure ? { ...this.departure } : null,
+      departure: this.departure
+        ? { ...this.departure, activeSeats: [...this.departure.activeSeats] }
+        : null,
       sales: [...this.sales],
       vehicleSpaces: new Map([...this.vehicleSpaces].map(([key, value]) => [key, { ...value }])),
     };
@@ -70,7 +72,9 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
   }
 
   async lockBoardingDeparture(_tx: "tx", dockId: string) {
-    return this.departure?.dockId === dockId ? { ...this.departure } : null;
+    return this.departure?.dockId === dockId
+      ? { ...this.departure, activeSeats: [...this.departure.activeSeats] }
+      : null;
   }
 
   async listFares() {
@@ -86,7 +90,6 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
     input: { vehicleSpace: VehicleSpace | null; closeWhenFull: boolean },
   ) {
     this.departure!.occupiedSeats += 1;
-    this.departure!.highestSeat = (this.departure!.highestSeat ?? 0) + 1;
     if (input.vehicleSpace !== null) {
       this.vehicleSpaces.get(input.vehicleSpace)!.occupied += 1;
     }
@@ -111,6 +114,9 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
     audit: TicketOfficeSaleAudit,
   ): Promise<CreatedTicketOfficeSale> {
     this.sales.push({ tickets: input.tickets, total: input.total, audit });
+    if (this.departure) {
+      this.departure.activeSeats.push(...input.tickets.map((t) => t.seatNumber));
+    }
     return {
       saleId: `sale-${this.sales.length}`,
       tickets: input.tickets.map((ticket, index) => ({
@@ -140,7 +146,7 @@ function setup() {
 describe("venta de boletos en taquilla", () => {
   beforeEach(setup);
 
-  it("cobra en una venta y asigna lugares consecutivos con su código", async () => {
+  it("cobra en una venta y asigna los lugares libres más bajos con su código", async () => {
     const result = await sell(
       { tickets: [{ fareId: GENERAL_FARE_ID }, { fareId: STUDENT_FARE_ID }] },
       ACTOR,
@@ -230,5 +236,35 @@ describe("venta de boletos en taquilla", () => {
       "ya no está vigente",
     );
     expect(store.sales).toHaveLength(0);
+  });
+
+  it("asigna los lugares libres más bajos cuando hay huecos por cancelación", async () => {
+    store.departure!.passengerCapacity = 40;
+    store.departure!.occupiedSeats = 39;
+    store.departure!.activeSeats = Array.from({ length: 40 }, (_, i) => i + 1).filter(
+      (seat) => seat !== 4,
+    );
+
+    const single = await sell({ tickets: [{ fareId: GENERAL_FARE_ID }] }, ACTOR);
+    expect(single.tickets.map((t) => t.seatNumber)).toEqual([4]);
+    expect(single.departureClosed).toBe(true);
+  });
+
+  it("asigna lugares no consecutivos si hay varios huecos libres", async () => {
+    store.departure!.passengerCapacity = 10;
+    store.departure!.occupiedSeats = 4;
+    store.departure!.activeSeats = [1, 3, 4, 6];
+
+    const multi = await sell(
+      {
+        tickets: [
+          { fareId: GENERAL_FARE_ID },
+          { fareId: GENERAL_FARE_ID },
+          { fareId: GENERAL_FARE_ID },
+        ],
+      },
+      ACTOR,
+    );
+    expect(multi.tickets.map((t) => t.seatNumber)).toEqual([2, 5, 7]);
   });
 });

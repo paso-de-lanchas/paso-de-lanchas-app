@@ -45,7 +45,7 @@ const STEP_SECONDS = 30;
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
-async function currentQr(userId: string): Promise<string> {
+async function currentQr(userId: string, stepOffset = 0): Promise<string> {
   const credential = await prisma.qrCredential.findFirstOrThrow({
     where: { userId, revokedAt: null },
   });
@@ -53,7 +53,11 @@ async function currentQr(userId: string): Promise<string> {
     Buffer.from(credential.totpSecretEnc).toString("utf8"),
     signingSecret,
   );
-  const code = await codeForTimeStep(secret, timeStepAt(Date.now(), STEP_SECONDS), STEP_SECONDS);
+  const code = await codeForTimeStep(
+    secret,
+    timeStepAt(Date.now(), STEP_SECONDS) + stepOffset,
+    STEP_SECONDS,
+  );
   return buildQrPayload({ credentialId: credential.id, code });
 }
 
@@ -174,9 +178,12 @@ async function prepare(options: { overflow?: boolean } = {}): Promise<string> {
 async function main() {
   const qrOnly = process.argv.includes("--qr-only");
   const overflow = process.argv.includes("--overflow");
+  const stepOffsetArg = process.argv.find((arg) => arg.startsWith("--step-offset="));
+  const stepOffset = stepOffsetArg ? Number(stepOffsetArg.split("=")[1]) : 0;
   const qr = qrOnly
     ? await currentQr(
         (await prisma.user.findUniqueOrThrow({ where: { email: E2E_BOARDING_PASSENGER } })).id,
+        Number.isSafeInteger(stepOffset) ? stepOffset : 0,
       )
     : await prepare({ overflow });
   console.log(JSON.stringify({ qr }));

@@ -92,8 +92,12 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
   private snapshot(): State {
     return {
       ...this.state,
-      departure: this.state.departure ? { ...this.state.departure } : null,
-      nextDeparture: this.state.nextDeparture ? { ...this.state.nextDeparture } : null,
+      departure: this.state.departure
+        ? { ...this.state.departure, activeSeats: [...this.state.departure.activeSeats] }
+        : null,
+      nextDeparture: this.state.nextDeparture
+        ? { ...this.state.nextDeparture, activeSeats: [...this.state.nextDeparture.activeSeats] }
+        : null,
       balances: new Map(this.state.balances),
       vehicleSpace: new Map([...this.state.vehicleSpace].map(([k, v]) => [k, { ...v }])),
       boardings: [...this.state.boardings],
@@ -119,12 +123,16 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
 
   async lockBoardingDeparture(_tx: "tx", dockId: string) {
     const d = this.state.departure;
-    return d && d.dockId === dockId && d.status === "BOARDING" ? { ...d } : null;
+    return d && d.dockId === dockId && d.status === "BOARDING"
+      ? { ...d, activeSeats: [...d.activeSeats] }
+      : null;
   }
 
   async findBoardingDeparture(_tx: "tx", dockId: string) {
     const d = this.state.departure;
-    return d && d.dockId === dockId && d.status === "BOARDING" ? { ...d } : null;
+    return d && d.dockId === dockId && d.status === "BOARDING"
+      ? { ...d, activeSeats: [...d.activeSeats] }
+      : null;
   }
 
   async findNextConfirmedBoatDeparture(_tx: "tx", dockId: string) {
@@ -138,7 +146,7 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
     ) {
       return null;
     }
-    return { ...n };
+    return { ...n, activeSeats: [...n.activeSeats] };
   }
 
   async lockNextConfirmedBoatDeparture(_tx: "tx", dockId: string) {
@@ -154,6 +162,23 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
       (b) =>
         b.departureId === departureId && b.passengerId === passengerId && b.status === "BOARDED",
     );
+  }
+
+  async getPassengerDepartureBoardings(_tx: "tx", departureId: string, passengerId: string) {
+    const saleOwner = new Map(this.state.sales.map((s) => [s.id, s.passengerId]));
+    const matching = this.state.boardings
+      .filter(
+        (b) =>
+          b.departureId === departureId &&
+          b.status === "BOARDED" &&
+          (b.passengerId === passengerId || saleOwner.get(b.saleId) === passengerId),
+      )
+      .sort((a, b) => a.seatNumber - b.seatNumber);
+    return {
+      seats: matching.map((b) => b.seatNumber),
+      activeTickets: matching.length,
+      hasOwnSeat: matching.some((b) => b.passengerId === passengerId),
+    };
   }
 
   async hasUsedQrCode(_tx: "tx", qrCredentialId: string, qrTimeStep: number) {
@@ -207,19 +232,22 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
       id,
       saleId,
       departureId: data.departureId,
-      passengerId: data.passengerId,
-      vehicleId: data.vehicleId,
+      passengerId: data.firstTicketAsCompanion ? null : data.passengerId,
+      vehicleId: data.firstTicketAsCompanion ? null : data.vehicleId,
       seatNumber: data.seatNumber,
       fareId: data.fareId,
       fareCategory: data.fareCategory,
       amount: data.amount,
       qrCredentialId: data.qrCredentialId,
       qrTimeStep: data.qrTimeStep,
-      ticketCode: null,
+      ticketCode: data.firstTicketAsCompanion ? (data.firstTicketCode ?? null) : null,
       registeredById: data.registeredById,
       deviceId: data.deviceId,
       status: "BOARDED",
     });
+    if (this.state.departure && this.state.departure.id === data.departureId) {
+      this.state.departure.activeSeats.push(data.seatNumber);
+    }
     const companionBoardings: Array<{
       boardingId: string;
       seatNumber: number;
@@ -251,6 +279,9 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
         ticketCode: c.ticketCode,
         amount: c.amount,
       });
+      if (this.state.departure && this.state.departure.id === data.departureId) {
+        this.state.departure.activeSeats.push(c.seatNumber);
+      }
     }
     this.state.audits.push(audit);
     return {
@@ -302,6 +333,9 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
         ticketCode: t.ticketCode,
         amount: t.amount,
       });
+      if (this.state.nextDeparture && this.state.nextDeparture.id === data.departureId) {
+        this.state.nextDeparture.activeSeats.push(t.seatNumber);
+      }
     }
     this.state.audits.push({
       ...audit,
@@ -329,7 +363,6 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
       throw new BoardingError("NOT_ENOUGH_SEATS", "No hay cupo suficiente en la siguiente lancha.");
     }
     n.occupiedSeats += input.seats;
-    n.highestSeat = (n.highestSeat ?? 0) + input.seats;
   }
 
   async occupySeat(
@@ -340,7 +373,6 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
     const seats = input.seats ?? 1;
     const d = this.state.departure!;
     d.occupiedSeats += seats;
-    d.highestSeat = (d.highestSeat ?? 0) + seats;
     if (input.vehicleSpace !== null) {
       this.state.vehicleSpace.get(input.vehicleSpace)!.occupied += 1;
     }
@@ -388,7 +420,7 @@ function setup(overrides: Partial<State> = {}) {
       destinationDockName: "Villa Allende",
       passengerCapacity: 3,
       occupiedSeats: 0,
-      highestSeat: null,
+      activeSeats: [],
     },
     passengers: new Map([["ana", ana]]),
     balances: new Map([["ana", 10_000]]),
@@ -570,7 +602,7 @@ describe("escanear el QR: cobro y lugar en una sola transacción", () => {
       ...store.state.departure!,
       id: "dep-2",
       occupiedSeats: 0,
-      highestSeat: null,
+      activeSeats: [],
     };
 
     const previewErr = await errorOf(preview({ qr: "QR-ANA" }, ADMIN));
@@ -617,6 +649,8 @@ describe("escanear el QR: cobro y lugar en una sola transacción", () => {
       lockBoardingDeparture: (tx, dockId) => store.lockBoardingDeparture(tx, dockId),
       findPassenger: (tx, userId) => store.findPassenger(tx, userId),
       hasActiveBoarding: (tx, depId, userId) => store.hasActiveBoarding(tx, depId, userId),
+      getPassengerDepartureBoardings: (tx, depId, userId) =>
+        store.getPassengerDepartureBoardings(tx, depId, userId),
       hasUsedQrCode: async () => false,
       hasActiveDiscountedBoarding: (tx, userId) => store.hasActiveDiscountedBoarding(tx, userId),
       listPassengerVehicles: (tx, ownerId) => store.listPassengerVehicles(tx, ownerId),
@@ -691,10 +725,11 @@ describe("escanear el QR: cobro y lugar en una sola transacción", () => {
     expect((await errorOf(board({ qr: "QR-ANA" }, ADMIN))).code).toBe("PASSENGER_NOT_ACTIVE");
   });
 
-  it("no deja abordar dos veces la misma salida (RF-052)", async () => {
+  it("no deja volver a cobrar el mismo código QR (mismo paso) en la misma salida", async () => {
     await board({ qr: "QR-ANA" }, ADMIN);
     const error = await errorOf(board({ qr: "QR-ANA" }, ADMIN));
-    expect(error.code).toBe("ALREADY_BOARDED");
+    expect(error.code).toBe("QR_REJECTED");
+    expect(error.details.reason).toBe("ALREADY_USED");
     expect(store.state.balances.get("ana")).toBe(9000); // un solo cobro
   });
 
@@ -715,18 +750,23 @@ describe("escanear el QR: cobro y lugar en una sola transacción", () => {
 
   it("al ocupar el último lugar cierra la salida", async () => {
     store.state.departure!.occupiedSeats = 2;
-    store.state.departure!.highestSeat = 2;
+    store.state.departure!.activeSeats = [1, 2];
     const result = await board({ qr: "QR-ANA" }, ADMIN);
     expect(result.seatNumber).toBe(3);
     expect(result.departureClosed).toBe(true);
     expect(store.state.closed).toBe(true);
   });
 
-  it("numera después del mayor lugar usado, aunque haya cancelados", async () => {
-    store.state.departure!.occupiedSeats = 1;
-    store.state.departure!.highestSeat = 2; // el lugar 1 se canceló
+  it("reutiliza el número libre más bajo cuando se canceló un lugar (40/40, se cancela el 4 → recibe el 4)", async () => {
+    store.state.departure!.passengerCapacity = 40;
+    store.state.departure!.occupiedSeats = 39;
+    store.state.departure!.activeSeats = Array.from({ length: 40 }, (_, i) => i + 1).filter(
+      (seat) => seat !== 4,
+    );
     const result = await board({ qr: "QR-ANA" }, ADMIN);
-    expect(result.seatNumber).toBe(3);
+    expect(result.seatNumber).toBe(4);
+    expect(result.seats).toEqual([4]);
+    expect(result.departureClosed).toBe(true);
   });
 
   it("si falla un paso a la mitad, no se aplica ninguno (saldo intacto)", async () => {
@@ -1114,7 +1154,7 @@ describe("QR con varios boletos (hasta 5) y credencial física", () => {
       id: "dep-2",
       vesselName: "Lancha 2",
       occupiedSeats: 0,
-      highestSeat: null,
+      activeSeats: [],
     };
     const second = await boardTwo({ qr: "QR-ANA-2" }, ADMIN);
     expect(second).toMatchObject({
@@ -1228,15 +1268,15 @@ describe("boletos que no caben: apartados en la siguiente lancha confirmada (sol
     passengerCapacity: 10,
     occupiedSeats: 0,
     arrivalConfirmedAt: NOW,
-    highestSeat: null,
+    activeSeats: [],
   };
 
   beforeEach(() => {
     setup();
     store.state.departure!.passengerCapacity = 5;
     store.state.departure!.occupiedSeats = 3; // quedan 2 lugares
-    store.state.departure!.highestSeat = 3;
-    store.state.nextDeparture = { ...nextBoat };
+    store.state.departure!.activeSeats = [1, 2, 3];
+    store.state.nextDeparture = { ...nextBoat, activeSeats: [] };
   });
 
   it("vista previa incluye nextDeparture y amplía maxTickets con el excedente", async () => {
@@ -1246,7 +1286,8 @@ describe("boletos que no caben: apartados en la siguiente lancha confirmada (sol
       id: "dep-next",
       vesselName: "Lancha 2",
       vesselCode: "L-02",
-      availableSeats: 10,
+      // 10 lugares libres, pero el pasajero puede tener a lo más 5 boletos por salida.
+      availableSeats: 5,
     });
     expect(result.maxTickets).toBe(5);
   });
@@ -1365,5 +1406,216 @@ describe("boletos que no caben: apartados en la siguiente lancha confirmada (sol
     expect(store.state.boardings).toHaveLength(0);
     expect(store.state.departure!.occupiedSeats).toBe(3);
     expect(store.state.nextDeparture!.occupiedSeats).toBe(0);
+  });
+});
+
+describe("volver a pasar el QR en la misma salida (solo Lancha)", () => {
+  let boardMulti: ReturnType<typeof createBoardWithQr<"tx">>;
+  let previewMulti: ReturnType<typeof createPreviewQrBoarding<"tx">>;
+
+  beforeEach(() => {
+    setup();
+    store.state.departure!.passengerCapacity = 10;
+    const verifier = new FakeVerifier(
+      new Map([
+        ["QR-STEP-1", { userId: "ana", credentialId: "cred-ana", timeStep: 100 }],
+        ["QR-STEP-2", { userId: "ana", credentialId: "cred-ana", timeStep: 101 }],
+        ["QR-STEP-3", { userId: "ana", credentialId: "cred-ana", timeStep: 102 }],
+      ]),
+    );
+    const auditLogger = { log: async (entry: AuditEntry) => void rejectedAudits.push(entry) };
+    boardMulti = createBoardWithQr<"tx">({
+      verifier,
+      store,
+      auditLogger,
+      ticketCodes: fakeTicketCodes,
+      clock: { now: () => NOW },
+    });
+    previewMulti = createPreviewQrBoarding<"tx">({
+      verifier,
+      store,
+      auditLogger,
+      clock: { now: () => NOW },
+    });
+  });
+
+  it("permite 2 + 3 = 5 boletos en la misma salida de Lancha y muestra existingTickets en vista previa", async () => {
+    await boardMulti({ qr: "QR-STEP-1", ticketCount: 2 }, ADMIN);
+
+    const prev = await previewMulti({ qr: "QR-STEP-2" }, ADMIN);
+    expect(prev.existingTickets).toEqual({
+      count: 2,
+      seats: [1, 2],
+      hasOwnSeat: true,
+      remaining: 3,
+    });
+    expect(prev.maxTickets).toBe(3);
+
+    const second = await boardMulti({ qr: "QR-STEP-2", ticketCount: 3 }, ADMIN);
+    expect(second).toMatchObject({
+      seatNumber: 3,
+      seats: [3, 4, 5],
+      ticketCount: 3,
+      totalCents: 3000,
+    });
+    expect(store.state.sales).toHaveLength(2);
+    expect(store.state.boardings.filter((b) => b.status === "BOARDED")).toHaveLength(5);
+  });
+
+  it("con 5 boletos activos rechaza con TICKET_LIMIT_REACHED en vista previa y cobro", async () => {
+    await boardMulti({ qr: "QR-STEP-1", ticketCount: 5 }, ADMIN);
+
+    const prevErr = await errorOf(previewMulti({ qr: "QR-STEP-2" }, ADMIN));
+    expect(prevErr.code).toBe("TICKET_LIMIT_REACHED");
+    expect(prevErr.message).toBe(
+      "El pasajero ya tiene 5 boletos en esta lancha (el máximo por QR).",
+    );
+
+    const boardErr = await errorOf(boardMulti({ qr: "QR-STEP-2", ticketCount: 1 }, ADMIN));
+    expect(boardErr.code).toBe("TICKET_LIMIT_REACHED");
+    expect(boardErr.message).toBe(
+      "El pasajero ya tiene 5 boletos en esta lancha (el máximo por QR).",
+    );
+  });
+
+  it("con 5 boletos y 2 cancelados permite comprar hasta 2 más (y rechaza 3)", async () => {
+    await boardMulti({ qr: "QR-STEP-1", ticketCount: 5 }, ADMIN);
+
+    // Simula cancelación de 2 boletos de acompañante (lugares 4 y 5).
+    store.state.boardings[3]!.status = "CANCELLED";
+    store.state.boardings[4]!.status = "CANCELLED";
+    store.state.departure!.occupiedSeats = 3;
+    store.state.departure!.activeSeats = [1, 2, 3];
+
+    const prev = await previewMulti({ qr: "QR-STEP-2" }, ADMIN);
+    expect(prev.existingTickets).toEqual({
+      count: 3,
+      seats: [1, 2, 3],
+      hasOwnSeat: true,
+      remaining: 2,
+    });
+    expect(prev.maxTickets).toBe(2);
+
+    const tooMany = await errorOf(boardMulti({ qr: "QR-STEP-2", ticketCount: 3 }, ADMIN));
+    expect(tooMany.code).toBe("TICKET_LIMIT_REACHED");
+
+    const ok = await boardMulti({ qr: "QR-STEP-2", ticketCount: 2 }, ADMIN);
+    expect(ok.seats).toEqual([4, 5]);
+    expect(store.state.boardings.filter((b) => b.status === "BOARDED")).toHaveLength(5);
+  });
+
+  it("si el titular sigue activo, los boletos nuevos son todos de acompañante sin descuento", async () => {
+    store.state.passengers.set("ana", {
+      ...ana,
+      discount: {
+        type: "STUDENT",
+        status: "APPROVED",
+        validUntil: new Date("2026-12-31T00:00:00.000Z"),
+      },
+    });
+
+    const first = await boardMulti({ qr: "QR-STEP-1", ticketCount: 1 }, ADMIN);
+    expect(first.fareCategory).toBe("STUDENT");
+    expect(first.amountCents).toBe(500);
+
+    const prev = await previewMulti({ qr: "QR-STEP-2" }, ADMIN);
+    expect(prev.holderFare).toEqual({ category: "GENERAL", amountCents: 1000 });
+    expect(prev.existingTickets?.hasOwnSeat).toBe(true);
+
+    const second = await boardMulti({ qr: "QR-STEP-2", ticketCount: 2 }, ADMIN);
+    expect(second).toMatchObject({
+      fareCategory: "GENERAL",
+      amountCents: 1000,
+      totalCents: 2000,
+      discountType: null,
+      discountAlreadyInUse: false,
+      seats: [2, 3],
+    });
+    expect(second.companionTickets).toHaveLength(2);
+    expect(second.companionTickets.map((t) => t.seatNumber)).toEqual([2, 3]);
+
+    // En BD: ambos nuevos abordajes tienen passengerId nulo, tarifa GENERAL y ticketCode propio,
+    // y el primero guarda qrCredentialId + qrTimeStep para mantener el QR de un solo uso.
+    const newBoardings = store.state.boardings.slice(1);
+    expect(newBoardings).toHaveLength(2);
+    expect(newBoardings[0]).toMatchObject({
+      passengerId: null,
+      fareCategory: "GENERAL",
+      qrCredentialId: "cred-ana",
+      qrTimeStep: 101,
+      seatNumber: 2,
+    });
+    expect(newBoardings[0]!.ticketCode).toBeTruthy();
+    expect(newBoardings[1]).toMatchObject({
+      passengerId: null,
+      fareCategory: "GENERAL",
+      qrCredentialId: null,
+      qrTimeStep: null,
+      seatNumber: 3,
+    });
+    expect(newBoardings[1]!.ticketCode).toBeTruthy();
+  });
+
+  it("si el titular canceló su propio lugar, la nueva compra es normal y aplica su descuento", async () => {
+    store.state.passengers.set("ana", {
+      ...ana,
+      discount: {
+        type: "STUDENT",
+        status: "APPROVED",
+        validUntil: new Date("2026-12-31T00:00:00.000Z"),
+      },
+    });
+
+    await boardMulti({ qr: "QR-STEP-1", ticketCount: 2 }, ADMIN);
+    // El titular cancela su propio lugar (asiento 1); queda activo su acompañante (asiento 2).
+    store.state.boardings[0]!.status = "CANCELLED";
+    store.state.departure!.occupiedSeats = 1;
+    store.state.departure!.activeSeats = [2];
+
+    const prev = await previewMulti({ qr: "QR-STEP-2" }, ADMIN);
+    expect(prev.existingTickets).toEqual({
+      count: 1,
+      seats: [2],
+      hasOwnSeat: false,
+      remaining: 4,
+    });
+    expect(prev.holderFare).toEqual({ category: "STUDENT", amountCents: 500 });
+
+    const second = await boardMulti({ qr: "QR-STEP-2", ticketCount: 2 }, ADMIN);
+    expect(second).toMatchObject({
+      seatNumber: 1, // reutiliza el lugar 1 libre más bajo
+      seats: [1, 3],
+      fareCategory: "STUDENT",
+      amountCents: 500,
+      totalCents: 1500, // $5 titular + $10 acompañante
+      discountType: "STUDENT",
+    });
+    const newHolder = store.state.boardings[2]!;
+    expect(newHolder).toMatchObject({
+      passengerId: "ana",
+      fareCategory: "STUDENT",
+      seatNumber: 1,
+      ticketCode: null,
+    });
+  });
+
+  it("en Transbordador sigue rechazando con ALREADY_BOARDED aunque use otro código QR", async () => {
+    store.state.departure!.vesselKind = "FERRY";
+    store.state.fares = [
+      fare({
+        id: "fare-ped",
+        vesselKind: "FERRY",
+        category: "PEDESTRIAN",
+        amount: Money.fromPesos("1.00"),
+      }),
+    ];
+
+    await boardMulti({ qr: "QR-STEP-1", ticketCount: 1 }, ADMIN);
+
+    const prevErr = await errorOf(previewMulti({ qr: "QR-STEP-2" }, ADMIN));
+    expect(prevErr.code).toBe("ALREADY_BOARDED");
+
+    const boardErr = await errorOf(boardMulti({ qr: "QR-STEP-2", ticketCount: 1 }, ADMIN));
+    expect(boardErr.code).toBe("ALREADY_BOARDED");
   });
 });

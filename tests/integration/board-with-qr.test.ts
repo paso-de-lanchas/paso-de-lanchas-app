@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createBoardWithQr, type BoardingActor } from "@/application/boarding/board-with-qr";
 import { createCancelBoarding } from "@/application/boarding/cancel-boarding";
+import { createCancelMyTickets } from "@/application/boarding/cancel-my-tickets";
 import type { QrScanResult, QrScanVerifier, ScannedQr } from "@/application/boarding/ports";
 import { createCancelDeparture } from "@/application/departures/cancel-departure";
 import { BoardingError } from "@/domain/boarding/boarding";
@@ -17,6 +18,7 @@ import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import { PrismaClient } from "@/generated/prisma/client";
 import { cryptoTicketCodeGenerator } from "@/infrastructure/boarding/crypto-ticket-code-generator";
+import { createPrismaBoardingQueries } from "@/infrastructure/boarding/prisma-boarding-queries";
 import { PrismaBoardingStore } from "@/infrastructure/boarding/prisma-boarding-store";
 import { PrismaDepartureRepository } from "@/infrastructure/departures/prisma-departure-repository";
 import { PrismaDriverVesselUsageRepository } from "@/infrastructure/trips/prisma-driver-vessel-usage-repository";
@@ -226,7 +228,8 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
 
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const failure = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-    expect(failure?.reason.code).toBe("ALREADY_BOARDED");
+    expect(failure?.reason.code).toBe("QR_REJECTED");
+    expect((failure?.reason as BoardingError).details.reason).toBe("ALREADY_USED");
     expect(await db.boarding.count({ where: { departureId: departure.id } })).toBe(1);
     expect(await balanceOf(user.id)).toBe(10_000 - fareCents);
   });
@@ -688,5 +691,138 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
       .catch((e: DomainError) => e);
     expect(declareError).toBeInstanceOf(DomainError);
     expect((declareError as DomainError).code).toBe("QUEUE_EXIT_REQUIRED");
+  });
+
+  it("al cancelar un abordaje, el siguiente toma el número libre más bajo y el cancelado conserva su lugar", async () => {
+    const { departure, actor } = await createBoardingDock(5);
+    const [p1, p2, p3, p4] = await Promise.all([
+      createPassenger("100.00"),
+      createPassenger("100.00"),
+      createPassenger("100.00"),
+      createPassenger("100.00"),
+    ]);
+
+    const b1 = await board()({ qr: p1.qr }, actor);
+    const b2 = await board()({ qr: p2.qr }, actor);
+    const b3 = await board()({ qr: p3.qr }, actor);
+    expect([b1.seatNumber, b2.seatNumber, b3.seatNumber]).toEqual([1, 2, 3]);
+
+    const cancelBoarding = createCancelBoarding({ store: new PrismaBoardingStore(db) });
+    await cancelBoarding({ boardingId: b2.boardingId, reason: "Cancelación de prueba" }, actor);
+
+    const b4 = await board()({ qr: p4.qr }, actor);
+    expect(b4.seatNumber).toBe(2);
+
+    const allBoardings = await db.boarding.findMany({
+      where: { departureId: departure.id },
+      orderBy: [{ seatNumber: "asc" }, { createdAt: "asc" }],
+    });
+    const cancelled = allBoardings.find((b) => b.id === b2.boardingId);
+    const reused = allBoardings.find((b) => b.id === b4.boardingId);
+    expect(cancelled).toMatchObject({ seatNumber: 2, status: "CANCELLED" });
+    expect(reused).toMatchObject({ seatNumber: 2, status: "BOARDED" });
+  });
+
+  it("permite dos ventas QR en la misma lancha, agrupa viajes por salida y cancela tocando ambas ventas con reembolsos correctos", async () => {
+    const now = new Date();
+    const existingStudent = await db.fare.findFirst({
+      where: {
+        vesselKind: "BOAT",
+        category: "STUDENT",
+        vehicleTypeId: null,
+        validFrom: { lte: now },
+        OR: [{ validTo: null }, { validTo: { gt: now } }],
+      },
+    });
+    const studentFareCents = existingStudent ? Money.fromPesos(existingStudent.amount).cents : 500;
+    if (!existingStudent) {
+      await db.fare.create({
+        data: {
+          vesselKind: "BOAT",
+          category: "STUDENT",
+          amount: "5.00",
+          validFrom: new Date(now.getTime() - 60_000),
+          createdById: adminId,
+        },
+      });
+    }
+
+    const { departure, actor } = await createBoardingDock(10);
+    const { user } = await createPassenger("100.00");
+    await db.discountRequest.create({
+      data: {
+        userId: user.id,
+        discountType: "STUDENT",
+        credentialPhotoUrl: "credentials/test-multi.jpg",
+        status: "APPROVED",
+        validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        reviewedById: adminId,
+        reviewedAt: now,
+      },
+    });
+
+    const credential = await db.qrCredential.findFirstOrThrow({ where: { userId: user.id } });
+    const qr1 = `QR-SAME-1-${user.id}`;
+    const qr2 = `QR-SAME-2-${user.id}`;
+    const qr3 = `QR-SAME-3-${user.id}`;
+    verifier.codes.set(qr1, { userId: user.id, credentialId: credential.id, timeStep: 201 });
+    verifier.codes.set(qr2, { userId: user.id, credentialId: credential.id, timeStep: 202 });
+    verifier.codes.set(qr3, { userId: user.id, credentialId: credential.id, timeStep: 203 });
+
+    // Compra 1: 2 boletos (titular estudiante lugar 1 + acompañante general lugar 2).
+    const sale1 = await board()({ qr: qr1, ticketCount: 2 }, actor);
+    expect(sale1.seats).toEqual([1, 2]);
+    expect(sale1.fareCategory).toBe("STUDENT");
+
+    // Compra 2 en la misma lancha: 2 boletos más (ambos acompañantes general, lugares 3 y 4).
+    const sale2 = await board()({ qr: qr2, ticketCount: 2 }, actor);
+    expect(sale2.seats).toEqual([3, 4]);
+    expect(sale2.fareCategory).toBe("GENERAL");
+    expect(sale2.companionTickets).toHaveLength(2);
+
+    const spentCents = studentFareCents + 3 * fareCents;
+    expect(await balanceOf(user.id)).toBe(10_000 - spentCents);
+
+    // Consultas del pasajero agrupan ambas ventas en la misma salida.
+    const queries = createPrismaBoardingQueries(db);
+    const [current, trips] = await Promise.all([
+      queries.findCurrentPassengerBoarding(user.id),
+      queries.findActivePassengerTrips(user.id),
+    ]);
+    expect(current?.boardingId).toBe(sale2.boardingId);
+    expect(current?.seats).toEqual([1, 2, 3, 4]);
+    expect(current?.ticketCount).toBe(4);
+    expect(trips).toHaveLength(1);
+    expect(trips[0]).toMatchObject({
+      departureId: departure.id,
+      ticketCount: 4,
+      seats: [1, 2, 3, 4],
+      totalCents: spentCents,
+    });
+
+    // Cancelar 2 boletos desde la app: cancela el más barato (asiento 1 de venta 1)
+    // y el más alto de los generales (asiento 4 de venta 2), con reembolso a cada venta.
+    const cancelMyTickets = createCancelMyTickets({ store: new PrismaBoardingStore(db) });
+    const cancelled = await cancelMyTickets({ saleId: sale1.saleId, count: 2 }, user.id);
+    expect(cancelled).toMatchObject({
+      cancelledCount: 2,
+      refundCents: studentFareCents + fareCents,
+      seats: [1, 4],
+      remainingCount: 2,
+    });
+    expect(await balanceOf(user.id)).toBe(10_000 - 2 * fareCents);
+
+    const refunds = await db.walletTransaction.findMany({
+      where: { type: "REFUND", saleId: { in: [sale1.saleId, sale2.saleId] } },
+    });
+    expect(refunds).toHaveLength(2);
+    const refundBySale = new Map(refunds.map((r) => [r.saleId, Money.fromPesos(r.amount).cents]));
+    expect(refundBySale.get(sale1.saleId)).toBe(studentFareCents);
+    expect(refundBySale.get(sale2.saleId)).toBe(fareCents);
+
+    // Con 2 activos (lugares 2 y 3), pedir 4 más excede el máximo de 5 → TICKET_LIMIT_REACHED.
+    const overLimit = await board()({ qr: qr3, ticketCount: 4 }, actor).catch((e) => e);
+    expect(overLimit).toBeInstanceOf(BoardingError);
+    expect((overLimit as BoardingError).code).toBe("TICKET_LIMIT_REACHED");
   });
 });

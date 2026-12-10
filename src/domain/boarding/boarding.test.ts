@@ -11,8 +11,9 @@ import {
   formatSeatList,
   formatSeatRange,
   isFullAfterBoarding,
+  lowestFreeSeats,
   MAX_QR_TICKETS,
-  nextSeatNumber,
+  remainingQrTickets,
 } from "./boarding";
 
 function codeOf(fn: () => unknown): string | undefined {
@@ -57,14 +58,6 @@ describe("reglas del abordaje", () => {
     expect(
       isFullAfterBoarding({ status: "BOARDING", passengerCapacity: 3, occupiedSeats: 1 }),
     ).toBe(false);
-  });
-
-  it("numera los lugares de forma consecutiva sin reutilizar los cancelados", () => {
-    expect(nextSeatNumber(null)).toBe(1);
-    expect(nextSeatNumber(1)).toBe(2);
-    expect(nextSeatNumber(19)).toBe(20);
-    expect(() => nextSeatNumber(-1)).toThrow();
-    expect(() => nextSeatNumber(1.5)).toThrow();
   });
 
   it("exige espacio libre para el tipo de vehículo", () => {
@@ -155,9 +148,44 @@ describe("reglas del abordaje", () => {
     expect(formatSeatList([12])).toBe("12");
     expect(formatSeatList([12, 13])).toBe("12 y 13");
     expect(formatSeatList([12, 13, 14])).toBe("12, 13 y 14");
+    expect(formatSeatList([4, 9, 12])).toBe("4, 9 y 12");
 
     expect(formatSeatRange([12])).toBe("12");
     expect(formatSeatRange([12, 13, 14])).toBe("12–14");
     expect(formatSeatRange([12, 14])).toBe("12 y 14");
+    expect(formatSeatRange([4, 9, 12])).toBe("4, 9 y 12");
+  });
+
+  it("lowestFreeSeats asigna los lugares libres más bajos empezando en 1", () => {
+    expect(lowestFreeSeats([], 1)).toEqual([1]);
+    expect(lowestFreeSeats([], 3)).toEqual([1, 2, 3]);
+    expect(lowestFreeSeats([1, 2, 3, 5, 6], 3)).toEqual([4, 7, 8]);
+    expect(lowestFreeSeats([2, 4, 1], 2)).toEqual([3, 5]);
+    // Con huecos y capacidad exacta: 40/40, se cancela el 4 → el siguiente recibe el 4.
+    const fullMinus4 = Array.from({ length: 40 }, (_, i) => i + 1).filter((n) => n !== 4);
+    expect(lowestFreeSeats(fullMinus4, 1, 40)).toEqual([4]);
+  });
+
+  it("lowestFreeSeats respeta la capacidad y rechaza entradas inválidas", () => {
+    expect(codeOf(() => lowestFreeSeats([1, 2, 3], 2, 4))).toBe("NOT_ENOUGH_SEATS");
+    expect(codeOf(() => lowestFreeSeats([1, 2, 3, 4], 1, 4))).toBe("NOT_ENOUGH_SEATS");
+
+    expect(() => lowestFreeSeats([], 0)).toThrow();
+    expect(() => lowestFreeSeats([], -1)).toThrow();
+    expect(() => lowestFreeSeats([], 1.5)).toThrow();
+    expect(() => lowestFreeSeats([0], 1)).toThrow();
+    expect(() => lowestFreeSeats([-2], 1)).toThrow();
+    expect(() => lowestFreeSeats([1.5], 1)).toThrow();
+    expect(() => lowestFreeSeats([], 1, 0)).toThrow();
+    expect(() => lowestFreeSeats([], 1, -5)).toThrow();
+  });
+
+  it("remainingQrTickets calcula cuántos boletos faltan para llegar al máximo por salida", () => {
+    expect(remainingQrTickets(0)).toBe(5);
+    expect(remainingQrTickets(2)).toBe(3);
+    expect(remainingQrTickets(5)).toBe(0);
+    expect(remainingQrTickets(7)).toBe(0);
+    expect(() => remainingQrTickets(-1)).toThrow();
+    expect(() => remainingQrTickets(1.5)).toThrow();
   });
 });

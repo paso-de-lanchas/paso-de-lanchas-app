@@ -115,7 +115,7 @@ export function BoardingNotice({
     />
   );
 
-  // Varios viajes en curso a la vez (o un único viaje apartado en fila): muestra tarjeta por venta.
+  // Varios viajes en curso a la vez (o un único viaje apartado en fila): muestra tarjeta por salida.
   const onlyReservedTrip = trips.length === 1 && trips[0]!.departureStatus === "QUEUED";
   if (trips.length > 1 || (onlyReservedTrip && !boarding)) {
     return (
@@ -148,7 +148,7 @@ export function BoardingNotice({
                 : trip.vesselName;
               return (
                 <article
-                  key={trip.saleId}
+                  key={trip.departureId}
                   className={`rounded-2xl border-2 p-4 ${
                     tripQueued
                       ? "border-warning-ink/30 bg-warning-bg text-warning-ink"

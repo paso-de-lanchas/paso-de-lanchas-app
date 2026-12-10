@@ -89,3 +89,48 @@ test("cuando no caben todos los boletos en Lancha, aparta el excedente en la sig
   await expect(confirmation).toContainText("Pasajera de abordaje");
   await expect(confirmation).toContainText("Apartado · E2E-L2 · lugar 1");
 });
+
+test("en Lancha permite volver a pasar el QR en la misma salida mostrando los boletos previos y tope de 5", async ({
+  page,
+}) => {
+  test.slow();
+  boardingScript(); // lancha de pruebas en Villa Allende (capacidad 5) + pasajero con $100
+
+  await page.goto("/login");
+  await loginFromAuthorizedComputer(page, "admin.val@pasolanchas.test");
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/taquilla");
+
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("0/5");
+
+  const qrField = page.getByRole("textbox", { name: /código qr/i });
+  const qr1 = boardingScript("--qr-only");
+  await qrField.fill(qr1);
+  await qrField.press("Enter");
+
+  const preview1 = page.getByRole("form", { name: "Vista previa del abordaje" });
+  await expect(preview1).toBeVisible();
+  await preview1.getByRole("button", { name: "Agregar un boleto" }).click();
+  await preview1.getByRole("button", { name: "Cobrar 2 boletos" }).click();
+
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("2/5");
+
+  // Segundo escaneo en la misma lancha (ventana TOTP +1 para evitar código repetido):
+  const qr2 = boardingScript("--qr-only --step-offset=1");
+  await qrField.fill(qr2);
+  await qrField.press("Enter");
+
+  const preview2 = page.getByRole("form", { name: "Vista previa del abordaje" });
+  await expect(preview2).toBeVisible();
+  await expect(preview2).toContainText(
+    "Ya tiene 2 boletos en esta lancha (lugares 1 y 2). Puede comprar hasta 3 más.",
+  );
+
+  await preview2.getByRole("button", { name: "Agregar un boleto" }).click();
+  await preview2.getByRole("button", { name: "Cobrar 2 boletos" }).click();
+
+  const confirmation2 = page.getByRole("status", { name: "Abordaje registrado" });
+  await expect(confirmation2).toContainText("2 boletos");
+  await expect(confirmation2).toContainText("3 y 4");
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("4/5");
+});

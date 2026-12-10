@@ -542,6 +542,13 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-10 — Lugares libres y QR otra vez en la misma salida
+
+- El PO notó que, tras cancelar, el siguiente pasajero podía ver «lugar 41» en una lancha de 40. Ahora cada boleto
+  recibe el número libre más bajo; el cancelado conserva el suyo en el historial (ADR 0013).
+- En lancha, el pasajero puede volver a pasar su QR en la misma salida para comprar más boletos, hasta 5 activos
+  (también tras cancelar algunos).
+
 ### 2026-12-10 — Salir de la fila con permiso y QR en Recargas
 
 - Decisión del PO: si el admin ya confirmó la llegada de un chofer, este ya no puede retirarse de la fila por su cuenta.
