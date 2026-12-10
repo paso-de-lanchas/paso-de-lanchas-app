@@ -542,6 +542,14 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-10 — Ingreso por día con detalle
+
+- El PO pidió un historial claro de cada compra (persona, monto cobrado, devuelto, cómo) y que las listas muestren lo
+  más nuevo arriba. Se resolvió con un detalle por día dentro de Reportes (también para el admin, limitado a su muelle)
+  sin migraciones: los datos ya existían desde el registro de devoluciones.
+- Siguen dos bloques del transbordador: cancelar desde la app (solo abordando, sin reembolso, también en taquilla) y
+  volver a pasar el QR con otro vehículo en la misma salida (hasta 5 boletos).
+
 ### 2026-12-10 — Registro de devoluciones (ADR 0014)
 
 - El PO preguntó si un cambio de tarifa ($10 → $12) altera reportes e historial: no, cada boleto guarda lo cobrado y

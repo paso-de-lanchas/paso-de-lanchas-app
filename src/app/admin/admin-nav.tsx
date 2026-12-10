@@ -3,6 +3,7 @@
 import {
   Anchor,
   BadgePercent,
+  CalendarRange,
   House,
   Landmark,
   Map as MapIcon,
@@ -55,6 +56,11 @@ function buildAdminNavGroups(pendingCount: number): SideNavGroup[] {
     {
       label: "Análisis",
       items: [
+        {
+          href: "/admin/ingresos",
+          label: "Ingresos por día",
+          icon: <CalendarRange className={iconClass} />,
+        },
         { href: "/admin/mapa", label: "Mapa en vivo", icon: <MapIcon className={iconClass} /> },
       ],
     },

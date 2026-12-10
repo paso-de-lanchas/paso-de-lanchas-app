@@ -380,6 +380,13 @@ repositorio:
   entregar). Corte de caja y reportes usan devoluciones reales por fecha de devolución (bruto, devoluciones, neto y
   cancelados sin devolución). En taquilla la cancelación sigue las reglas de la app: con devolución abordando o
   apartado, sin devolución con el abordaje cerrado, avisando el resultado antes de confirmar.
+- **Ingreso por día con detalle (2026-12-10):** Reportes muestra la tabla «Ingreso por día» (más reciente arriba) y
+  cada día abre su detalle (`/superadmin/reportes/dia/[fecha]`): pestaña Boletos con una fila por compra (pasajero,
+  lugares, categorías, forma de pago, cobrado, devuelto y cómo, neto, quién cobró y canceló; expandible por boleto) y
+  pestaña Recargas; filtros y CSV por día. El admin lo ve en «Ingresos por día» (`/admin/ingresos`), solo su muelle y
+  su área y sin recargas en línea (`getDayDetail` en `src/application/reports/day-detail.ts`, vista compartida
+  `src/components/reports/`). Las listas con fecha muestran lo más nuevo arriba (Abordajes de la salida, Viajes del
+  muelle, tablas de Reportes); las gráficas siguen de izquierda a derecha.
 
 ## Stack (versiones instaladas)
 
@@ -561,6 +568,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-10 | Omar (con Claude y Antigravity) | Lugares libres más bajos y QR otra vez en la misma salida (ADR 0013): `lowestFreeSeats` en QR, apartados y efectivo con índice único parcial (migración `20261210130000_lugares_libres_reutilizables`); en Lancha, varias compras del mismo pasajero en una salida hasta 5 boletos activos (`remainingQrTickets`, `TICKET_LIMIT_REACHED`), tarjeta única y cancelación sobre todas sus ventas de esa salida; pruebas de dominio, caso de uso, integración y E2E |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Venta en efectivo con paso de confirmación: vista previa de solo lectura con desglose del servidor, «Corregir» / «Confirmar compra» (Enter/Esc) y `TICKET_SALE_TOTAL_CHANGED` si la tarifa cambió; pruebas de dominio, caso de uso y E2E (`taquilla.spec.ts`, `lista-pasajeros.spec.ts`) |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Registro de devoluciones (ADR 0014): campos de devolución en `boardings` con `CHECK` y relleno del historial, `recordBoardingCancellation` en todos los caminos de cancelación, efectivo devuelto desde el turno de quien cancela, corte de caja y reportes (bruto, devoluciones por fecha de devolución, neto, CSV) y cancelación en taquilla con las reglas de la app (sin devolución con abordaje cerrado); pruebas de dominio, caso de uso, integración (`refunds-ledger.test.ts`) y E2E (`taquilla.spec.ts`) |
+| 2026-12-10 | Omar (con Claude y Antigravity) | Ingreso por día con detalle de cada compra y recarga (superadmin todos los muelles; admin solo su muelle y área en `/admin/ingresos`), CSV por día y «lo más nuevo arriba» en las listas con fecha; pruebas de dominio, caso de uso, integración (`day-detail.test.ts`) y E2E (`ingresos-por-dia.spec.ts`) |
 
 ## Registro de errores y soluciones
 
@@ -633,6 +641,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-09 | `prisma migrate status` decía que faltaba una migración tras renombrar su carpeta | Se renombró la carpeta después de aplicarla en local y `_prisma_migrations` guardaba el nombre viejo | `UPDATE _prisma_migrations SET migration_name = '<nuevo>'` con `npx prisma db execute --stdin` (solo en la base local) |
 | 2026-12-09 | E2E: `getByRole("button", { name: "Cerrar sesión" })` encontraba dos botones | El botón nuevo «Cerrar sesión en todos mis dispositivos» también contiene «Cerrar sesión» | Buscar con una expresión exacta (`/^(Salir \()?Cerrar sesión\)?$/`) o `exact: true` |
 | 2026-12-10 | En `/admin/operacion`, la tarjeta de «asiento libre» salía dos veces (y React avisaba «Each child in a list should have a unique key») | Al integrar la parte 3, el bloque quedó copiado también dentro de la sección «Solicitudes recibidas» | Se quitó la copia; al resolver conflictos, buscar bloques repetidos (`grep -c "<lista>.map"`) |
+| 2026-12-10 | E2E: el clic en el enlace del día en Reportes nunca terminaba («waiting for element to be visible, enabled and stable») | Las tablas `sr-only` de las gráficas estiraban la página en celular (una `<table>` no respeta el ancho de 1 px de `sr-only`) y la página se desplazaba de lado a lado | Envolver la tabla en `<div className="sr-only">`; nunca poner `sr-only` directo en una `<table>` |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 
 ## Datos pendientes de confirmar en campo

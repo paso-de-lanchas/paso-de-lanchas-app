@@ -116,10 +116,10 @@ test("vender 2 boletos, cancelar 1: mensaje y comprobante", async ({ page }) => 
   await review.getByRole("button", { name: "Confirmar compra" }).click();
   await expect(page.getByLabel("Lugares ocupados")).toHaveText("2/5");
   await expect(page.getByText("Se devolverán $10.00 en efectivo").first()).toBeVisible();
-  await page.getByText("Cancelar este abordaje").last().click();
+  await page.getByText("Cancelar este abordaje").first().click();
   const motivo = page.getByRole("textbox", { name: /Motivo obligatorio/i });
-  await motivo.last().fill("Error de captura");
-  await page.getByRole("button", { name: "Cancelar abordaje" }).last().click();
+  await motivo.first().fill("Error de captura");
+  await page.getByRole("button", { name: "Cancelar abordaje" }).first().click();
 
   const confirmDialog = page.getByRole("dialog", { name: "¿Confirmar cancelación del abordaje?" });
   await expect(confirmDialog).toBeVisible();
