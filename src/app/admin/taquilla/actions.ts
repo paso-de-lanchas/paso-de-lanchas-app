@@ -138,7 +138,7 @@ export async function scanQrAction(_previous: ScanState, formData: FormData): Pr
     );
     return { status: "preview", preview };
   } catch (error) {
-    return mapQrActionError(error, qr, false);
+    return mapQrActionError(error, qr);
   }
 }
 
@@ -180,21 +180,13 @@ export async function confirmQrBoardingAction(
     revalidatePath("/admin/taquilla");
     return { status: "success", confirmation };
   } catch (error) {
-    return mapQrActionError(error, qr, true);
+    return mapQrActionError(error, qr);
   }
 }
 
-function mapQrActionError(
-  error: unknown,
-  qr: FormDataEntryValue | null,
-  isConfirmation: boolean,
-): ScanState {
+function mapQrActionError(error: unknown, qr: FormDataEntryValue | null): ScanState {
   if (error instanceof BoardingError) {
-    const message =
-      isConfirmation && error.code === "QR_REJECTED"
-        ? "El QR venció. Pide al pasajero que lo muestre de nuevo y escanéalo otra vez."
-        : error.message;
-    const state: ScanState = { status: "error", code: error.code, message };
+    const state: ScanState = { status: "error", code: error.code, message: error.message };
     if (error.code === "INSUFFICIENT_BALANCE") {
       state.shortfallCents = Number(error.details.shortfallCents);
     }

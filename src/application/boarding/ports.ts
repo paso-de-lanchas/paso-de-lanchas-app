@@ -1,3 +1,4 @@
+import type { QrRejectReason } from "@/application/qr/verify-qr";
 import type { ChangeAudit } from "@/application/shared/ports";
 import type { FareCategory, VesselKind } from "@/domain/fares/fare";
 import type { FareOption, PassengerDiscount } from "@/domain/fares/fare-strategy";
@@ -15,9 +16,12 @@ export interface ScannedQr {
   vehicleId?: string;
 }
 
-/** Verifica el texto del QR. Devuelve null si no es válido (sin decir por qué). */
+/** Resultado de verificar el texto del QR (con motivo específico para el personal en taquilla). */
+export type QrScanResult = ({ valid: true } & ScannedQr) | { valid: false; reason: QrRejectReason };
+
+/** Verifica el texto del QR. Devuelve el motivo específico si no es válido. */
 export interface QrScanVerifier {
-  verify(raw: string): Promise<ScannedQr | null>;
+  verify(raw: string): Promise<QrScanResult>;
 }
 
 /** La salida que está abordando en el muelle, ya bloqueada dentro de la transacción. */
@@ -285,6 +289,8 @@ export interface BoardingStore<Tx = unknown> {
   lockNextConfirmedBoatDeparture?(tx: Tx, dockId: string): Promise<LockedNextDeparture | null>;
   findPassenger(tx: Tx, userId: string): Promise<BoardingPassenger | null>;
   hasActiveBoarding(tx: Tx, departureId: string, passengerId: string): Promise<boolean>;
+  /** True si ya existe un abordaje registrado con esa credencial y paso de tiempo (QR de un solo uso). */
+  hasUsedQrCode?(tx: Tx, qrCredentialId: string, qrTimeStep: number): Promise<boolean>;
   /** True si el pasajero ya tiene un abordaje con descuento (Estudiante/INAPAM) en un viaje en curso. */
   hasActiveDiscountedBoarding(
     tx: Tx,
@@ -338,6 +344,7 @@ export type BoardingPreviewStore<Tx = unknown> = Pick<
   | "findNextConfirmedBoatDeparture"
   | "findPassenger"
   | "hasActiveBoarding"
+  | "hasUsedQrCode"
   | "hasActiveDiscountedBoarding"
   | "listPassengerVehicles"
   | "getVehicleSpace"

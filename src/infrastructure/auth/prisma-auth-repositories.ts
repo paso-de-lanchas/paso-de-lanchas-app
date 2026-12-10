@@ -1,9 +1,11 @@
 import type {
   AuthorizedDeviceRepository,
   SessionRepository,
+  SignOutEverywhereRepository,
   UserCredentialsRepository,
 } from "@/application/auth/ports";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
 import { isUniqueViolation } from "@/infrastructure/db/prisma-errors";
 
 const currentUserFields = {
@@ -130,6 +132,37 @@ export function prismaAuthorizedDeviceRepository(db: PrismaClient): AuthorizedDe
     },
     async markSeen(deviceId, at) {
       await db.authorizedDevice.update({ where: { id: deviceId }, data: { lastSeenAt: at } });
+    },
+  };
+}
+
+export function prismaSignOutEverywhereRepository(db: PrismaClient): SignOutEverywhereRepository {
+  return {
+    signOutEverywhere(userId, at) {
+      return db.$transaction(async (tx) => {
+        const deletedSessions = await tx.session.deleteMany({ where: { userId } });
+        const revokedCredentials = await tx.qrCredential.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: at },
+        });
+        await tx.pushSubscription.deleteMany({ where: { userId } });
+        await tx.auditLog.create({
+          data: auditLogData({
+            userId,
+            action: "SIGNED_OUT_EVERYWHERE",
+            entity: "users",
+            entityId: userId,
+            details: {
+              sessionsClosed: deletedSessions.count,
+              credentialsRevoked: revokedCredentials.count,
+            },
+          }),
+        });
+        return {
+          sessionsClosed: deletedSessions.count,
+          credentialsRevoked: revokedCredentials.count,
+        };
+      });
     },
   };
 }

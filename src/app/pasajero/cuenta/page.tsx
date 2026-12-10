@@ -12,6 +12,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { NotificationBell } from "../notification-bell";
 import { NotificationPreferencesForm } from "./notification-preferences-form";
 import { ProfileForm } from "./profile-form";
+import { SignOutEverywhereButton } from "./sign-out-everywhere-button";
 
 export const metadata: Metadata = { title: "Mi cuenta" };
 
@@ -61,6 +62,7 @@ async function AccountContent() {
           </span>
           <ChevronRight className="text-ink-muted size-4 shrink-0" aria-hidden="true" />
         </Link>
+        <SignOutEverywhereButton />
       </section>
 
       <section className="rounded-2xl border border-red-200 bg-white p-5 shadow-xs">

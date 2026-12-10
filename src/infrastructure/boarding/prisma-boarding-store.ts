@@ -20,7 +20,7 @@ import type {
   TicketOfficeTicketData,
 } from "@/application/boarding/ports";
 import type { ChangeAudit } from "@/application/shared/ports";
-import { BoardingError, formatSeatRange } from "@/domain/boarding/boarding";
+import { BoardingError, formatSeatRange, qrRejectMessage } from "@/domain/boarding/boarding";
 import { DomainError } from "@/domain/shared/domain-error";
 import { pickNextInQueue, reorderQueue } from "@/domain/departures/queue";
 import type { FareCategory, VesselKind } from "@/domain/fares/fare";
@@ -101,11 +101,14 @@ export function toBoardingError(error: unknown): unknown {
         "No se pudo asignar un código único al boleto. Intenta registrar la venta otra vez.",
       );
     }
-    if (detail.includes("qr_credential_id") || detail.includes("qrCredentialId")) {
-      return new BoardingError(
-        "QR_ALREADY_USED",
-        "Este QR ya se usó. Pide al pasajero que espere a que cambie su código.",
-      );
+    if (
+      detail.includes("boardings_qr_credential_id_qr_time_step_key") ||
+      detail.includes("qr_credential_id") ||
+      detail.includes("qrCredentialId")
+    ) {
+      return new BoardingError("QR_REJECTED", qrRejectMessage("ALREADY_USED"), {
+        reason: "ALREADY_USED",
+      });
     }
     if (detail.includes("one_active_per_passenger") || detail.includes("passenger_id")) {
       return new BoardingError("ALREADY_BOARDED", "El pasajero ya abordó esta embarcación.");
@@ -765,6 +768,13 @@ export class PrismaBoardingStore
   async hasActiveBoarding(tx: Tx, departureId: string, passengerId: string): Promise<boolean> {
     const count = await tx.boarding.count({
       where: { departureId, passengerId, status: "BOARDED" },
+    });
+    return count > 0;
+  }
+
+  async hasUsedQrCode(tx: Tx, qrCredentialId: string, qrTimeStep: number): Promise<boolean> {
+    const count = await tx.boarding.count({
+      where: { qrCredentialId, qrTimeStep: BigInt(qrTimeStep) },
     });
     return count > 0;
   }

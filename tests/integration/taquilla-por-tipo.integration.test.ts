@@ -280,17 +280,18 @@ describe.skipIf(!dbUrl)("taquilla por tipo (integración)", () => {
       verifier: {
         verify: async (raw) => {
           if (raw === qrPedestrian) {
-            return { userId: passenger.id, credentialId: qrCred.id, timeStep: 1001 };
+            return { valid: true, userId: passenger.id, credentialId: qrCred.id, timeStep: 1001 };
           }
           if (raw === qrWithVehicle) {
             return {
+              valid: true,
               userId: passenger.id,
               credentialId: qrCred.id,
               timeStep: 1002,
               vehicleId: vehicle.id,
             };
           }
-          return null;
+          return { valid: false, reason: "TAMPERED" };
         },
       },
       store: new PrismaBoardingStore(prisma),

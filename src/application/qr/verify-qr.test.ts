@@ -54,34 +54,86 @@ describe("verifyQr", () => {
     });
   });
 
-  it("rechaza códigos a dos pasos o más", async () => {
+  it("rechaza con EXPIRED códigos vencidos dentro de los últimos 20 pasos", async () => {
     const { deps, payloadAt } = await setup();
-    expect(await verifyQr(await payloadAt(-2), deps)).toEqual({ valid: false });
-    expect(await verifyQr(await payloadAt(2), deps)).toEqual({ valid: false });
+    expect(await verifyQr(await payloadAt(-2), deps)).toEqual({
+      valid: false,
+      reason: "EXPIRED",
+    });
+    expect(await verifyQr(await payloadAt(-20), deps)).toEqual({
+      valid: false,
+      reason: "EXPIRED",
+    });
   });
 
-  it("rechaza un código de otra credencial", async () => {
+  it("rechaza con TAMPERED códigos fuera de la ventana de expiración (muy viejos o futuros)", async () => {
+    const { deps, payloadAt } = await setup();
+    expect(await verifyQr(await payloadAt(-21), deps)).toEqual({
+      valid: false,
+      reason: "TAMPERED",
+    });
+    expect(await verifyQr(await payloadAt(2), deps)).toEqual({
+      valid: false,
+      reason: "TAMPERED",
+    });
+  });
+
+  it("calcula siempre la misma cantidad de pasos candidatos sin atajos", async () => {
+    const { deps, payloadAt } = await setup();
+    const calls: number[] = [];
+    const trackedDeps: VerifyQrDeps = {
+      ...deps,
+      codeFor: async (secret, step, stepSeconds) => {
+        calls.push(step);
+        return deps.codeFor(secret, step, stepSeconds);
+      },
+    };
+
+    const validPayload = await payloadAt(0);
+    await verifyQr(validPayload, trackedDeps);
+    const validCalls = calls.length;
+
+    calls.length = 0;
+    const expiredPayload = await payloadAt(-5);
+    await verifyQr(expiredPayload, trackedDeps);
+    const expiredCalls = calls.length;
+
+    calls.length = 0;
+    const tamperedPayload = await payloadAt(5);
+    await verifyQr(tamperedPayload, trackedDeps);
+    const tamperedCalls = calls.length;
+
+    expect(validCalls).toBe(22);
+    expect(expiredCalls).toBe(validCalls);
+    expect(tamperedCalls).toBe(validCalls);
+  });
+
+  it("rechaza con TAMPERED un código de otra credencial", async () => {
     const { deps, id } = await setup();
     const otherSecret = newSecret();
     const code = await codeForTimeStep(otherSecret, CURRENT, STEP);
     expect(await verifyQr(buildQrPayload({ credentialId: id, code }), deps)).toEqual({
       valid: false,
+      reason: "TAMPERED",
     });
   });
 
-  it("rechaza una credencial que no existe", async () => {
+  it("rechaza con TAMPERED una credencial que no existe", async () => {
     const { deps } = await setup();
-    expect(await verifyQr("PL1.no-existe.123456", deps)).toEqual({ valid: false });
+    expect(await verifyQr("PL1.no-existe.123456", deps)).toEqual({
+      valid: false,
+      reason: "TAMPERED",
+    });
   });
 
-  it("rechaza una credencial revocada", async () => {
+  it("rechaza con REVOKED una credencial revocada", async () => {
     const { repository, deps, payloadAt } = await setup();
     const payload = await payloadAt(0);
     await repository.replaceActive("user-1", "otro-secreto-cifrado"); // revoca la anterior
-    expect(await verifyQr(payload, deps)).toEqual({ valid: false });
+    expect(await verifyQr(payload, deps)).toEqual({ valid: false, reason: "REVOKED" });
   });
 
-  it("rechaza entradas con formato roto, sin lanzar errores", async () => {
+  it("rechaza con MALFORMED entradas con formato roto, sin lanzar errores", async () => {
     const { deps } = await setup();
     for (const bad of [
       "",
@@ -93,14 +145,17 @@ describe("verifyQr", () => {
       42,
       "x".repeat(500),
     ]) {
-      expect(await verifyQr(bad, deps)).toEqual({ valid: false });
+      expect(await verifyQr(bad, deps)).toEqual({ valid: false, reason: "MALFORMED" });
     }
   });
 
-  it("rechaza si el secreto guardado no se puede descifrar", async () => {
+  it("rechaza con TAMPERED si el secreto guardado no se puede descifrar", async () => {
     const { repository, deps } = await setup();
     const { id } = await repository.replaceActive("user-2", "texto-corrupto");
-    expect(await verifyQr(`PL1.${id}.123456`, deps)).toEqual({ valid: false });
+    expect(await verifyQr(`PL1.${id}.123456`, deps)).toEqual({
+      valid: false,
+      reason: "TAMPERED",
+    });
   });
 
   it("nunca devuelve el secreto", async () => {
@@ -125,13 +180,13 @@ describe("verifyQr", () => {
     });
   });
 
-  it("rechaza un QR con vehículo válido si el código TOTP no corresponde", async () => {
+  it("rechaza con TAMPERED un QR con vehículo válido si el código TOTP no corresponde", async () => {
     const { deps, id } = await setup();
     const payload = buildQrPayload({
       credentialId: id,
       code: "000000",
       vehicleId: "11111111-1111-4111-8111-111111111111",
     });
-    expect(await verifyQr(payload, deps)).toEqual({ valid: false });
+    expect(await verifyQr(payload, deps)).toEqual({ valid: false, reason: "TAMPERED" });
   });
 });

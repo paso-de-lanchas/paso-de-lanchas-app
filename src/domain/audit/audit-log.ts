@@ -81,6 +81,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   LOGIN_REJECTED_DEVICE: "Inicio rechazado: computadora no autorizada",
   ACCOUNT_LOCKED: "Cuenta bloqueada",
   LOGOUT: "Cierre de sesión",
+  SIGNED_OUT_EVERYWHERE: "Cierre de sesión en todos los dispositivos",
   SESSION_EXPIRED_IDLE: "Sesión cerrada por inactividad",
   USER_REGISTERED: "Registro de pasajero",
   EMAIL_VERIFIED: "Correo confirmado",
@@ -195,6 +196,7 @@ const ACTION_CATEGORY_MAP: Record<string, AuditCategory> = {
   LOGIN_REJECTED_DEVICE: "ACCESS",
   ACCOUNT_LOCKED: "ACCESS",
   LOGOUT: "ACCESS",
+  SIGNED_OUT_EVERYWHERE: "ACCESS",
   SESSION_EXPIRED_IDLE: "ACCESS",
   USER_REGISTERED: "ACCESS",
   EMAIL_VERIFIED: "ACCESS",
@@ -350,6 +352,10 @@ const REASON_LABELS: Record<string, string> = {
   DRIVER: "Chofer",
   INVITATION_LINK: "Enlace de invitación enviado",
   TEMPORARY_PASSWORD_FALLBACK: "Respaldo con contraseña temporal",
+  MALFORMED: "Formato de QR no válido",
+  TAMPERED: "QR inválido o alterado",
+  EXPIRED: "QR vencido",
+  ALREADY_USED: "QR ya usado",
 };
 
 function translateToken(value: unknown): string {
@@ -405,8 +411,23 @@ export function summarizeAuditDetails(action: string, details: unknown): string 
   } else if (typeof d.from === "string") {
     parts.push(`Desde ${translateToken(d.from)}`);
   }
+  if (typeof d.sessionsClosed === "number") {
+    parts.push(
+      `${d.sessionsClosed} ${d.sessionsClosed === 1 ? "sesión cerrada" : "sesiones cerradas"}`,
+    );
+  }
+  if (typeof d.credentialsRevoked === "number") {
+    parts.push(
+      `${d.credentialsRevoked} ${d.credentialsRevoked === 1 ? "QR revocado" : "QR revocados"}`,
+    );
+  }
   if (typeof d.reason === "string" && d.reason.trim()) {
-    parts.push(translateToken(d.reason.trim()));
+    const trimmed = d.reason.trim();
+    parts.push(
+      action === "BOARDING_QR_REJECTED" && trimmed === "REVOKED"
+        ? "QR de sesión cerrada"
+        : translateToken(trimmed),
+    );
   }
   if (typeof d.delivery === "string") {
     parts.push(translateToken(d.delivery));
