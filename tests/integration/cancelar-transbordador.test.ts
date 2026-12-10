@@ -30,7 +30,6 @@ describe.skipIf(!prisma)("cancelar boletos en transbordador (integración Postgr
   const createdSaleIds: string[] = [];
   const createdCashShiftIds: string[] = [];
   const createdVehicleIds: string[] = [];
-  const createdFareIds: string[] = [];
   const createdDeviceIds: string[] = [];
   const createdUserIds: string[] = [];
 
@@ -79,7 +78,6 @@ describe.skipIf(!prisma)("cancelar boletos en transbordador (integración Postgr
       },
       select: { id: true, amount: true },
     });
-    createdFareIds.push(created.id);
     return { id: created.id, amount: created.amount.toString() };
   }
 
@@ -213,9 +211,7 @@ describe.skipIf(!prisma)("cancelar boletos en transbordador (integración Postgr
     if (createdVehicleIds.length > 0) {
       await db.vehicle.deleteMany({ where: { id: { in: createdVehicleIds } } });
     }
-    if (createdFareIds.length > 0) {
-      await db.fare.deleteMany({ where: { id: { in: createdFareIds } } });
-    }
+    // Las tarifas creadas tampoco: otras pruebas en paralelo pueden usarlas como vigentes.
     if (createdDepartureIds.length > 0) {
       await db.departure.deleteMany({ where: { id: { in: createdDepartureIds } } });
     }
@@ -224,9 +220,7 @@ describe.skipIf(!prisma)("cancelar boletos en transbordador (integración Postgr
     }
     // Las computadoras tampoco se borran: la bitácora (solo inserción) las referencia.
     // Los usuarios no se borran: la bitácora (solo inserción) los referencia.
-    if (createdDockIds.length > 0) {
-      await db.dock.deleteMany({ where: { id: { in: createdDockIds } } });
-    }
+    // Los muelles tampoco: la computadora autorizada (que no se borra) los referencia.
     await db.$disconnect();
   });
 
