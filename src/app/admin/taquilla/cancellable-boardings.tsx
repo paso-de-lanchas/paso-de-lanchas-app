@@ -5,6 +5,7 @@ import { startTransition, useActionState, useState } from "react";
 
 import type { CancellableBoardingView } from "@/application/boarding/ticket-office-queries";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import type { VesselKind } from "@/domain/fares/fare";
 
 import { cancelBoardingAction, type CancelBoardingState } from "./actions";
 
@@ -26,10 +27,14 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 function refundOutcomeLabel(item: {
+  vesselKind: VesselKind;
   departureStatus: string;
   paymentMethod: "BALANCE" | "CASH";
   amountCents: number;
 }): { text: string; noRefund: boolean } {
+  if (item.vesselKind === "FERRY") {
+    return { text: "Sin devolución: en el transbordador no se reembolsa", noRefund: true };
+  }
   if (item.departureStatus === "BOARDING_CLOSED") {
     return { text: "Sin devolución: el abordaje ya cerró", noRefund: true };
   }
@@ -57,7 +62,8 @@ export function CancellableBoardings({
         <div>
           <h2 className="font-heading text-ink text-xl font-bold">Abordajes de la salida</h2>
           <p className="text-ink-muted text-xs">
-            Con devolución mientras aborda o en apartados; sin devolución si el abordaje ya cerró.
+            Lancha: con devolución mientras aborda o en apartados; sin devolución si el abordaje ya
+            cerró. Transbordador: solo mientras aborda y sin devolución.
           </p>
         </div>
         <span className="bg-surface text-ink-muted rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums">

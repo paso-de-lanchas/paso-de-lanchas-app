@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildBoardingCancelledNoRefundNotification,
   buildBoardingCancelledRefundNotification,
   buildExtraServiceNotification,
   buildFareChangedNotification,
+  buildPassengerTicketsCancelledNotification,
   buildRechargeCreditedNotification,
   buildScheduleChangedNotification,
   buildServiceAnnouncementNotification,
@@ -101,6 +103,32 @@ describe("dominio de notificaciones", () => {
       reason: "   ",
     });
     expect(withoutReason.body).toBe("Se reembolsaron $10.00 MXN a tu monedero.");
+  });
+
+  it("construye notificaciones sin reembolso diferenciando lancha (abordaje cerrado) y transbordador", () => {
+    const boatClosed = buildBoardingCancelledNoRefundNotification({
+      reason: "Se bajó",
+      vesselKind: "BOAT",
+    });
+    expect(boatClosed.body).toBe(
+      "Tu boleto fue cancelado en taquilla. No hubo reembolso porque el abordaje ya estaba cerrado. Motivo: Se bajó.",
+    );
+
+    const ferryTicketOffice = buildBoardingCancelledNoRefundNotification({
+      reason: "Pasajero desistió",
+      vesselKind: "FERRY",
+    });
+    expect(ferryTicketOffice.body).toBe(
+      "Tu boleto fue cancelado en taquilla. En el transbordador no hay reembolso. Motivo: Pasajero desistió.",
+    );
+
+    const ferryApp = buildPassengerTicketsCancelledNotification({
+      count: 2,
+      refundCents: null,
+      vesselKind: "FERRY",
+    });
+    expect(ferryApp.title).toBe("Boletos cancelados");
+    expect(ferryApp.body).toBe("Cancelaste 2 boletos. En el transbordador no hay reembolso.");
   });
 
   it("devuelve etiquetas de categoría incluso para tipos creados por otros módulos", () => {

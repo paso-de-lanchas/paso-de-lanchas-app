@@ -542,6 +542,12 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-10 — Cancelar en transbordador (ADR 0015)
+
+- El PO decidió que en el transbordador el pasajero puede cancelar desde la app como en lancha, pero solo mientras
+  aborda y sin reembolso; la taquilla sigue la misma regla. Al revisar se encontró que la cancelación desde la app no
+  liberaba el espacio del vehículo; se corrigió.
+
 ### 2026-12-10 — Ingreso por día con detalle
 
 - El PO pidió un historial claro de cada compra (persona, monto cobrado, devuelto, cómo) y que las listas muestren lo

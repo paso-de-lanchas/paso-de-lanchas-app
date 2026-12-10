@@ -5,7 +5,7 @@
  *   2. En BOARDING_CLOSED: libera lugares sin abonar al monedero.
  *   3. En IN_TRANSIT: se rechaza sin cambios.
  *   4. Venta ajena: SALE_NOT_FOUND sin revelar datos.
- *   5. Transbordador: FERRY_NOT_CANCELLABLE.
+ *   5. Transbordador con abordaje cerrado: FERRY_ONLY_WHILE_BOARDING.
  * - Flujo completo «asiento libre»:
  *   pasajero cancela en BOARDING_CLOSED → chofer avisa asiento libre → admin confirma →
  *   la salida vuelve a BOARDING y la solicitud queda limpia.
@@ -443,7 +443,7 @@ describe.skipIf(!prisma)(
       });
     });
 
-    it("rechaza IN_TRANSIT y rechaza Transbordador", async () => {
+    it("rechaza IN_TRANSIT y rechaza Transbordador con abordaje cerrado", async () => {
       const [boat, ferry] = await Promise.all([
         createVessel("BOAT", 10),
         createVessel("FERRY", 40),
@@ -470,11 +470,12 @@ describe.skipIf(!prisma)(
             vesselKind: "FERRY",
             originDockId,
             destinationDockId: destDockId,
-            status: "BOARDING",
+            status: "BOARDING_CLOSED",
             passengerCapacity: 40,
             occupiedSeats: 1,
             arrivalConfirmedAt: now,
             boardingStartedAt: now,
+            boardingClosedAt: now,
           },
           select: { id: true },
         }),
@@ -544,7 +545,7 @@ describe.skipIf(!prisma)(
         DomainError,
       );
       await expect(cancel({ saleId: ferrySale.id, count: 1 }, passengerId)).rejects.toMatchObject({
-        code: "FERRY_NOT_CANCELLABLE",
+        code: "FERRY_ONLY_WHILE_BOARDING",
       });
     });
   },

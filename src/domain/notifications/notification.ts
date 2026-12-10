@@ -195,9 +195,10 @@ export function buildBoardingCancelledRefundNotification(params: {
   };
 }
 
-/** Construye la notificación de boleto cancelado en taquilla sin reembolso (abordaje cerrado). */
+/** Construye la notificación de boleto cancelado en taquilla sin reembolso (abordaje cerrado o transbordador). */
 export function buildBoardingCancelledNoRefundNotification(params: {
   reason?: string | null;
+  vesselKind?: "BOAT" | "FERRY";
 }): NotificationDraft {
   const trimmedReason = params.reason?.trim();
   const normalizedReason = trimmedReason
@@ -206,10 +207,14 @@ export function buildBoardingCancelledNoRefundNotification(params: {
       : `${trimmedReason}.`
     : "";
   const reasonText = normalizedReason ? ` Motivo: ${normalizedReason}` : "";
+  const noRefundReason =
+    params.vesselKind === "FERRY"
+      ? "En el transbordador no hay reembolso."
+      : "No hubo reembolso porque el abordaje ya estaba cerrado.";
   return {
     type: NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND,
     title: "Boleto cancelado",
-    body: `Tu boleto fue cancelado en taquilla. No hubo reembolso porque el abordaje ya estaba cerrado.${reasonText}`,
+    body: `Tu boleto fue cancelado en taquilla. ${noRefundReason}${reasonText}`,
   };
 }
 
@@ -217,6 +222,7 @@ export function buildBoardingCancelledNoRefundNotification(params: {
 export function buildPassengerTicketsCancelledNotification(params: {
   count: number;
   refundCents: number | null;
+  vesselKind?: "BOAT" | "FERRY";
 }): NotificationDraft {
   const plural = params.count === 1 ? "boleto" : "boletos";
   if (params.refundCents !== null && params.refundCents > 0) {
@@ -227,10 +233,14 @@ export function buildPassengerTicketsCancelledNotification(params: {
       body: `Cancelaste ${params.count} ${plural}. Se reembolsaron ${formatPesosFromCents(params.refundCents)} a tu monedero.`,
     };
   }
+  const noRefundReason =
+    params.vesselKind === "FERRY"
+      ? "En el transbordador no hay reembolso."
+      : "No hubo reembolso porque el abordaje ya estaba cerrado.";
   return {
     type: NOTIFICATION_TYPES.PASSENGER_TICKETS_CANCELLED,
     title: params.count === 1 ? "Boleto cancelado" : "Boletos cancelados",
-    body: `Cancelaste ${params.count} ${plural}. No hubo reembolso porque el abordaje ya estaba cerrado.`,
+    body: `Cancelaste ${params.count} ${plural}. ${noRefundReason}`,
   };
 }
 

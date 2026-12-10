@@ -173,6 +173,7 @@ export interface CreatedTicketOfficeSale {
 export interface LockedBoardingCancellation {
   boardingId: string;
   departureId: string;
+  vesselKind: VesselKind;
   departureStatus: string;
   occupiedSeats: number;
   passengerCapacity: number;
@@ -255,6 +256,7 @@ export interface LockedPassengerSaleBoarding {
   amountCents: number;
   fareCategory: FareCategory;
   status: string;
+  vehicleSpace?: VehicleSpaceKind | null;
 }
 
 export interface LockedPassengerSale {

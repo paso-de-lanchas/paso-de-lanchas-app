@@ -32,11 +32,13 @@ class InMemoryPassengerCancellationStore implements PassengerCancellationStore<"
   };
 
   walletRefunds: Array<{ passengerId: string; amountCents: number; saleId: string }> = [];
+  vehicleSpacesFreed: string[] = [];
   cancelledCalls: Array<{
     tickets: LockedPassengerSaleBoarding[];
     refund: boolean;
     cancelReason: string;
     notificationType: string;
+    notificationBody: string;
   }> = [];
   concurrentFailures = 0;
   runs = 0;
@@ -85,11 +87,17 @@ class InMemoryPassengerCancellationStore implements PassengerCancellationStore<"
         });
       }
     }
+    for (const ticket of input.tickets) {
+      if (ticket.vehicleSpace) {
+        this.vehicleSpacesFreed.push(ticket.vehicleSpace);
+      }
+    }
     this.cancelledCalls.push({
       tickets: input.tickets,
       refund: input.refund,
       cancelReason: input.cancelReason,
       notificationType: input.notificationDraft.type,
+      notificationBody: input.notificationDraft.body,
     });
     return {
       notifications: [{ userId: input.passengerId, draft: input.notificationDraft }],
@@ -155,13 +163,73 @@ describe("createCancelMyTickets", () => {
     expect(err.code).toBe("SALE_NOT_FOUND");
   });
 
-  it("rechaza transbordador con FERRY_NOT_CANCELLABLE", async () => {
+  it("en transbordador abordando cancela sin reembolso, más baratos primero y libera espacio de vehículo", async () => {
+    const store = new InMemoryPassengerCancellationStore();
+    store.sale = {
+      saleId: SALE_ID,
+      passengerId: PASSENGER_ID,
+      departureId: "dep-ferry",
+      vesselKind: "FERRY",
+      departureStatus: "BOARDING",
+      occupiedSeats: 2,
+      boardings: [
+        {
+          id: "b-veh",
+          seatNumber: 1,
+          amountCents: 6000,
+          fareCategory: "VEHICLE",
+          status: "BOARDED",
+          vehicleSpace: "CAR",
+        },
+        {
+          id: "b-ped",
+          seatNumber: 2,
+          amountCents: 200,
+          fareCategory: "PEDESTRIAN",
+          status: "BOARDED",
+          vehicleSpace: null,
+        },
+      ],
+    };
+    const cancel = createCancelMyTickets({ store, clock: { now: () => NOW } });
+
+    const first = await cancel({ saleId: SALE_ID, count: 1 }, PASSENGER_ID);
+    expect(first).toMatchObject({
+      vesselKind: "FERRY",
+      cancelledCount: 1,
+      refundCents: 0,
+      seats: [2],
+      remainingCount: 1,
+    });
+    expect(store.walletRefunds).toHaveLength(0);
+    expect(store.vehicleSpacesFreed).toEqual([]);
+    expect(store.sale.occupiedSeats).toBe(1);
+    expect(store.cancelledCalls[0]?.notificationBody).toContain(
+      "En el transbordador no hay reembolso.",
+    );
+
+    const second = await cancel({ saleId: SALE_ID, count: 1 }, PASSENGER_ID);
+    expect(second).toMatchObject({
+      vesselKind: "FERRY",
+      cancelledCount: 1,
+      refundCents: 0,
+      seats: [1],
+      remainingCount: 0,
+    });
+    expect(store.walletRefunds).toHaveLength(0);
+    expect(store.vehicleSpacesFreed).toEqual(["CAR"]);
+    expect(store.sale.occupiedSeats).toBe(0);
+  });
+
+  it("rechaza transbordador con abordaje cerrado con FERRY_ONLY_WHILE_BOARDING", async () => {
     const store = new InMemoryPassengerCancellationStore();
     store.sale!.vesselKind = "FERRY";
+    store.sale!.departureStatus = "BOARDING_CLOSED";
     const cancel = createCancelMyTickets({ store, clock: { now: () => NOW } });
 
     const err = await errorOf(cancel({ saleId: SALE_ID, count: 1 }, PASSENGER_ID));
-    expect(err.code).toBe("FERRY_NOT_CANCELLABLE");
+    expect(err.code).toBe("FERRY_ONLY_WHILE_BOARDING");
+    expect(store.walletRefunds).toHaveLength(0);
   });
 
   it("rechaza salidas IN_TRANSIT con DEPARTURE_ALREADY_STARTED", async () => {

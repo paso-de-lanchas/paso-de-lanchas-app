@@ -41,6 +41,7 @@ if (signingSecret.length < 32) {
 export const E2E_BOARDING_PASSENGER = "pasajero.abordaje@pasolanchas.test";
 const VESSEL_CODE = "E2E-L1";
 const NEXT_VESSEL_CODE = "E2E-L2";
+const FERRY_VESSEL_CODE = "E2E-T1";
 const STEP_SECONDS = 30;
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
@@ -61,7 +62,7 @@ async function currentQr(userId: string, stepOffset = 0): Promise<string> {
   return buildQrPayload({ credentialId: credential.id, code });
 }
 
-async function prepare(options: { overflow?: boolean } = {}): Promise<string> {
+async function prepare(options: { overflow?: boolean; ferry?: boolean } = {}): Promise<string> {
   const [val, coa] = await Promise.all([
     prisma.dock.findUniqueOrThrow({ where: { code: "VAL" } }),
     prisma.dock.findUniqueOrThrow({ where: { code: "COA" } }),
@@ -95,6 +96,83 @@ async function prepare(options: { overflow?: boolean } = {}): Promise<string> {
       totpSecretEnc: Buffer.from(encryptSecret(newSecret(), signingSecret)),
     },
   });
+
+  const now = new Date();
+  if (options.ferry) {
+    const ferry = await prisma.vessel.upsert({
+      where: { code: FERRY_VESSEL_CODE },
+      update: { status: "ACTIVE", passengerCapacity: 40 },
+      create: {
+        code: FERRY_VESSEL_CODE,
+        name: "Transbordador de pruebas",
+        kind: "FERRY",
+        registration: "E2E-MAT-T1",
+        passengerCapacity: 40,
+      },
+    });
+    const staleFerry = await prisma.departure.findMany({
+      where: {
+        OR: [
+          { originDockId: val.id, vesselKind: "FERRY", status: { in: ["BOARDING", "QUEUED"] } },
+          {
+            vesselId: ferry.id,
+            status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED", "CANCELLED"] },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    const staleFerryIds = staleFerry.map((d) => d.id);
+    if (staleFerryIds.length > 0) {
+      await prisma.boarding.updateMany({
+        where: { departureId: { in: staleFerryIds }, status: "BOARDED" },
+        data: {
+          status: "CANCELLED",
+          cancelReason: "Limpieza de pruebas de navegador",
+          cancelledAt: now,
+          refundMethod: "NONE",
+          refundedAmount: "0.00",
+        },
+      });
+      await prisma.departure.updateMany({
+        where: { id: { in: staleFerryIds }, status: { not: "CANCELLED" } },
+        data: { status: "CANCELLED", cancelReason: "Limpieza de pruebas de navegador" },
+      });
+    }
+    await prisma.boarding.updateMany({
+      where: {
+        status: "BOARDED",
+        OR: [{ passengerId: passenger.id }, { sale: { passengerId: passenger.id } }],
+      },
+      data: {
+        status: "CANCELLED",
+        cancelReason: "Limpieza de pruebas de navegador",
+        cancelledAt: now,
+        refundMethod: "NONE",
+        refundedAmount: "0.00",
+      },
+    });
+    await prisma.departure.create({
+      data: {
+        vesselId: ferry.id,
+        vesselKind: "FERRY",
+        originDockId: val.id,
+        destinationDockId: coa.id,
+        status: "BOARDING",
+        passengerCapacity: 40,
+        occupiedSeats: 0,
+        arrivalConfirmedAt: now,
+        boardingStartedAt: now,
+        vehicleCapacity: {
+          create: [
+            { space: "CAR", capacity: 15, occupied: 0 },
+            { space: "SMALL", capacity: 10, occupied: 0 },
+          ],
+        },
+      },
+    });
+    return currentQr(passenger.id);
+  }
 
   const vessel = await prisma.vessel.upsert({
     where: { code: VESSEL_CODE },
@@ -134,7 +212,6 @@ async function prepare(options: { overflow?: boolean } = {}): Promise<string> {
     select: { id: true },
   });
   const staleIds = stale.map((d) => d.id);
-  const now = new Date();
   await prisma.boarding.updateMany({
     where: { departureId: { in: staleIds }, status: "BOARDED" },
     data: {
@@ -184,6 +261,7 @@ async function prepare(options: { overflow?: boolean } = {}): Promise<string> {
 async function main() {
   const qrOnly = process.argv.includes("--qr-only");
   const overflow = process.argv.includes("--overflow");
+  const ferry = process.argv.includes("--ferry");
   const stepOffsetArg = process.argv.find((arg) => arg.startsWith("--step-offset="));
   const stepOffset = stepOffsetArg ? Number(stepOffsetArg.split("=")[1]) : 0;
   const qr = qrOnly
@@ -191,7 +269,7 @@ async function main() {
         (await prisma.user.findUniqueOrThrow({ where: { email: E2E_BOARDING_PASSENGER } })).id,
         Number.isSafeInteger(stepOffset) ? stepOffset : 0,
       )
-    : await prepare({ overflow });
+    : await prepare({ overflow, ferry });
   console.log(JSON.stringify({ qr }));
 }
 
