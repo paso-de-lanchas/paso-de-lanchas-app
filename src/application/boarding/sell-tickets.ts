@@ -2,18 +2,24 @@ import { z } from "zod";
 
 import { parseInput } from "@/application/shared/input-error";
 import { systemClock, type Clock } from "@/application/shared/ports";
+import { retryConcurrentUpdate } from "@/application/wallet/retry-concurrent-update";
 import { BoardingError, lowestFreeSeats } from "@/domain/boarding/boarding";
-import { resolveTicketOfficeFare } from "@/domain/boarding/ticket-office";
-import type { FareCategory } from "@/domain/fares/fare";
+import {
+  buildTicketOfficeBreakdown,
+  type TicketOfficeBreakdown,
+} from "@/domain/boarding/ticket-office";
 import {
   vehicleSpaceFullMessage,
   type VehicleSpace as VehicleSpaceKind,
 } from "@/domain/fleet/vehicle-space";
-import { Money } from "@/domain/shared/money";
 import { DomainError } from "@/domain/shared/domain-error";
-import { retryConcurrentUpdate } from "@/application/wallet/retry-concurrent-update";
 
-import type { TicketCodeGenerator, TicketOfficeStore } from "./ports";
+import type {
+  LockedDeparture,
+  TicketCodeGenerator,
+  TicketOfficePreviewStore,
+  TicketOfficeStore,
+} from "./ports";
 
 export type { TicketCodeGenerator };
 
@@ -24,12 +30,95 @@ const ticketSelectionSchema = z.object({
 export const sellTicketsSchema = z.object({
   vesselKind: z.enum(["BOAT", "FERRY"]).optional(),
   tickets: z.array(ticketSelectionSchema).min(1, "Agrega al menos un boleto."),
+  expectedTotalCents: z.number().int().nonnegative().optional(),
 });
 
 export interface TicketOfficeActor {
   adminId: string;
   dockId: string | null;
   deviceId: string | null;
+}
+
+export function assertTicketOfficeActor(actor: TicketOfficeActor): {
+  adminId: string;
+  dockId: string;
+  deviceId: string;
+} {
+  if (!actor.dockId) {
+    throw new BoardingError("NO_DOCK_ASSIGNED", "Tu cuenta no tiene un muelle asignado.");
+  }
+  if (!actor.deviceId) {
+    throw new BoardingError(
+      "AUTHORIZED_DEVICE_REQUIRED",
+      "Registra la venta desde una computadora autorizada del muelle.",
+    );
+  }
+  return { adminId: actor.adminId, dockId: actor.dockId, deviceId: actor.deviceId };
+}
+
+/**
+ * Validación y cálculo compartido entre la vista previa (solo lectura) y la venta real:
+ * límite por operación, salida abordando, cupo de pasajeros, tarifas vigentes y espacios de vehículo.
+ */
+export async function evaluateTicketOfficeSale<Tx>(
+  tx: Tx,
+  store: Pick<
+    TicketOfficePreviewStore<Tx>,
+    "getMaxTicketsPerSale" | "listFares" | "getVehicleSpace"
+  >,
+  departure: LockedDeparture | null,
+  selections: readonly { fareId: string }[],
+  at: Date,
+): Promise<{ departure: LockedDeparture; breakdown: TicketOfficeBreakdown }> {
+  const maxTickets = await store.getMaxTicketsPerSale(tx);
+  if (!Number.isSafeInteger(maxTickets) || maxTickets < 1) {
+    throw new DomainError(
+      "INVALID_TICKET_SALE_LIMIT",
+      "La configuración del máximo de boletos por venta no es válida.",
+    );
+  }
+  if (selections.length > maxTickets) {
+    throw new DomainError(
+      "TICKET_SALE_LIMIT_EXCEEDED",
+      `Puedes vender como máximo ${maxTickets} boletos por operación.`,
+    );
+  }
+  if (!departure) {
+    throw new BoardingError(
+      "NO_DEPARTURE_BOARDING",
+      "No hay ninguna embarcación abordando en este muelle.",
+    );
+  }
+  if (departure.occupiedSeats + selections.length > departure.passengerCapacity) {
+    throw new BoardingError(
+      "DEPARTURE_FULL",
+      "No hay suficientes lugares disponibles para vender todos los boletos.",
+      { available: departure.passengerCapacity - departure.occupiedSeats },
+    );
+  }
+
+  const fares = await store.listFares(tx, departure.vesselKind, at);
+  const breakdown = buildTicketOfficeBreakdown(selections, departure.vesselKind, fares, at);
+
+  const reservedVehicleSpaces = new Map<VehicleSpaceKind, number>();
+  for (const ticket of breakdown.tickets) {
+    if (ticket.vehicleTypeId !== null) {
+      if (!ticket.vehicleSpace) {
+        throw new BoardingError(
+          "VEHICLE_SPACE_FULL",
+          "No hay espacio configurado para este tipo de vehículo.",
+        );
+      }
+      const space = await store.getVehicleSpace(tx, departure.id, ticket.vehicleSpace);
+      const reserved = reservedVehicleSpaces.get(ticket.vehicleSpace) ?? 0;
+      if (!space || space.occupied + reserved >= space.capacity) {
+        throw new BoardingError("VEHICLE_SPACE_FULL", vehicleSpaceFullMessage(ticket.vehicleSpace));
+      }
+      reservedVehicleSpaces.set(ticket.vehicleSpace, reserved + 1);
+    }
+  }
+
+  return { departure, breakdown };
 }
 
 export function createSellTickets<Tx>(deps: {
@@ -40,108 +129,53 @@ export function createSellTickets<Tx>(deps: {
   const clock = deps.clock ?? systemClock;
 
   return async function sellTickets(rawInput: unknown, actor: TicketOfficeActor) {
-    const dockId = actor.dockId;
-    const deviceId = actor.deviceId;
-    if (!dockId) {
-      throw new BoardingError("NO_DOCK_ASSIGNED", "Tu cuenta no tiene un muelle asignado.");
-    }
-    if (!deviceId) {
-      throw new BoardingError(
-        "AUTHORIZED_DEVICE_REQUIRED",
-        "Registra la venta desde una computadora autorizada del muelle.",
-      );
-    }
+    const { adminId, dockId, deviceId } = assertTicketOfficeActor(actor);
 
-    const input = parseInput<"vesselKind" | "tickets", typeof sellTicketsSchema>(
-      sellTicketsSchema,
-      rawInput,
-    );
+    const input = parseInput<
+      "vesselKind" | "tickets" | "expectedTotalCents",
+      typeof sellTicketsSchema
+    >(sellTicketsSchema, rawInput);
     const at = clock.now();
 
     return retryConcurrentUpdate(() =>
       deps.store.run(async (tx) => {
-        const departure = await deps.store.lockBoardingDeparture(tx, dockId, input.vesselKind);
-        const maxTickets = await deps.store.getMaxTicketsPerSale(tx);
-        if (!Number.isSafeInteger(maxTickets) || maxTickets < 1) {
+        const locked = await deps.store.lockBoardingDeparture(tx, dockId, input.vesselKind);
+        const { departure, breakdown } = await evaluateTicketOfficeSale(
+          tx,
+          deps.store,
+          locked,
+          input.tickets,
+          at,
+        );
+
+        if (
+          input.expectedTotalCents !== undefined &&
+          breakdown.total.cents !== input.expectedTotalCents
+        ) {
           throw new DomainError(
-            "INVALID_TICKET_SALE_LIMIT",
-            "La configuración del máximo de boletos por venta no es válida.",
-          );
-        }
-        if (input.tickets.length > maxTickets) {
-          throw new DomainError(
-            "TICKET_SALE_LIMIT_EXCEEDED",
-            `Puedes vender como máximo ${maxTickets} boletos por operación.`,
-          );
-        }
-        if (!departure) {
-          throw new BoardingError(
-            "NO_DEPARTURE_BOARDING",
-            "No hay ninguna embarcación abordando en este muelle.",
-          );
-        }
-        if (departure.occupiedSeats + input.tickets.length > departure.passengerCapacity) {
-          throw new BoardingError(
-            "DEPARTURE_FULL",
-            "No hay suficientes lugares disponibles para vender todos los boletos.",
-            { available: departure.passengerCapacity - departure.occupiedSeats },
+            "TICKET_SALE_TOTAL_CHANGED",
+            "La tarifa cambió. Revisa la compra otra vez.",
           );
         }
 
-        const fares = await deps.store.listFares(tx, departure.vesselKind, at);
         const seats = lowestFreeSeats(
           departure.activeSeats,
-          input.tickets.length,
+          breakdown.tickets.length,
           departure.passengerCapacity,
         );
-        const reservedVehicleSpaces = new Map<VehicleSpaceKind, number>();
-        const resolved: Array<{
-          fareId: string;
-          category: FareCategory;
-          vehicleTypeId: number | null;
-          vehicleSpace: VehicleSpaceKind | null;
-          amount: Money;
-          seatNumber: number;
-          ticketCode: string;
-        }> = [];
-        for (let index = 0; index < input.tickets.length; index += 1) {
-          const selection = input.tickets[index];
-          const fare = resolveTicketOfficeFare(selection.fareId, departure.vesselKind, fares, at);
-          const vehicleSpace = fare.vehicleSpace ?? null;
-          if (fare.vehicleTypeId !== null) {
-            if (!vehicleSpace) {
-              throw new BoardingError(
-                "VEHICLE_SPACE_FULL",
-                "No hay espacio configurado para este tipo de vehículo.",
-              );
-            }
-            const space = await deps.store.getVehicleSpace(tx, departure.id, vehicleSpace);
-            const reserved = reservedVehicleSpaces.get(vehicleSpace) ?? 0;
-            if (!space || space.occupied + reserved >= space.capacity) {
-              throw new BoardingError("VEHICLE_SPACE_FULL", vehicleSpaceFullMessage(vehicleSpace));
-            }
-            reservedVehicleSpaces.set(vehicleSpace, reserved + 1);
-          }
-          resolved.push({
-            fareId: fare.fareId,
-            category: fare.category,
-            vehicleTypeId: fare.vehicleTypeId,
-            vehicleSpace,
-            amount: fare.amount,
-            seatNumber: seats[index]!,
-            ticketCode: deps.ticketCodes.generate(),
-          });
-        }
+        const resolved = breakdown.tickets.map((ticket, index) => ({
+          fareId: ticket.fareId,
+          category: ticket.category,
+          vehicleTypeId: ticket.vehicleTypeId,
+          vehicleSpace: ticket.vehicleSpace,
+          amount: ticket.amount,
+          seatNumber: seats[index]!,
+          ticketCode: deps.ticketCodes.generate(),
+        }));
 
-        const total = resolved.reduce((sum, ticket) => sum.add(ticket.amount), Money.zero());
-        if (total.cents > 9_999_999_999) {
-          throw new DomainError(
-            "INVALID_TICKET_SALE_TOTAL",
-            "El total de la venta supera el máximo permitido.",
-          );
-        }
+        const total = breakdown.total;
         const cashShiftId = await deps.store.ensureOpenCashShift(tx, {
-          adminId: actor.adminId,
+          adminId,
           deviceId,
           at,
         });
@@ -149,7 +183,7 @@ export function createSellTickets<Tx>(deps: {
           tx,
           {
             departureId: departure.id,
-            registeredById: actor.adminId,
+            registeredById: adminId,
             deviceId,
             cashShiftId,
             tickets: resolved,
@@ -157,7 +191,7 @@ export function createSellTickets<Tx>(deps: {
             at,
           },
           {
-            userId: actor.adminId,
+            userId: adminId,
             deviceId,
             action: "TICKET_OFFICE_SALE",
             details: {

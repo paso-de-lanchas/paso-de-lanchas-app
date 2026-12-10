@@ -893,7 +893,7 @@ export class PrismaBoardingStore
         validFrom: { lte: at },
         OR: [{ validTo: null }, { validTo: { gt: at } }],
       },
-      include: { vehicleType: { select: { space: true } } },
+      include: { vehicleType: { select: { space: true, name: true } } },
     });
     return rows.map((row) => ({
       id: row.id,
@@ -901,6 +901,7 @@ export class PrismaBoardingStore
       category: row.category,
       vehicleTypeId: row.vehicleTypeId,
       vehicleSpace: row.vehicleType?.space ?? null,
+      vehicleTypeName: row.vehicleType?.name ?? null,
       amount: Money.fromPesos(row.amount),
       validFrom: row.validFrom,
       validTo: row.validTo,

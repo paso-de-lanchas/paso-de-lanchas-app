@@ -18,7 +18,8 @@ test("el admin abre la lista de pasajeros de una salida, filtra y exporta CSV", 
 
   // Vende un boleto en efectivo en taquilla para que la lista tenga al menos un registro
   await page.goto("/admin/taquilla");
-  await page.getByRole("button", { name: /Cobrar y asignar 1/i }).click();
+  await page.getByRole("button", { name: /Revisar compra \(1 boleto\)/i }).click();
+  await page.getByRole("button", { name: "Confirmar compra" }).click();
   await expect(page.getByRole("status", { name: "Venta registrada" })).toBeVisible();
 
   // Abre la lista de pasajeros desde el enlace en Taquilla

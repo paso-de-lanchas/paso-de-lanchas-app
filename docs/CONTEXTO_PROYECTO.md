@@ -542,6 +542,14 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-10 — Venta en efectivo con confirmación
+
+- El PO pidió que el admin vea el desglose de la compra en efectivo (cuántos boletos de cada categoría y el total)
+  antes de cobrar, para corregir errores como un descuento puesto de más. Nada se cobra hasta «Confirmar compra».
+- En la revisión del dinero se confirmó que cambiar una tarifa no altera el historial: cada boleto guarda lo que se
+  cobró y las tarifas se cierran con fecha. Se detectaron dos fallas en devoluciones (cancelaciones sin reembolso
+  contadas como devolución y devoluciones fechadas por la venta), que se atienden en la siguiente parte.
+
 ### 2026-12-10 — Lugares libres y QR otra vez en la misma salida
 
 - El PO notó que, tras cancelar, el siguiente pasajero podía ver «lugar 41» en una lancha de 40. Ahora cada boleto
