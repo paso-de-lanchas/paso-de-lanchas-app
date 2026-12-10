@@ -72,6 +72,18 @@ export function createDeclareDriverDock(repo: DepartureRepository, clock: Clock)
       throw new DomainError("DOCK_NOT_FOUND", "No se encontró el muelle de destino.");
     }
 
+    if (repo.findActiveDepartureByVessel) {
+      const active = await repo.findActiveDepartureByVessel(vessel.id);
+      if (active && active.status === "QUEUED" && active.arrivalConfirmedAt != null) {
+        const currentDockName =
+          docks.find((d) => d.id === active.originDockId)?.name ?? "tu muelle";
+        throw new DomainError(
+          "QUEUE_EXIT_REQUIRED",
+          `Ya estás en la fila de ${currentDockName}. Solicita al administrador salir de la fila.`,
+        );
+      }
+    }
+
     if (!repo.declareDriverDockInTx) {
       throw new DomainError(
         "UNSUPPORTED_OPERATION",

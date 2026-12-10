@@ -4,6 +4,7 @@ import { createListAdminNotifications } from "./list-admin-notifications";
 import type {
   AdminNotificationsReader,
   PendingArrivalRecord,
+  PendingQueueExitRecord,
   PendingSeatReleaseRecord,
   PendingServiceRequestRecord,
   PendingTripStartRecord,
@@ -13,12 +14,14 @@ function makeReader(data?: {
   arrivals?: PendingArrivalRecord[];
   starts?: PendingTripStartRecord[];
   seatReleases?: PendingSeatReleaseRecord[];
+  queueExits?: PendingQueueExitRecord[];
   serviceRequests?: PendingServiceRequestRecord[];
 }): AdminNotificationsReader {
   return {
     listPendingArrivals: vi.fn().mockResolvedValue(data?.arrivals ?? []),
     listPendingTripStarts: vi.fn().mockResolvedValue(data?.starts ?? []),
     listPendingSeatReleases: vi.fn().mockResolvedValue(data?.seatReleases ?? []),
+    listPendingQueueExits: vi.fn().mockResolvedValue(data?.queueExits ?? []),
     listPendingServiceRequests: vi.fn().mockResolvedValue(data?.serviceRequests ?? []),
   };
 }
@@ -152,5 +155,46 @@ describe("createListAdminNotifications", () => {
 
     const ferryAdmin = await list({ dockId: "dock-coa", area: "FERRY" });
     expect(ferryAdmin.total).toBe(0);
+  });
+
+  it("incluye solicitudes de salir de la fila filtradas por área", async () => {
+    const reader = makeReader({
+      queueExits: [
+        {
+          departureId: "dep-qe-boat",
+          vesselCode: "L-05",
+          vesselName: "Allende",
+          vesselKind: "BOAT",
+          driverName: "Mario",
+          queuePosition: 2,
+          reservedSeatsCount: 1,
+          requestedAt: new Date("2026-12-10T12:15:00Z"),
+        },
+        {
+          departureId: "dep-qe-ferry",
+          vesselCode: "T-01",
+          vesselName: "Grijalva",
+          vesselKind: "FERRY",
+          driverName: "Carlos",
+          queuePosition: 1,
+          reservedSeatsCount: 0,
+          requestedAt: new Date("2026-12-10T12:16:00Z"),
+        },
+      ],
+    });
+    const list = createListAdminNotifications(reader);
+
+    const boatAdmin = await list({ dockId: "dock-coa", area: "BOAT" });
+    expect(boatAdmin.total).toBe(1);
+    expect(boatAdmin.items[0]).toMatchObject({
+      id: "queue-exit:dep-qe-boat",
+      kind: "QUEUE_EXIT",
+      href: "/admin/operacion#por-confirmar-heading",
+    });
+    expect(boatAdmin.items[0]?.detail).toContain("Fila #2");
+    expect(boatAdmin.items[0]?.detail).toContain("1 apartado");
+
+    const generalAdmin = await list({ dockId: "dock-coa", area: null });
+    expect(generalAdmin.total).toBe(2);
   });
 });

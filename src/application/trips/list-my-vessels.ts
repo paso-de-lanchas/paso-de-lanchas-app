@@ -14,6 +14,10 @@ export interface MyVessel extends DriverVessel {
   canRequestSeatRelease: boolean;
   /** Tiene un aviso de asiento libre esperando que el admin reabra el abordaje. */
   hasPendingSeatRelease: boolean;
+  /** Puede solicitar salir de la fila (QUEUED con llegada confirmada y sin solicitud pendiente). */
+  canRequestQueueExit: boolean;
+  /** Tiene una solicitud de salir de la fila esperando respuesta del admin. */
+  hasPendingQueueExit: boolean;
   /** Alias conservado por compatibilidad; equivale a `canRequestStart`. */
   canStart: boolean;
   canFinish: boolean;
@@ -29,6 +33,8 @@ export function createListMyVessels(reader: DriverVesselsReader) {
       const status = vessel.departure?.status;
       const startRequested = vessel.departure?.startRequestedAt != null;
       const seatReleaseRequested = vessel.departure?.seatReleaseRequestedAt != null;
+      const arrivalConfirmed = vessel.departure?.arrivalConfirmedAt != null;
+      const queueExitRequested = vessel.departure?.queueExitRequestedAt != null;
       const inUseByMe = vessel.inUseByMe ?? true;
       const availableSeats = vessel.departure
         ? Math.max(0, vessel.departure.passengerCapacity - vessel.departure.occupiedSeats)
@@ -48,6 +54,13 @@ export function createListMyVessels(reader: DriverVesselsReader) {
         !seatReleaseRequested;
       const hasPendingSeatRelease =
         vessel.kind === "BOAT" && status === "BOARDING_CLOSED" && seatReleaseRequested;
+      const canRequestQueueExit =
+        inUseByMe &&
+        vessel.status === "ACTIVE" &&
+        status === "QUEUED" &&
+        arrivalConfirmed &&
+        !queueExitRequested;
+      const hasPendingQueueExit = status === "QUEUED" && arrivalConfirmed && queueExitRequested;
       return {
         ...vessel,
         inUseByMe,
@@ -57,6 +70,8 @@ export function createListMyVessels(reader: DriverVesselsReader) {
         hasPendingStartRequest: status !== undefined && canStartTrip(status) && startRequested,
         canRequestSeatRelease,
         hasPendingSeatRelease,
+        canRequestQueueExit,
+        hasPendingQueueExit,
         canStart: canRequest,
         canFinish: status !== undefined && canFinishTrip(status),
       };

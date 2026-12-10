@@ -1,6 +1,7 @@
 import type {
   AdminNotificationsReader,
   PendingArrivalRecord,
+  PendingQueueExitRecord,
   PendingSeatReleaseRecord,
   PendingServiceRequestRecord,
   PendingTripStartRecord,
@@ -104,6 +105,43 @@ export class PrismaAdminNotificationsReader implements AdminNotificationsReader 
       occupiedSeats: row.occupiedSeats,
       passengerCapacity: row.passengerCapacity,
       requestedAt: row.seatReleaseRequestedAt!,
+    }));
+  }
+
+  async listPendingQueueExits(dockId: string): Promise<PendingQueueExitRecord[]> {
+    const rows = await this.db.departure.findMany({
+      where: {
+        originDockId: dockId,
+        status: "QUEUED",
+        arrivalConfirmedAt: { not: null },
+        queueExitRequestedAt: { not: null },
+      },
+      orderBy: [{ queueExitRequestedAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        vesselKind: true,
+        queuePosition: true,
+        queueExitRequestedAt: true,
+        vessel: { select: { code: true, name: true } },
+        driver: { select: { fullName: true } },
+        queueExitRequestedBy: { select: { fullName: true } },
+        _count: {
+          select: {
+            boardings: { where: { status: "BOARDED" } },
+          },
+        },
+      },
+    });
+
+    return rows.map((row) => ({
+      departureId: row.id,
+      vesselCode: row.vessel.code,
+      vesselName: row.vessel.name,
+      vesselKind: row.vesselKind,
+      driverName: row.queueExitRequestedBy?.fullName ?? row.driver?.fullName ?? null,
+      queuePosition: row.queuePosition,
+      reservedSeatsCount: row._count.boardings,
+      requestedAt: row.queueExitRequestedAt!,
     }));
   }
 

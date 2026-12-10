@@ -37,6 +37,8 @@ export interface DriverVesselDepartureView {
   lastStartRejectionReason: string | null;
   seatReleaseRequestedAtIso: string | null;
   lastSeatReleaseRejectionReason: string | null;
+  queueExitRequestedAtIso: string | null;
+  lastQueueExitRejectionReason: string | null;
   departedAtIso: string | null;
   vehicleCapacities: DriverVesselVehicleSpace[];
 }
@@ -56,6 +58,8 @@ export interface DriverVesselView {
   hasPendingStartRequest: boolean;
   canRequestSeatRelease: boolean;
   hasPendingSeatRelease: boolean;
+  canRequestQueueExit: boolean;
+  hasPendingQueueExit: boolean;
   canStart: boolean;
   canFinish: boolean;
   departure: DriverVesselDepartureView | null;
@@ -102,6 +106,8 @@ export function toDriverVesselView(vessel: MyVessel): DriverVesselView {
     hasPendingStartRequest: vessel.hasPendingStartRequest,
     canRequestSeatRelease: vessel.canRequestSeatRelease,
     hasPendingSeatRelease: vessel.hasPendingSeatRelease,
+    canRequestQueueExit: vessel.canRequestQueueExit,
+    hasPendingQueueExit: vessel.hasPendingQueueExit,
     canStart: vessel.canStart,
     canFinish: vessel.canFinish,
     departure: vessel.departure
@@ -129,6 +135,10 @@ export function toDriverVesselView(vessel: MyVessel): DriverVesselView {
             ? vessel.departure.seatReleaseRequestedAt.toISOString()
             : null,
           lastSeatReleaseRejectionReason: vessel.departure.lastSeatReleaseRejectionReason ?? null,
+          queueExitRequestedAtIso: vessel.departure.queueExitRequestedAt
+            ? vessel.departure.queueExitRequestedAt.toISOString()
+            : null,
+          lastQueueExitRejectionReason: vessel.departure.lastQueueExitRejectionReason ?? null,
           departedAtIso: vessel.departure.departedAt
             ? vessel.departure.departedAt.toISOString()
             : null,

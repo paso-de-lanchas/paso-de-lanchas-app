@@ -6,6 +6,7 @@ import type {
 } from "@/domain/departures/reopen-boarding";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
+import type { PersonalNotification } from "@/domain/notifications/notification";
 import type { RefundBoardingsSummary } from "./refund-boardings";
 
 export interface DockSummary {
@@ -53,6 +54,8 @@ export interface DepartureRecord {
   startRequestedById: string | null;
   seatReleaseRequestedAt?: Date | null;
   seatReleaseRequestedById?: string | null;
+  queueExitRequestedAt?: Date | null;
+  queueExitRequestedById?: string | null;
   boardingStartedAt: Date | null;
   boardingClosedAt: Date | null;
   createdAt: Date;
@@ -221,6 +224,14 @@ export interface ReopenBoardingResult {
   demotedVesselCode: string | null;
 }
 
+export interface ConfirmQueueExitResult {
+  departure: DepartureRecord;
+  cancelledBoardingsCount: number;
+  refundedBalanceCount: number;
+  totalRefundedBalance: string;
+  notifications: PersonalNotification[];
+}
+
 export interface DepartureRepository {
   findDockById(dockId: string): Promise<DockSummary | null>;
   listDocks(): Promise<DockSummary[]>;
@@ -288,6 +299,19 @@ export interface DepartureRepository {
     confirmSeatRelease?: boolean;
   }): Promise<ReopenBoardingResult>;
   rejectSeatReleaseInTx?(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    reason: string;
+    rejectedAt: Date;
+  }): Promise<DepartureRecord>;
+  confirmQueueExitInTx?(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    confirmedAt: Date;
+  }): Promise<ConfirmQueueExitResult>;
+  rejectQueueExitInTx?(params: {
     departureId: string;
     dockId: string;
     actorUserId: string;

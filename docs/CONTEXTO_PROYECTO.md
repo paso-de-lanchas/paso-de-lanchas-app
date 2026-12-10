@@ -542,6 +542,13 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-10 — Salir de la fila con permiso y QR en Recargas
+
+- Decisión del PO: si el admin ya confirmó la llegada de un chofer, este ya no puede retirarse de la fila por su cuenta.
+  Pide «Salir de la fila» y el admin lo confirma o lo rechaza; al confirmarse, se reembolsan los lugares apartados y el
+  chofer vuelve a elegir muelle o deja la embarcación (ADR 0012).
+- Recargas ahora tiene «Escanear QR» con la cámara, con el mismo lector de la taquilla.
+
 ### 2026-12-09 — QR completo (issue #39)
 
 - El PO pidió que lo nuevo sume sin quitar nada del QR actual. La taquilla ahora dice por qué no pasa un QR (vencido,

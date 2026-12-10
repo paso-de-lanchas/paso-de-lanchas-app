@@ -1,7 +1,9 @@
 import type {
+  DriverCurrentActiveDeparture,
   DriverVesselUsageRepository,
   DriverVesselUsageResult,
 } from "@/application/trips/ports";
+import type { DepartureStatus } from "@/domain/departures/departure-state";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
@@ -87,6 +89,41 @@ async function cancelQueuedDepartureAndRenumber(
 export class PrismaDriverVesselUsageRepository implements DriverVesselUsageRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
+  async findCurrentActiveDeparture(driverId: string): Promise<DriverCurrentActiveDeparture | null> {
+    const currentActive = await this.prisma.vesselDriver.findFirst({
+      where: {
+        driverId,
+        unassignedAt: null,
+        activeSince: { not: null },
+      },
+      select: { vesselId: true },
+    });
+    if (!currentActive) return null;
+
+    const dep = await this.prisma.departure.findFirst({
+      where: {
+        vesselId: currentActive.vesselId,
+        status: { in: [...ACTIVE_DEPARTURE_STATUSES] },
+      },
+      select: {
+        id: true,
+        vesselId: true,
+        status: true,
+        arrivalConfirmedAt: true,
+        originDock: { select: { name: true } },
+      },
+    });
+    if (!dep) return null;
+
+    return {
+      id: dep.id,
+      vesselId: dep.vesselId,
+      status: dep.status as DepartureStatus,
+      arrivalConfirmedAt: dep.arrivalConfirmedAt,
+      originDockName: dep.originDock.name,
+    };
+  }
+
   async useVesselInTx(params: {
     driverId: string;
     vesselId: string;
@@ -169,6 +206,8 @@ export class PrismaDriverVesselUsageRepository implements DriverVesselUsageRepos
               originDockId: true,
               vesselKind: true,
               driverId: true,
+              arrivalConfirmedAt: true,
+              originDock: { select: { name: true } },
             },
           });
 
@@ -180,6 +219,12 @@ export class PrismaDriverVesselUsageRepository implements DriverVesselUsageRepos
               );
             }
             if (activeDep.status === "QUEUED") {
+              if (activeDep.arrivalConfirmedAt !== null) {
+                throw new DomainError(
+                  "QUEUE_EXIT_REQUIRED",
+                  `Ya estás en la fila de ${activeDep.originDock.name}. Solicita al administrador salir de la fila.`,
+                );
+              }
               await cancelQueuedDepartureAndRenumber(tx, {
                 departureId: activeDep.id,
                 originDockId: activeDep.originDockId,
@@ -274,6 +319,8 @@ export class PrismaDriverVesselUsageRepository implements DriverVesselUsageRepos
           status: true,
           originDockId: true,
           vesselKind: true,
+          arrivalConfirmedAt: true,
+          originDock: { select: { name: true } },
         },
       });
 
@@ -285,6 +332,12 @@ export class PrismaDriverVesselUsageRepository implements DriverVesselUsageRepos
           );
         }
         if (activeDep.status === "QUEUED") {
+          if (activeDep.arrivalConfirmedAt !== null) {
+            throw new DomainError(
+              "QUEUE_EXIT_REQUIRED",
+              `Ya estás en la fila de ${activeDep.originDock.name}. Solicita al administrador salir de la fila.`,
+            );
+          }
           await cancelQueuedDepartureAndRenumber(tx, {
             departureId: activeDep.id,
             originDockId: activeDep.originDockId,

@@ -39,10 +39,12 @@ import {
   cancelServiceChangeRequestAction,
   closeBoardingAction,
   confirmArrivalAction,
+  confirmQueueExitAction,
   confirmSeatReleaseAction,
   confirmTripStartAction,
   enqueueDepartureAction,
   rejectArrivalAction,
+  rejectQueueExitAction,
   rejectSeatReleaseAction,
   rejectTripStartAction,
   reorderQueueAction,
@@ -127,6 +129,17 @@ export interface PendingSeatReleaseItem {
   requestedAtIso: string;
 }
 
+export interface PendingQueueExitItem {
+  departureId: string;
+  vesselCode: string;
+  vesselName: string;
+  vesselKind: VesselKind;
+  driverName: string;
+  queuePosition: number | null;
+  reservedSeatsCount: number;
+  requestedAtIso: string;
+}
+
 interface BoardingTimeoutInfo {
   overdue: boolean;
   elapsedMinutes: number;
@@ -146,6 +159,7 @@ interface OperationClientProps {
   pendingArrivals: PendingArrivalItem[];
   pendingStarts: PendingStartItem[];
   pendingSeatReleases?: PendingSeatReleaseItem[];
+  pendingQueueExits?: PendingQueueExitItem[];
   waitlist: WaitlistEntryRecord[];
   activeDepartures?: DepartureRecord[];
   serviceOpen?: boolean;
@@ -173,6 +187,7 @@ type RejectTarget =
   | { type: "arrival"; departureId: string; label: string }
   | { type: "start"; departureId: string; label: string }
   | { type: "seat-release"; departureId: string; label: string }
+  | { type: "queue-exit"; departureId: string; label: string }
   | null;
 
 export function OperationClient({
@@ -188,6 +203,7 @@ export function OperationClient({
   pendingArrivals,
   pendingStarts,
   pendingSeatReleases = [],
+  pendingQueueExits = [],
   waitlist,
   activeDepartures = [],
   serviceOpen = true,
@@ -255,7 +271,11 @@ export function OperationClient({
   const dockNameMap = new Map(docks.map((d) => [d.id, d.name]));
   const vesselMap = new Map(vessels.map((v) => [v.id, v]));
 
-  const pendingTotal = pendingArrivals.length + pendingStarts.length + pendingSeatReleases.length;
+  const pendingTotal =
+    pendingArrivals.length +
+    pendingStarts.length +
+    pendingSeatReleases.length +
+    pendingQueueExits.length;
 
   function handleConfirmArrival(departureId: string) {
     startTransition(async () => {
@@ -278,6 +298,13 @@ export function OperationClient({
     });
   }
 
+  function handleConfirmQueueExit(departureId: string) {
+    startTransition(async () => {
+      const res = await confirmQueueExitAction({ departureId });
+      setFeedback({ ok: res.ok, text: res.message });
+    });
+  }
+
   function executeReject() {
     if (!rejectDraft) return;
     const reason = rejectReason.trim();
@@ -290,7 +317,9 @@ export function OperationClient({
           ? await rejectArrivalAction({ departureId: target.departureId, reason })
           : target.type === "start"
             ? await rejectTripStartAction({ departureId: target.departureId, reason })
-            : await rejectSeatReleaseAction({ departureId: target.departureId, reason });
+            : target.type === "seat-release"
+              ? await rejectSeatReleaseAction({ departureId: target.departureId, reason })
+              : await rejectQueueExitAction({ departureId: target.departureId, reason });
       setFeedback({ ok: res.ok, text: res.message });
       if (res.ok) {
         setRejectDraft(null);
@@ -1035,6 +1064,116 @@ export function OperationClient({
                 </article>
               );
             })}
+            {pendingQueueExits.map((item) => {
+              const isRejecting =
+                rejectDraft?.type === "queue-exit" && rejectDraft.departureId === item.departureId;
+              return (
+                <article
+                  key={`queue-exit-${item.departureId}`}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-[#c27803]/40 bg-white p-4 shadow-xs"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="bg-warning-bg text-warning-ink rounded-full px-2.5 py-0.5 text-xs font-bold">
+                        {item.vesselKind === "FERRY" ? "Transbordador" : "Lancha"} · Solicitud de
+                        salir de la fila
+                      </span>
+                      <span className="text-ink-muted text-xs font-semibold tabular-nums">
+                        {timeFormat.format(new Date(item.requestedAtIso))}
+                      </span>
+                    </div>
+                    <p className="font-heading text-ink text-base font-bold">
+                      {item.vesselName} ({item.vesselCode}) · {item.driverName} pide salir de la
+                      fila
+                    </p>
+                    <p className="text-ink-muted text-xs tabular-nums">
+                      {item.queuePosition !== null
+                        ? `Posición en fila: #${item.queuePosition}`
+                        : "En fila"}
+                    </p>
+                    {item.reservedSeatsCount > 0 && (
+                      <p
+                        role="alert"
+                        className="bg-warning-bg text-warning-ink rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold"
+                      >
+                        Esta lancha tiene {item.reservedSeatsCount}{" "}
+                        {item.reservedSeatsCount === 1 ? "lugar apartado" : "lugares apartados"}: se
+                        reembolsarán al confirmar.
+                      </p>
+                    )}
+                  </div>
+
+                  {isRejecting ? (
+                    <div className="space-y-2 border-t border-amber-200 pt-3">
+                      <label
+                        htmlFor={`reject-queue-exit-${item.departureId}`}
+                        className="text-ink block text-xs font-bold"
+                      >
+                        Motivo del rechazo (obligatorio, 3–200 caracteres)
+                      </label>
+                      <input
+                        id={`reject-queue-exit-${item.departureId}`}
+                        type="text"
+                        minLength={3}
+                        maxLength={200}
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        placeholder="Ej. Eres la única lancha disponible para el siguiente turno"
+                        className="border-line-strong text-ink min-h-11 w-full rounded-xl border bg-white px-3 text-sm"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={isPending || rejectReason.trim().length < 3}
+                          onClick={() => setConfirmRejectOpen(true)}
+                          className="bg-danger-ink min-h-11 cursor-pointer rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                        >
+                          Confirmar rechazo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectDraft(null);
+                            setRejectReason("");
+                          }}
+                          className="border-line-strong text-ink min-h-11 cursor-pointer rounded-xl border bg-white px-4 text-sm font-bold"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => handleConfirmQueueExit(item.departureId)}
+                        className="bg-brand hover:bg-brand-hover inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold text-white disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                        Confirmar salida de la fila
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => {
+                          setRejectDraft({
+                            type: "queue-exit",
+                            departureId: item.departureId,
+                            label: `${item.vesselName} (${item.driverName})`,
+                          });
+                          setRejectReason("");
+                        }}
+                        className="border-danger-ink/40 text-danger-ink hover:bg-danger-bg inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+                      >
+                        <XCircle className="size-4" aria-hidden="true" />
+                        Rechazar
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </section>
       )}
@@ -1587,21 +1726,27 @@ export function OperationClient({
             ? "¿Rechazar llegada de la embarcación?"
             : rejectDraft?.type === "seat-release"
               ? "¿Rechazar aviso de asiento libre?"
-              : "¿Rechazar solicitud de salida?"
+              : rejectDraft?.type === "queue-exit"
+                ? "¿Rechazar solicitud de salir de la fila?"
+                : "¿Rechazar solicitud de salida?"
         }
         description={
           rejectDraft?.type === "arrival"
             ? `Se retirará de la fila a ${rejectDraft.label} con el motivo: «${rejectReason.trim()}».`
             : rejectDraft?.type === "seat-release"
               ? `Se rechazará el aviso de asiento libre de ${rejectDraft.label} con el motivo: «${rejectReason.trim()}». El chofer verá este mensaje.`
-              : `Se rechazará la solicitud de salida de ${rejectDraft?.label ?? ""} con el motivo: «${rejectReason.trim()}». El chofer verá este mensaje.`
+              : rejectDraft?.type === "queue-exit"
+                ? `Se rechazará la solicitud de salir de la fila de ${rejectDraft.label} con el motivo: «${rejectReason.trim()}». El chofer verá este mensaje.`
+                : `Se rechazará la solicitud de salida de ${rejectDraft?.label ?? ""} con el motivo: «${rejectReason.trim()}». El chofer verá este mensaje.`
         }
         confirmLabel={
           rejectDraft?.type === "arrival"
             ? "Sí, no está"
             : rejectDraft?.type === "seat-release"
               ? "Sí, rechazar aviso"
-              : "Sí, rechazar salida"
+              : rejectDraft?.type === "queue-exit"
+                ? "Sí, rechazar solicitud"
+                : "Sí, rechazar salida"
         }
         tone="danger"
         pending={isPending}

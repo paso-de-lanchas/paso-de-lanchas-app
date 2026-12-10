@@ -1,20 +1,11 @@
 "use client";
 
-import {
-  AlertCircle,
-  Camera,
-  CameraOff,
-  Check,
-  CreditCard,
-  Minus,
-  Plus,
-  Printer,
-  QrCode,
-} from "lucide-react";
+import { AlertCircle, Check, CreditCard, Minus, Plus, Printer, QrCode } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 
 import type { QrBoardingPreview } from "@/application/boarding/preview-qr-boarding";
+import { QrCameraScanner, QrCameraToggleButton } from "@/components/qr/qr-camera-scanner";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
 import type { DiscountType } from "@/domain/account/discount";
 import { formatSeatList, MAX_QR_TICKETS } from "@/domain/boarding/boarding";
@@ -39,8 +30,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   VEHICLE: "Vehículo",
 };
 
-/** Lector de cámara: se carga solo cuando el admin lo abre (html5-qrcode pesa bastante). */
-type CameraScanner = { stop(): Promise<void>; clear(): void };
+/** Lector de cámara compartido (`QrCameraScanner`), cargado de forma diferida al abrir. */
 
 export function ScanPanel({
   vesselKind,
@@ -57,8 +47,12 @@ export function ScanPanel({
   const qrInputRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<"PEDESTRIAN" | "VEHICLE">("PEDESTRIAN");
   const [cameraOn, setCameraOn] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const scannerRef = useRef<CameraScanner | null>(null);
+
+  const handleCameraScan = useCallback((text: string) => {
+    if (!qrInputRef.current || !formRef.current) return;
+    qrInputRef.current.value = text;
+    formRef.current.requestSubmit();
+  }, []);
 
   function handleScan(formData: FormData) {
     startTransition(async () => {
@@ -92,48 +86,6 @@ export function ScanPanel({
     qrInputRef.current?.focus();
   }, [state, pending]);
 
-  useEffect(() => {
-    if (!cameraOn) return;
-    let cancelled = false;
-    let lastText = "";
-
-    (async () => {
-      try {
-        const { Html5Qrcode } = await import("html5-qrcode");
-        if (cancelled) return;
-        const scanner = new Html5Qrcode(CAMERA_ELEMENT_ID);
-        scannerRef.current = scanner;
-        await scanner.start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 240, height: 240 } },
-          (text) => {
-            if (text === lastText || !qrInputRef.current || !formRef.current) return;
-            lastText = text;
-            qrInputRef.current.value = text;
-            formRef.current.requestSubmit();
-            setTimeout(() => (lastText = ""), 3000);
-          },
-          () => {},
-        );
-      } catch {
-        if (!cancelled) {
-          setCameraError("No se pudo abrir la cámara. Revisa el permiso o usa el lector USB.");
-          setCameraOn(false);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      const scanner = scannerRef.current;
-      scannerRef.current = null;
-      scanner
-        ?.stop()
-        .then(() => scanner.clear())
-        .catch(() => {});
-    };
-  }, [cameraOn]);
-
   const vehicleChoice = state.status === "error" ? state.vehicleChoice : undefined;
 
   return (
@@ -149,27 +101,14 @@ export function ScanPanel({
             <QrCode className="text-brand size-5" aria-hidden="true" />
             <h2 className="font-heading text-ink text-xl font-bold">Escanear QR del pasajero</h2>
           </div>
-          <button
-            type="button"
+          <QrCameraToggleButton
+            open={cameraOn}
             disabled={disabled}
-            onClick={() => {
-              setCameraError(null);
-              setCameraOn((on) => !on);
-            }}
+            openLabel="Escanear con la cámara"
+            closeLabel="Cerrar cámara"
+            onToggle={() => setCameraOn((on) => !on)}
             className="border-line-strong text-ink hover:bg-surface inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border bg-white px-3.5 text-sm font-bold disabled:opacity-50"
-          >
-            {cameraOn ? (
-              <>
-                <CameraOff className="size-4" aria-hidden="true" />
-                Cerrar cámara
-              </>
-            ) : (
-              <>
-                <Camera className="size-4" aria-hidden="true" />
-                Escanear con la cámara
-              </>
-            )}
-          </button>
+          />
         </div>
 
         {isFerry && (
@@ -204,20 +143,14 @@ export function ScanPanel({
         )}
         {!isFerry && <input type="hidden" name="mode" value="PEDESTRIAN" />}
 
-        {cameraOn && (
-          <div className="overflow-hidden rounded-xl bg-[#0f2433] p-3">
-            <div id={CAMERA_ELEMENT_ID} className="mx-auto w-full max-w-sm" />
-            <p className="mt-2 text-center text-xs text-white/80">
-              Cámara activa · apunta al QR del pasajero
-            </p>
-          </div>
-        )}
-
-        {cameraError && (
-          <p role="alert" className="bg-danger-bg text-danger-ink rounded-xl p-3 text-xs font-bold">
-            {cameraError}
-          </p>
-        )}
+        <QrCameraScanner
+          open={cameraOn}
+          onOpenChange={setCameraOn}
+          hideTrigger
+          elementId={CAMERA_ELEMENT_ID}
+          onScan={handleCameraScan}
+          errorMessage="No se pudo abrir la cámara. Revisa el permiso o usa el lector USB."
+        />
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="qr" className="text-ink text-sm font-bold">

@@ -355,6 +355,12 @@ repositorio:
   `{ valid: false, reason }` y la bitácora `BOARDING_QR_REJECTED` guarda el motivo real. «Cerrar sesión en todos mis
   dispositivos» en `/pasajero/cuenta` → Seguridad (`signOutEverywhere`): en una transacción borra sesiones y
   suscripciones push y revoca el QR, con bitácora `SIGNED_OUT_EVERYWHERE`; lleva a `/login?sesion=cerrada-todos`.
+- **Salir de la fila con permiso y QR en Recargas (ADR 0012, 2026-12-10):** con la llegada confirmada, el chofer ya no
+  suelta la embarcación ni cambia de muelle (`QUEUE_EXIT_REQUIRED`); pide «Solicitar salir de la fila»
+  (`departures.queue_exit_requested_at/by`, migración `20261210120000_solicitud_salir_de_fila`) y el admin confirma
+  (cancela la salida, reembolsa apartados y renumera la fila en una transacción) o rechaza con motivo, desde «Por
+  confirmar» y sus notificaciones. Lector de cámara compartido `QrCameraScanner` (`src/components/qr/`) en taquilla y
+  en `/admin/recargas` («Escanear QR»).
 
 ## Stack (versiones instaladas)
 
@@ -532,6 +538,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-09 | Omar (con Claude y Antigravity) | Ronda de abordaje, parte 4 (ADR 0011): boletos que no caben se cobran y se apartan en la siguiente lancha en fila con llegada confirmada (aviso ámbar y desglose en taquilla, «Apartado · código · lugar» al imprimir), reembolso al cancelar esa salida, chofer sin poder soltar una lancha con apartados y apartado cancelable con reembolso desde la app; pruebas de dominio, caso de uso, integración y E2E (`qr-varios-boletos.spec.ts` con `E2E-L2`) |
 | 2026-12-09 | Omar (con Claude) | Logo nuevo (lancha con sol, olas y faro): `public/brand/logo-paso-de-lanchas*.png` recortados; versión clara `logo-paso-de-lanchas-claro-640.png` (barco en blanco) para el fondo azul marino, elegida con `tone="onDark"` (predeterminado) en `BrandLogo`; íconos de la PWA, `apple-icon`, `icon.png` y `favicon.ico` sobre fondo blanco; logo del panel de `AuthShell` más pequeño por la nueva proporción (~1.56:1) |
 | 2026-12-09 | Omar (con Claude y Antigravity) | QR completo (#39), sin quitar nada de lo existente: motivos de rechazo en taquilla (vencido, alterado, no es de Paso de Lanchas, sesión cerrada, ya usado) y en recargas, `ALREADY_USED` antes de cobrar y por `P2002`; «Cerrar sesión en todos mis dispositivos» (sesiones, QR y push) con bitácora `SIGNED_OUT_EVERYWHERE`; pruebas unitarias, de integración (`sign-out-everywhere.test.ts`) y E2E (`cerrar-sesion-todos.spec.ts`) |
+| 2026-12-10 | Omar (con Claude y Antigravity) | Salir de la fila con permiso del admin (ADR 0012): bloqueo `QUEUE_EXIT_REQUIRED` en servidor al soltar/usar embarcación o cambiar de muelle con llegada confirmada, solicitud del chofer, confirmación del admin con reembolso de apartados y renumeración, rechazo con motivo, bitácora `QUEUE_EXIT_*`, migración `20261210120000_solicitud_salir_de_fila`; `QrCameraScanner` compartido y «Escanear QR» en Recargas; pruebas unitarias, integración (`salir-de-fila.test.ts`) y E2E (`salir-de-fila.spec.ts`) |
 
 ## Registro de errores y soluciones
 

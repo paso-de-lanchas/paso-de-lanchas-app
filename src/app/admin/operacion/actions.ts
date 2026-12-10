@@ -14,6 +14,10 @@ import {
 import { createRejectArrival } from "@/application/departures/reject-arrival";
 import { createReopenBoarding } from "@/application/departures/reopen-boarding";
 import {
+  createConfirmQueueExit,
+  createRejectQueueExit,
+} from "@/application/departures/respond-queue-exit";
+import {
   createConfirmSeatRelease,
   createRejectSeatRelease,
 } from "@/application/departures/respond-seat-release";
@@ -340,6 +344,67 @@ export async function rejectSeatReleaseAction(
     revalidateOperationViews();
     revalidatePath("/chofer");
     return { ok: true, message: "Aviso de asiento libre rechazado; se avisó al chofer." };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function confirmQueueExitAction(
+  input: z.infer<typeof confirmActionSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = confirmActionSchema.parse(input);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
+    const repo = new PrismaDepartureRepository(prisma);
+    const confirmQueueExit = createConfirmQueueExit(repo, systemClock);
+    const result = await confirmQueueExit({
+      departureId: parsed.departureId,
+      actorUserId: user.id,
+      actorDockId: post.dockId,
+    });
+    if (result.notifications.length > 0) {
+      const pushPersonalNotifications = createPushPersonalNotifications({
+        push: new WebPushSender(),
+        schedule: (task) => after(task),
+      });
+      await pushPersonalNotifications(result.notifications);
+    }
+    revalidateOperationViews();
+    revalidatePath("/chofer");
+    revalidatePath("/pasajero");
+    return {
+      ok: true,
+      message:
+        result.refundedBalanceCount > 0
+          ? `Salida de la fila confirmada. Se reembolsaron ${result.refundedBalanceCount} ${result.refundedBalanceCount === 1 ? "boleto apartado" : "boletos apartados"} ($${result.totalRefundedBalance} MXN).`
+          : "Salida de la fila confirmada.",
+    };
+  } catch (err) {
+    return { ok: false, message: formatError(err) };
+  }
+}
+
+export async function rejectQueueExitAction(
+  input: z.infer<typeof rejectActionSchema>,
+): Promise<OperationActionState> {
+  const user = await assertRole("ADMIN");
+  try {
+    const parsed = rejectActionSchema.parse(input);
+    const post = await getCurrentStaffPost(user.id);
+    await assertDepartureInArea(parsed.departureId, post.area);
+    const repo = new PrismaDepartureRepository(prisma);
+    const rejectQueueExit = createRejectQueueExit(repo, systemClock);
+    await rejectQueueExit({
+      departureId: parsed.departureId,
+      reason: parsed.reason,
+      actorUserId: user.id,
+      actorDockId: post.dockId,
+    });
+    revalidateOperationViews();
+    revalidatePath("/chofer");
+    return { ok: true, message: "Solicitud de salir de la fila rechazada; se avisó al chofer." };
   } catch (err) {
     return { ok: false, message: formatError(err) };
   }

@@ -670,7 +670,9 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
       .releaseVesselInTx({ driverId: driver.id, at: new Date() })
       .catch((e: DomainError) => e);
     expect(releaseError).toBeInstanceOf(DomainError);
-    expect((releaseError as DomainError).code).toBe("DEPARTURE_HAS_RESERVATIONS");
+    // Una lancha con apartados siempre tiene la llegada confirmada: el chofer debe pedir salir
+    // de la fila (y al confirmarlo el admin, se reembolsa a los apartados).
+    expect((releaseError as DomainError).code).toBe("QUEUE_EXIT_REQUIRED");
 
     const declareError = await depRepo
       .declareDriverDockInTx({
@@ -685,6 +687,6 @@ describe.skipIf(!prisma)("escaneo del QR en PostgreSQL", () => {
       })
       .catch((e: DomainError) => e);
     expect(declareError).toBeInstanceOf(DomainError);
-    expect((declareError as DomainError).code).toBe("DEPARTURE_HAS_RESERVATIONS");
+    expect((declareError as DomainError).code).toBe("QUEUE_EXIT_REQUIRED");
   });
 });

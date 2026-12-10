@@ -280,6 +280,7 @@ model User {
   departuresArrivalConfirmed     Departure[]           @relation("DepartureArrivalConfirmer")
   departuresStartRequested       Departure[]           @relation("DepartureStartRequester")
   departuresSeatReleaseRequested Departure[]           @relation("DepartureSeatReleaseRequester")
+  departuresQueueExitRequested   Departure[]           @relation("DepartureQueueExitRequester")
   boardings                      Boarding[]
   incidentsReported              Incident[]
   waitlistAsPassenger            WaitlistEntry[]       @relation("WaitlistPassenger")
@@ -794,6 +795,8 @@ model Departure {
   startRequestedById       String?         @map("start_requested_by") @db.Uuid
   seatReleaseRequestedAt   DateTime?       @map("seat_release_requested_at") @db.Timestamptz(6)
   seatReleaseRequestedById String?         @map("seat_release_requested_by") @db.Uuid
+  queueExitRequestedAt     DateTime?       @map("queue_exit_requested_at") @db.Timestamptz(6)
+  queueExitRequestedById   String?         @map("queue_exit_requested_by") @db.Uuid
   boardingStartedAt        DateTime?       @map("boarding_started_at") @db.Timestamptz(6)
   boardingClosedAt         DateTime?       @map("boarding_closed_at") @db.Timestamptz(6)
   departedAt               DateTime?       @map("departed_at") @db.Timestamptz(6)
@@ -813,6 +816,7 @@ model Departure {
   arrivalConfirmedBy     User?       @relation("DepartureArrivalConfirmer", fields: [arrivalConfirmedById], references: [id], onDelete: SetNull)
   startRequestedBy       User?       @relation("DepartureStartRequester", fields: [startRequestedById], references: [id], onDelete: SetNull)
   seatReleaseRequestedBy User?       @relation("DepartureSeatReleaseRequester", fields: [seatReleaseRequestedById], references: [id], onDelete: SetNull)
+  queueExitRequestedBy   User?       @relation("DepartureQueueExitRequester", fields: [queueExitRequestedById], references: [id], onDelete: SetNull)
   startedBy              User?       @relation("DepartureStarter", fields: [startedById], references: [id], onDelete: SetNull)
   finishedBy             User?       @relation("DepartureFinisher", fields: [finishedById], references: [id], onDelete: SetNull)
 

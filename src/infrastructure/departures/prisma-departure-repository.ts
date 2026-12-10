@@ -20,6 +20,7 @@ import {
 } from "@/application/departures/refund-boardings";
 import type {
   CashRefundRecordInput,
+  ConfirmQueueExitResult,
   CreateDepartureData,
   CreateNotificationInput,
   CreateWaitlistEntryData,
@@ -78,6 +79,8 @@ function toDepartureRecord(row: {
   startRequestedById?: string | null;
   seatReleaseRequestedAt?: Date | null;
   seatReleaseRequestedById?: string | null;
+  queueExitRequestedAt?: Date | null;
+  queueExitRequestedById?: string | null;
   boardingStartedAt: Date | null;
   boardingClosedAt: Date | null;
   createdAt: Date;
@@ -106,6 +109,8 @@ function toDepartureRecord(row: {
     startRequestedById: row.startRequestedById ?? null,
     seatReleaseRequestedAt: row.seatReleaseRequestedAt ?? null,
     seatReleaseRequestedById: row.seatReleaseRequestedById ?? null,
+    queueExitRequestedAt: row.queueExitRequestedAt ?? null,
+    queueExitRequestedById: row.queueExitRequestedById ?? null,
     boardingStartedAt: row.boardingStartedAt,
     boardingClosedAt: row.boardingClosedAt,
     createdAt: row.createdAt,
@@ -188,6 +193,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             cancelReason: params.cancelReason,
             seatReleaseRequestedAt: null,
             seatReleaseRequestedById: null,
+            queueExitRequestedAt: null,
+            queueExitRequestedById: null,
             version: { increment: 1 },
           },
         });
@@ -262,6 +269,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             cancelReason: params.cancelReason,
             seatReleaseRequestedAt: null,
             seatReleaseRequestedById: null,
+            queueExitRequestedAt: null,
+            queueExitRequestedById: null,
             version: { increment: 1 },
           },
         });
@@ -563,6 +572,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             status: "BOARDING",
             queuePosition: null,
             boardingStartedAt: startedAt,
+            queueExitRequestedAt: null,
+            queueExitRequestedById: null,
             version: { increment: 1 },
           },
         });
@@ -890,7 +901,15 @@ export class PrismaDepartureRepository implements DepartureRepository {
           vesselId: params.vesselId,
           status: { in: ACTIVE_DEPARTURE_STATUSES },
         },
-        select: { id: true, status: true, originDockId: true, vesselKind: true, version: true },
+        select: {
+          id: true,
+          status: true,
+          originDockId: true,
+          vesselKind: true,
+          version: true,
+          arrivalConfirmedAt: true,
+          originDock: { select: { name: true } },
+        },
       });
 
       let cancelledPreviousId: string | null = null;
@@ -899,6 +918,12 @@ export class PrismaDepartureRepository implements DepartureRepository {
           throw new DomainError(
             "VESSEL_BUSY",
             "La embarcación ya está abordando o en tránsito; no puedes cambiar de muelle ahora.",
+          );
+        }
+        if (active.arrivalConfirmedAt !== null) {
+          throw new DomainError(
+            "QUEUE_EXIT_REQUIRED",
+            `Ya estás en la fila de ${active.originDock.name}. Solicita al administrador salir de la fila.`,
           );
         }
         if (active.originDockId === params.dockId) {
@@ -1295,6 +1320,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
           status: "BOARDING",
           queuePosition: null,
           boardingStartedAt: params.startedAt,
+          queueExitRequestedAt: null,
+          queueExitRequestedById: null,
           version: { increment: 1 },
         },
         include: departureInclude,
@@ -1631,6 +1658,262 @@ export class PrismaDepartureRepository implements DepartureRepository {
     });
   }
 
+  async confirmQueueExitInTx(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    confirmedAt: Date;
+  }): Promise<ConfirmQueueExitResult> {
+    const cancelReason = "El chofer salió de la fila";
+    return this.prisma.$transaction(
+      async (tx) => {
+        await lockDock(tx, params.dockId);
+
+        const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM departures WHERE id = ${params.departureId}::uuid FOR UPDATE
+        `;
+        if (lockedRows.length === 0) {
+          throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+        }
+
+        const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+        if (!current) {
+          throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+        }
+        if (current.originDockId !== params.dockId) {
+          throw new DomainError(
+            "DOCK_ACCESS_DENIED",
+            "Debes tener un muelle asignado y solo puedes operar salidas de tu muelle.",
+          );
+        }
+        if (current.status !== "QUEUED") {
+          throw new DomainError(
+            "INVALID_DEPARTURE_STATE",
+            "La salida ya no está formada en la fila.",
+          );
+        }
+        if (current.arrivalConfirmedAt === null) {
+          throw new DomainError(
+            "ARRIVAL_NOT_CONFIRMED",
+            "La llegada de esta embarcación aún no está confirmada.",
+          );
+        }
+        if (current.queueExitRequestedAt === null) {
+          throw new DomainError(
+            "QUEUE_EXIT_NOT_REQUESTED",
+            "Esta salida no tiene una solicitud pendiente para salir de la fila.",
+          );
+        }
+
+        const updatedCount = await tx.departure.updateMany({
+          where: {
+            id: current.id,
+            status: "QUEUED",
+            queueExitRequestedAt: { not: null },
+            version: current.version,
+          },
+          data: {
+            status: "CANCELLED",
+            queuePosition: null,
+            cancelReason,
+            queueExitRequestedAt: null,
+            queueExitRequestedById: null,
+            seatReleaseRequestedAt: null,
+            seatReleaseRequestedById: null,
+            version: { increment: 1 },
+          },
+        });
+        if (updatedCount.count === 0) {
+          throw new DomainError(
+            "CONCURRENT_DEPARTURE_UPDATE",
+            "El estado de la salida cambió de forma concurrente.",
+          );
+        }
+
+        const extraRefundSummaries: RefundBoardingsSummary[] = [];
+        if (this.unitOfWork.cancelOtherActiveDeparturesForVessel) {
+          await this.unitOfWork.cancelOtherActiveDeparturesForVessel(tx, {
+            vesselId: current.vesselId,
+            excludeDepartureId: current.id,
+            cancelReason,
+            actorUserId: params.actorUserId,
+            onRefundSummary: (summary) => {
+              extraRefundSummaries.push(summary);
+            },
+          });
+        }
+
+        const boardings = await this.unitOfWork.listBoardingsForDeparture(tx, current.id);
+        const primaryRefundSummary = await processBoardingRefunds(
+          tx,
+          {
+            markBoardingCancelled: this.unitOfWork.markBoardingCancelled.bind(this.unitOfWork),
+            creditWalletRefund: this.unitOfWork.creditWalletRefund.bind(this.unitOfWork),
+            recordCashRefund: this.unitOfWork.recordCashRefund.bind(this.unitOfWork),
+            createNotification: this.unitOfWork.createNotification.bind(this.unitOfWork),
+          },
+          {
+            boardings,
+            departureId: current.id,
+            reason: cancelReason,
+            reasonPrefix: "Reembolso por cancelación de salida",
+            notificationType: "DEPARTURE_CANCELLED",
+            notificationTitle: "Salida cancelada",
+            actorUserId: params.actorUserId,
+          },
+        );
+
+        const allSummaries = [primaryRefundSummary, ...extraRefundSummaries];
+        const mergedTotalRefunded = allSummaries.reduce(
+          (acc, item) => acc.add(Money.fromPesos(item.totalRefundedBalance)),
+          Money.zero(),
+        );
+        const cancelledBoardingsCount = allSummaries.reduce(
+          (acc, item) => acc + item.cancelledBoardingsCount,
+          0,
+        );
+        const refundedBalanceCount = allSummaries.reduce(
+          (acc, item) => acc + item.refundedBalanceCount,
+          0,
+        );
+        const totalRefundedBalance = mergedTotalRefunded.toDecimalString();
+        const notifications = allSummaries.flatMap((item) => item.notifications);
+
+        // Renumera la fila del muelle y tipo.
+        const remaining = await tx.departure.findMany({
+          where: {
+            originDockId: current.originDockId,
+            vesselKind: current.vesselKind,
+            status: "QUEUED",
+          },
+          orderBy: [{ queuePosition: "asc" }, { createdAt: "asc" }],
+          select: { id: true, queuePosition: true },
+        });
+        const reordered = reorderQueue(remaining);
+        for (const item of reordered) {
+          await tx.departure.update({
+            where: { id: item.id },
+            data: { queuePosition: item.queuePosition },
+          });
+        }
+
+        const refreshed = await this.findDepartureByIdWithClient(tx, current.id);
+        if (!refreshed) {
+          throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida tras cancelarla.");
+        }
+
+        await tx.auditLog.create({
+          data: auditLogData({
+            userId: params.actorUserId,
+            action: "QUEUE_EXIT_CONFIRMED",
+            entity: "departures",
+            entityId: refreshed.id,
+            details: {
+              dockId: params.dockId,
+              vesselId: refreshed.vesselId,
+              vesselKind: refreshed.vesselKind,
+              requestedBy: current.queueExitRequestedById,
+              cancelReason,
+              cancelledBoardingsCount,
+              refundedBalanceCount,
+              totalRefundedBalance,
+              confirmedAt: params.confirmedAt.toISOString(),
+            },
+          }),
+        });
+
+        return {
+          departure: refreshed,
+          cancelledBoardingsCount,
+          refundedBalanceCount,
+          totalRefundedBalance,
+          notifications,
+        };
+      },
+      { maxWait: 10_000 },
+    );
+  }
+
+  async rejectQueueExitInTx(params: {
+    departureId: string;
+    dockId: string;
+    actorUserId: string;
+    reason: string;
+    rejectedAt: Date;
+  }): Promise<DepartureRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockDock(tx, params.dockId);
+      await tx.$executeRaw`SELECT id FROM departures WHERE id = ${params.departureId}::uuid FOR UPDATE`;
+
+      const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.originDockId !== params.dockId) {
+        throw new DomainError(
+          "DOCK_ACCESS_DENIED",
+          "Solo el administrador del muelle de origen puede rechazar esta solicitud.",
+        );
+      }
+      if (current.status !== "QUEUED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "La salida ya no está formada en la fila.",
+        );
+      }
+      if (current.queueExitRequestedAt === null) {
+        throw new DomainError(
+          "QUEUE_EXIT_NOT_REQUESTED",
+          "Esta salida no tiene una solicitud pendiente para salir de la fila.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: "QUEUED",
+          queueExitRequestedAt: { not: null },
+          version: current.version,
+        },
+        data: {
+          queueExitRequestedAt: null,
+          queueExitRequestedById: null,
+          version: { increment: 1 },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "Otro usuario ya atendió esta solicitud para salir de la fila.",
+        );
+      }
+
+      const updated = await this.findDepartureByIdWithClient(tx, current.id);
+      if (!updated) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida tras rechazar.");
+      }
+
+      await tx.auditLog.create({
+        data: auditLogData({
+          userId: params.actorUserId,
+          action: "QUEUE_EXIT_REJECTED",
+          entity: "departures",
+          entityId: updated.id,
+          details: {
+            reason: params.reason,
+            requestedBy: current.queueExitRequestedById,
+            rejectedBy: params.actorUserId,
+            vesselId: updated.vesselId,
+            originDockId: updated.originDockId,
+            rejectedAt: params.rejectedAt.toISOString(),
+          },
+        }),
+      });
+
+      return updated;
+    });
+  }
+
   async updateDepartureStatus(params: {
     departureId: string;
     fromStatus: DepartureStatus;
@@ -1683,6 +1966,9 @@ export class PrismaDepartureRepository implements DepartureRepository {
           status: params.toStatus,
           queuePosition: params.queuePosition,
           version: { increment: 1 },
+          ...(params.toStatus === "BOARDING"
+            ? { queueExitRequestedAt: null, queueExitRequestedById: null }
+            : {}),
           ...(params.boardingStartedAt !== undefined
             ? { boardingStartedAt: params.boardingStartedAt }
             : {}),
