@@ -14,7 +14,7 @@ export class PrismaDockTripsReader implements DockTripsReader {
           { destinationDockId: dockId, status: "IN_TRANSIT" },
         ],
       },
-      orderBy: [{ departedAt: "asc" }, { createdAt: "asc" }],
+      orderBy: [{ departedAt: "desc" }, { createdAt: "desc" }],
       select: {
         id: true,
         vesselKind: true,

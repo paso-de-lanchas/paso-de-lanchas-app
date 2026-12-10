@@ -79,7 +79,7 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
             ...(vesselKind ? { vesselKind } : {}),
           },
         },
-        orderBy: [{ departure: { createdAt: "asc" } }, { seatNumber: "asc" }],
+        orderBy: [{ createdAt: "desc" }, { seatNumber: "desc" }],
         take: 100,
         select: {
           id: true,

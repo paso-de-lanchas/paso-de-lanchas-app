@@ -43,6 +43,8 @@ export interface ReportDayRow {
   dateKey: string;
   label: string;
   passengers: number;
+  /** Boletos vendidos en el día (por fecha de venta, excluyendo REASSIGNED). */
+  ticketsSold?: number;
   /** Ingreso neto con saldo del día (bruto saldo − devoluciones a saldo). */
   balanceCents: number;
   /** Ingreso neto en efectivo del día (bruto efectivo − devoluciones en efectivo). */
@@ -53,6 +55,8 @@ export interface ReportDayRow {
   refundsCents: number;
   balanceRefundsCents: number;
   cashRefundsCents: number;
+  /** Recargas en efectivo en taquilla del día. */
+  cashTopUpCents?: number;
   onlineTopUpCents: number;
   /** Ingreso neto del día (`grossRevenueCents - refundsCents`). */
   totalRevenueCents: number;

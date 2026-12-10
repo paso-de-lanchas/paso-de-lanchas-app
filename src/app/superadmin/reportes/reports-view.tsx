@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import type { GeneratedReport } from "@/application/reports/ports";
+import { DayIncomeTable } from "@/components/reports/day-income-table";
 import { ScrollTable } from "@/components/ui/scroll-table";
 import type { ReportPreset } from "@/domain/reports/report-metrics";
 
@@ -79,11 +80,29 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
   ];
 
   const tabs: Array<{ id: DetailTab; label: string }> = [
-    { id: "ingresos", label: "Ingresos por día" },
+    { id: "ingresos", label: "Ingreso por día" },
     { id: "pasajeros", label: "Pasajeros por categoría" },
     { id: "viajes", label: "Viajes y ocupación" },
     { id: "vehiculos", label: "Vehículos en transbordador" },
   ];
+
+  // Tablas por día: el día más reciente arriba (la gráfica conserva viejo → nuevo).
+  const daysNewestFirst = [...report.byDay].reverse();
+  const dayIncomeRows = daysNewestFirst.map((d) => ({
+    dateKey: d.dateKey,
+    label: d.label,
+    ticketsSold: d.ticketsSold ?? d.passengers,
+    grossRevenueCents: d.grossRevenueCents,
+    refundsCents: d.refundsCents,
+    balanceRefundsCents: d.balanceRefundsCents,
+    cashRefundsCents: d.cashRefundsCents,
+    netRevenueCents: d.totalRevenueCents,
+    topUpsCents: (d.cashTopUpCents ?? 0) + (report.scope.dockId === null ? d.onlineTopUpCents : 0),
+  }));
+  const dayDetailQuery =
+    report.scope.canSelectDock && report.scope.dockId
+      ? `?muelle=${encodeURIComponent(report.scope.dockId)}`
+      : "";
 
   // Datos para gráfica de ingresos netos por día (si algún día tuvo más devoluciones que ventas, la barra queda en 0)
   const maxDayRevenue = Math.max(1, ...report.byDay.map((d) => Math.max(0, d.totalRevenueCents)));
@@ -447,31 +466,33 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                   Efectivo taquilla
                 </span>
               </div>
-              <table className="sr-only">
-                <caption>Tabla de ingresos por día</caption>
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Saldo QR neto</th>
-                    <th>Efectivo neto</th>
-                    <th>Ingreso bruto</th>
-                    <th>Devoluciones</th>
-                    <th>Ingreso neto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.byDay.map((d) => (
-                    <tr key={d.dateKey}>
-                      <td>{d.dateKey}</td>
-                      <td>{formatPesos(d.balanceCents)}</td>
-                      <td>{formatPesos(d.cashCents)}</td>
-                      <td>{formatPesos(d.grossRevenueCents)}</td>
-                      <td>{formatPesos(d.refundsCents)}</td>
-                      <td>{formatPesos(d.totalRevenueCents)}</td>
+              <div className="sr-only">
+                <table>
+                  <caption>Tabla de ingresos por día</caption>
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Saldo QR neto</th>
+                      <th>Efectivo neto</th>
+                      <th>Ingreso bruto</th>
+                      <th>Devoluciones</th>
+                      <th>Ingreso neto</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {report.byDay.map((d) => (
+                      <tr key={d.dateKey}>
+                        <td>{d.dateKey}</td>
+                        <td>{formatPesos(d.balanceCents)}</td>
+                        <td>{formatPesos(d.cashCents)}</td>
+                        <td>{formatPesos(d.grossRevenueCents)}</td>
+                        <td>{formatPesos(d.refundsCents)}</td>
+                        <td>{formatPesos(d.totalRevenueCents)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </>
           )}
         </section>
@@ -558,25 +579,27 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                   Mayor demanda
                 </span>
               </div>
-              <table className="sr-only">
-                <caption>Tabla de pasajeros por hora</caption>
-                <thead>
-                  <tr>
-                    <th>Hora</th>
-                    <th>Pasajeros</th>
-                    <th>Salidas</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleHours.map((h) => (
-                    <tr key={h.hour}>
-                      <td>{h.label}</td>
-                      <td>{h.passengers}</td>
-                      <td>{h.trips}</td>
+              <div className="sr-only">
+                <table>
+                  <caption>Tabla de pasajeros por hora</caption>
+                  <thead>
+                    <tr>
+                      <th>Hora</th>
+                      <th>Pasajeros</th>
+                      <th>Salidas</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {visibleHours.map((h) => (
+                      <tr key={h.hour}>
+                        <td>{h.label}</td>
+                        <td>{h.passengers}</td>
+                        <td>{h.trips}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </>
           )}
         </section>
@@ -730,161 +753,148 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
           </div>
         </div>
 
-        <ScrollTable label="Detalle del periodo">
-          {tab === "ingresos" && (
-            <table className="w-full min-w-[720px] border-collapse text-sm">
-              <thead>
-                <tr className="border-line text-ink-muted border-b text-left text-xs font-bold uppercase">
-                  <th className="py-2 pr-3">Día</th>
-                  <th className="py-2 pr-3 text-right">Con saldo (neto)</th>
-                  <th className="py-2 pr-3 text-right">Efectivo (neto)</th>
-                  <th className="py-2 pr-3 text-right">Ingreso bruto</th>
-                  <th className="py-2 pr-3 text-right">Devoluciones</th>
-                  <th className="py-2 pr-3 text-right">Recargas en línea</th>
-                  <th className="py-2 text-right">Ingreso neto</th>
-                </tr>
-              </thead>
-              <tbody className="divide-line divide-y">
-                {report.byDay.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="text-ink-muted py-6 text-center">
-                      Sin movimientos registrados en este periodo.
-                    </td>
+        {tab === "ingresos" ? (
+          <DayIncomeTable
+            rows={dayIncomeRows}
+            hrefPrefix="/superadmin/reportes/dia"
+            hrefQuery={dayDetailQuery}
+            tableLabel="Ingreso por día"
+            topUpsColumnLabel={
+              report.scope.dockId === null ? "Recargas del día" : "Recargas en efectivo"
+            }
+          />
+        ) : (
+          <ScrollTable label="Detalle del periodo">
+            {tab === "pasajeros" && (
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-line text-ink-muted border-b text-left text-xs font-bold uppercase">
+                    <th scope="col" className="py-2 pr-3">
+                      Categoría
+                    </th>
+                    <th scope="col" className="py-2 pr-3 text-right">
+                      Abordajes
+                    </th>
+                    <th scope="col" className="py-2 text-right">
+                      Ingresos
+                    </th>
                   </tr>
-                ) : (
-                  report.byDay.map((d) => (
-                    <tr key={d.dateKey}>
-                      <td className="text-ink py-2.5 pr-3 font-medium capitalize">{d.label}</td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
-                        {formatPesos(d.balanceCents)}
-                      </td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
-                        {formatPesos(d.cashCents)}
-                      </td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
-                        {formatPesos(d.grossRevenueCents)}
-                      </td>
-                      <td className="text-danger-ink py-2.5 pr-3 text-right tabular-nums">
-                        {d.refundsCents > 0 ? `−${formatPesos(d.refundsCents)}` : formatPesos(0)}
-                      </td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
-                        {formatPesos(d.onlineTopUpCents)}
-                      </td>
-                      <td className="text-ink py-2.5 text-right font-bold tabular-nums">
-                        {formatPesos(d.totalRevenueCents)}
+                </thead>
+                <tbody className="divide-line divide-y">
+                  {report.byCategory.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="text-ink-muted py-6 text-center">
+                        Sin abordajes registrados en este periodo.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          )}
+                  ) : (
+                    report.byCategory.map((c) => (
+                      <tr key={c.category}>
+                        <td className="text-ink py-2.5 pr-3 font-semibold">{c.label}</td>
+                        <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
+                          {c.count.toLocaleString("es-MX")}
+                        </td>
+                        <td className="text-ink py-2.5 text-right font-bold tabular-nums">
+                          {formatPesos(c.revenueCents)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
 
-          {tab === "pasajeros" && (
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-line text-ink-muted border-b text-left text-xs font-bold uppercase">
-                  <th className="py-2 pr-3">Categoría</th>
-                  <th className="py-2 pr-3 text-right">Abordajes</th>
-                  <th className="py-2 text-right">Ingresos</th>
-                </tr>
-              </thead>
-              <tbody className="divide-line divide-y">
-                {report.byCategory.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} className="text-ink-muted py-6 text-center">
-                      Sin abordajes registrados en este periodo.
-                    </td>
+            {tab === "viajes" && (
+              <table className="w-full min-w-[540px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-line text-ink-muted border-b text-left text-xs font-bold uppercase">
+                    <th scope="col" className="py-2 pr-3">
+                      Día
+                    </th>
+                    <th scope="col" className="py-2 pr-3 text-right">
+                      Pasajeros
+                    </th>
+                    <th scope="col" className="py-2 pr-3 text-right">
+                      Salidas
+                    </th>
+                    <th scope="col" className="py-2 pr-3 text-right">
+                      Canceladas
+                    </th>
+                    <th scope="col" className="py-2 text-right">
+                      Ocupación promedio
+                    </th>
                   </tr>
-                ) : (
-                  report.byCategory.map((c) => (
-                    <tr key={c.category}>
-                      <td className="text-ink py-2.5 pr-3 font-semibold">{c.label}</td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
-                        {c.count.toLocaleString("es-MX")}
-                      </td>
-                      <td className="text-ink py-2.5 text-right font-bold tabular-nums">
-                        {formatPesos(c.revenueCents)}
+                </thead>
+                <tbody className="divide-line divide-y">
+                  {daysNewestFirst.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-ink-muted py-6 text-center">
+                        Sin viajes registrados en este periodo.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          )}
+                  ) : (
+                    daysNewestFirst.map((d) => (
+                      <tr key={d.dateKey}>
+                        <td className="text-ink py-2.5 pr-3 font-medium first-letter:uppercase">
+                          {d.label}
+                        </td>
+                        <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
+                          {d.passengers.toLocaleString("es-MX")}
+                        </td>
+                        <td className="text-ink py-2.5 pr-3 text-right tabular-nums">{d.trips}</td>
+                        <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
+                          {d.cancelledTrips}
+                        </td>
+                        <td className="text-ink py-2.5 text-right font-bold tabular-nums">
+                          {d.avgOccupancyPct} %
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
 
-          {tab === "viajes" && (
-            <table className="w-full min-w-[540px] border-collapse text-sm">
-              <thead>
-                <tr className="border-line text-ink-muted border-b text-left text-xs font-bold uppercase">
-                  <th className="py-2 pr-3">Día</th>
-                  <th className="py-2 pr-3 text-right">Pasajeros</th>
-                  <th className="py-2 pr-3 text-right">Salidas</th>
-                  <th className="py-2 pr-3 text-right">Canceladas</th>
-                  <th className="py-2 text-right">Ocupación promedio</th>
-                </tr>
-              </thead>
-              <tbody className="divide-line divide-y">
-                {report.byDay.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="text-ink-muted py-6 text-center">
-                      Sin viajes registrados en este periodo.
-                    </td>
+            {tab === "vehiculos" && (
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-line text-ink-muted border-b text-left text-xs font-bold uppercase">
+                    <th scope="col" className="py-2 pr-3">
+                      Tipo de vehículo
+                    </th>
+                    <th scope="col" className="py-2 pr-3 text-right">
+                      Cruces
+                    </th>
+                    <th scope="col" className="py-2 text-right">
+                      Ingresos
+                    </th>
                   </tr>
-                ) : (
-                  report.byDay.map((d) => (
-                    <tr key={d.dateKey}>
-                      <td className="text-ink py-2.5 pr-3 font-medium capitalize">{d.label}</td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
-                        {d.passengers.toLocaleString("es-MX")}
-                      </td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">{d.trips}</td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
-                        {d.cancelledTrips}
-                      </td>
-                      <td className="text-ink py-2.5 text-right font-bold tabular-nums">
-                        {d.avgOccupancyPct} %
+                </thead>
+                <tbody className="divide-line divide-y">
+                  {report.byVehicleType.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="text-ink-muted py-6 text-center">
+                        Sin cruces de vehículos en transbordador durante este periodo.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          )}
-
-          {tab === "vehiculos" && (
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-line text-ink-muted border-b text-left text-xs font-bold uppercase">
-                  <th className="py-2 pr-3">Tipo de vehículo</th>
-                  <th className="py-2 pr-3 text-right">Cruces</th>
-                  <th className="py-2 text-right">Ingresos</th>
-                </tr>
-              </thead>
-              <tbody className="divide-line divide-y">
-                {report.byVehicleType.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} className="text-ink-muted py-6 text-center">
-                      Sin cruces de vehículos en transbordador durante este periodo.
-                    </td>
-                  </tr>
-                ) : (
-                  report.byVehicleType.map((v) => (
-                    <tr key={v.vehicleTypeName}>
-                      <td className="text-ink py-2.5 pr-3 font-semibold">{v.vehicleTypeName}</td>
-                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
-                        {v.count.toLocaleString("es-MX")}
-                      </td>
-                      <td className="text-ink py-2.5 text-right font-bold tabular-nums">
-                        {formatPesos(v.revenueCents)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          )}
-        </ScrollTable>
+                  ) : (
+                    report.byVehicleType.map((v) => (
+                      <tr key={v.vehicleTypeName}>
+                        <td className="text-ink py-2.5 pr-3 font-semibold">{v.vehicleTypeName}</td>
+                        <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
+                          {v.count.toLocaleString("es-MX")}
+                        </td>
+                        <td className="text-ink py-2.5 text-right font-bold tabular-nums">
+                          {formatPesos(v.revenueCents)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+          </ScrollTable>
+        )}
       </section>
     </div>
   );

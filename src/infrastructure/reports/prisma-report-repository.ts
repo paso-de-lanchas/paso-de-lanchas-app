@@ -178,6 +178,7 @@ export class PrismaReportRepository implements ReportRepository {
     const dockFilterDep = dockId
       ? Prisma.sql`AND dep.origin_dock_id = ${dockId}::uuid`
       : Prisma.empty;
+    const dockFilterShift = dockId ? Prisma.sql`AND cs.dock_id = ${dockId}::uuid` : Prisma.empty;
     const dockFilterDocks = dockId ? Prisma.sql`WHERE d.id = ${dockId}::uuid` : Prisma.empty;
 
     const [
@@ -187,6 +188,7 @@ export class PrismaReportRepository implements ReportRepository {
       dayBoardingRows,
       dayRefundRows,
       dayTripRows,
+      dayCashTopUpRows,
       dayOnlineRows,
       hourRows,
       dockRows,
@@ -224,12 +226,14 @@ export class PrismaReportRepository implements ReportRepository {
         Array<{
           date_key: string;
           passengers: bigint;
+          tickets_sold: bigint;
           balance_gross: string;
           cash_gross: string;
         }>
       >`
         SELECT to_char(b.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS date_key,
                count(*) FILTER (WHERE b.status = 'BOARDED') AS passengers,
+               count(*) AS tickets_sold,
                coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'BALANCE'), 0)::text AS balance_gross,
                coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'CASH'), 0)::text AS cash_gross
         FROM boardings b
@@ -282,6 +286,17 @@ export class PrismaReportRepository implements ReportRepository {
           ${dockFilterDep}
         GROUP BY 1
         ORDER BY 1 ASC
+      `,
+      this.db.$queryRaw<Array<{ date_key: string; total: string }>>`
+        SELECT to_char(wt.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS date_key,
+               coalesce(sum(wt.amount), 0)::text AS total
+        FROM wallet_transactions wt
+        LEFT JOIN cash_shifts cs ON cs.id = wt.cash_shift_id
+        WHERE wt.type = 'TOPUP_CASH'
+          AND wt.created_at >= ${from}
+          AND wt.created_at < ${toExclusive}
+          ${dockFilterShift}
+        GROUP BY 1
       `,
       this.db.$queryRaw<Array<{ date_key: string; total: string }>>`
         SELECT to_char(wt.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS date_key,
@@ -351,10 +366,12 @@ export class PrismaReportRepository implements ReportRepository {
       string,
       {
         passengers: number;
+        ticketsSold: number;
         balanceGrossCents: number;
         cashGrossCents: number;
         balanceRefundsCents: number;
         cashRefundsCents: number;
+        cashTopUpCents: number;
         onlineTopUpCents: number;
         trips: number;
         cancelledTrips: number;
@@ -368,10 +385,12 @@ export class PrismaReportRepository implements ReportRepository {
       if (!entry) {
         entry = {
           passengers: 0,
+          ticketsSold: 0,
           balanceGrossCents: 0,
           cashGrossCents: 0,
           balanceRefundsCents: 0,
           cashRefundsCents: 0,
+          cashTopUpCents: 0,
           onlineTopUpCents: 0,
           trips: 0,
           cancelledTrips: 0,
@@ -386,6 +405,7 @@ export class PrismaReportRepository implements ReportRepository {
     for (const row of dayBoardingRows) {
       const entry = ensureDay(row.date_key);
       entry.passengers = Number(row.passengers);
+      entry.ticketsSold = Number(row.tickets_sold);
       entry.balanceGrossCents = Money.fromPesos(row.balance_gross).cents;
       entry.cashGrossCents = Money.fromPesos(row.cash_gross).cents;
     }
@@ -400,6 +420,10 @@ export class PrismaReportRepository implements ReportRepository {
       entry.cancelledTrips = Number(row.cancelled);
       entry.occupied = Number(row.occupied_sum);
       entry.capacity = Number(row.capacity_sum);
+    }
+    for (const row of dayCashTopUpRows) {
+      const entry = ensureDay(row.date_key);
+      entry.cashTopUpCents = Money.fromPesos(row.total).cents;
     }
     for (const row of dayOnlineRows) {
       const entry = ensureDay(row.date_key);
@@ -419,12 +443,14 @@ export class PrismaReportRepository implements ReportRepository {
           dateKey,
           label: formatDayLabel(dateKey),
           passengers: d.passengers,
+          ticketsSold: d.ticketsSold,
           balanceCents: rev.balanceNetCents,
           cashCents: rev.cashNetCents,
           grossRevenueCents: rev.grossRevenueCents,
           refundsCents: rev.refundsCents,
           balanceRefundsCents: d.balanceRefundsCents,
           cashRefundsCents: d.cashRefundsCents,
+          cashTopUpCents: d.cashTopUpCents,
           onlineTopUpCents: d.onlineTopUpCents,
           totalRevenueCents: rev.netRevenueCents,
           trips: d.trips,
