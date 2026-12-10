@@ -11,8 +11,18 @@ export interface RefundableBoardingTarget {
   amountCharged: string;
 }
 
+export interface MarkBoardingCancelledParams {
+  boardingId: string;
+  cancelReason: string;
+  cancelledAt?: Date;
+  cancelledById?: string | null;
+  actorDeviceId?: string | null;
+  refundMethod?: "BALANCE" | "CASH" | "NONE";
+  refundedAmount?: string;
+}
+
 export interface RefundBoardingDeps {
-  markCancelled: (params: { boardingId: string; cancelReason: string }) => Promise<void>;
+  markCancelled: (params: MarkBoardingCancelledParams) => Promise<void>;
   creditWallet: (params: {
     passengerId: string;
     saleId: string;
@@ -27,6 +37,9 @@ export interface RefundBoardingParams {
   cancelReason: string;
   refundReason: string;
   notificationTitle: string;
+  cancelledAt?: Date;
+  cancelledById?: string | null;
+  actorDeviceId?: string | null;
   buildNotificationBody: (params: {
     seatNumber: number;
     amountFormatted: string;
@@ -46,15 +59,21 @@ export async function processBoardingRefund(
   deps: RefundBoardingDeps,
   params: RefundBoardingParams,
 ): Promise<RefundBoardingOutcome> {
-  await deps.markCancelled({
-    boardingId: params.boarding.id,
-    cancelReason: params.cancelReason,
-  });
-
   const amountMoney = Money.fromPesos(params.boarding.amountCharged);
   const amountDecimal = amountMoney.toDecimalString();
   const isWalletRefund =
     params.boarding.saleChannel === "QR_BALANCE" && Boolean(params.boarding.passengerId);
+  const refundMethod = isWalletRefund ? ("BALANCE" as const) : ("CASH" as const);
+
+  await deps.markCancelled({
+    boardingId: params.boarding.id,
+    cancelReason: params.cancelReason,
+    cancelledAt: params.cancelledAt ?? new Date(),
+    cancelledById: params.cancelledById ?? null,
+    actorDeviceId: params.actorDeviceId ?? null,
+    refundMethod,
+    refundedAmount: amountDecimal,
+  });
 
   if (isWalletRefund && params.boarding.passengerId) {
     await deps.creditWallet({

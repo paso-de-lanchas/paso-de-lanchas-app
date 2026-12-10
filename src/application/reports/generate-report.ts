@@ -6,6 +6,7 @@ import {
   computeAverageOccupancyPercent,
   computeDeltaPercent,
   computePeakHours,
+  computeReportRevenueBreakdown,
   resolveMexicoDateRange,
 } from "@/domain/reports/report-metrics";
 import { DomainError } from "@/domain/shared/domain-error";
@@ -66,9 +67,18 @@ export function createGenerateReport(repo: ReportRepository, clock: Clock = syst
       repo.readTotals(range.prevFrom, range.prevToExclusive, effectiveDockId),
     ]);
 
-    const currentRevenueCents =
-      snapshot.totals.balanceRevenueCents + snapshot.totals.cashTicketRevenueCents;
-    const prevRevenueCents = prevTotals.balanceRevenueCents + prevTotals.cashTicketRevenueCents;
+    const currentRev = computeReportRevenueBreakdown({
+      balanceGrossCents: snapshot.totals.balanceGrossRevenueCents,
+      cashGrossCents: snapshot.totals.cashTicketGrossRevenueCents,
+      balanceRefundsCents: snapshot.totals.balanceRefundsCents,
+      cashRefundsCents: snapshot.totals.cashRefundsCents,
+    });
+    const prevRev = computeReportRevenueBreakdown({
+      balanceGrossCents: prevTotals.balanceGrossRevenueCents,
+      cashGrossCents: prevTotals.cashTicketGrossRevenueCents,
+      balanceRefundsCents: prevTotals.balanceRefundsCents,
+      cashRefundsCents: prevTotals.cashRefundsCents,
+    });
 
     const dockName = effectiveDockId
       ? (docks.find((d) => d.id === effectiveDockId)?.name ?? "Muelle asignado")
@@ -93,13 +103,22 @@ export function createGenerateReport(repo: ReportRepository, clock: Clock = syst
         passengersDeltaPct: computeDeltaPercent(snapshot.totals.passengers, prevTotals.passengers),
         vehicles: snapshot.totals.vehicles,
         vehiclesDeltaPct: computeDeltaPercent(snapshot.totals.vehicles, prevTotals.vehicles),
-        revenueCents: currentRevenueCents,
-        revenueDeltaPct: computeDeltaPercent(currentRevenueCents, prevRevenueCents),
-        balanceRevenueCents: snapshot.totals.balanceRevenueCents,
-        cashTicketRevenueCents: snapshot.totals.cashTicketRevenueCents,
+        grossRevenueCents: currentRev.grossRevenueCents,
+        revenueCents: currentRev.netRevenueCents,
+        revenueDeltaPct: computeDeltaPercent(currentRev.netRevenueCents, prevRev.netRevenueCents),
+        balanceGrossRevenueCents: snapshot.totals.balanceGrossRevenueCents,
+        cashTicketGrossRevenueCents: snapshot.totals.cashTicketGrossRevenueCents,
+        balanceRevenueCents: currentRev.balanceNetCents,
+        cashTicketRevenueCents: currentRev.cashNetCents,
         onlineTopUpCents: snapshot.totals.onlineTopUpCents,
         cashTopUpCents: snapshot.totals.cashTopUpCents,
-        refundsCents: snapshot.totals.refundsCents,
+        refundsCents: currentRev.refundsCents,
+        balanceRefundsCents: snapshot.totals.balanceRefundsCents,
+        cashRefundsCents: snapshot.totals.cashRefundsCents,
+        pendingCashRefundsCount: snapshot.totals.pendingCashRefundsCount,
+        pendingCashRefundsCents: snapshot.totals.pendingCashRefundsCents,
+        cancelledWithoutRefundCount: snapshot.totals.cancelledWithoutRefundCount,
+        cancelledWithoutRefundCents: snapshot.totals.cancelledWithoutRefundCents,
         tripsCompleted: snapshot.totals.tripsCompleted,
         tripsDeltaPct: computeDeltaPercent(
           snapshot.totals.tripsCompleted,

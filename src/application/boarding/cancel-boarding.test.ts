@@ -71,6 +71,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     input: {
       boarding: LockedBoardingCancellation;
       reason: string;
+      refund: boolean;
       notificationDraft?: NotificationDraft | null;
     },
   ): Promise<{ notifications: PersonalNotification[] }> {
@@ -78,21 +79,21 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     this.boarding.boardingStatus = "CANCELLED";
     this.occupiedSeats -= 1;
     const notifications: PersonalNotification[] = [];
-    if (input.boarding.paymentMethod === "BALANCE") {
+    if (input.refund && input.boarding.paymentMethod === "BALANCE") {
       this.walletRefunds.push({
         passengerId: input.boarding.passengerId,
         amountCents: input.boarding.amount.cents,
       });
-      if (this.notificationsEnabled && input.boarding.passengerId && input.notificationDraft) {
-        const created: PersonalNotification = {
-          userId: input.boarding.passengerId,
-          draft: input.notificationDraft,
-        };
-        this.savedNotifications.push(created);
-        notifications.push(created);
-      }
-    } else {
+    } else if (input.refund && input.boarding.paymentMethod === "CASH") {
       this.cashRefunds.push(input.boarding.amount.cents);
+    }
+    if (this.notificationsEnabled && input.boarding.passengerId && input.notificationDraft) {
+      const created: PersonalNotification = {
+        userId: input.boarding.passengerId,
+        draft: input.notificationDraft,
+      };
+      this.savedNotifications.push(created);
+      notifications.push(created);
     }
     return { notifications };
   }
@@ -223,6 +224,66 @@ describe("cancelar abordaje", () => {
         },
       },
     ]);
+    expect(store.occupiedSeats).toBe(1);
+  });
+
+  it("en salida QUEUED (apartado) cancela con devolución al saldo", async () => {
+    store.boarding.departureStatus = "QUEUED";
+
+    const result = await cancel({ boardingId: BOARDING_ID, reason: "Pasajero desistió" }, ACTOR);
+
+    expect(result).toMatchObject({
+      refunded: true,
+      refundMethod: "BALANCE",
+      refundedAmountCents: 1250,
+    });
+    expect(store.walletRefunds).toEqual([{ passengerId: "passenger-1", amountCents: 1250 }]);
+    expect(store.occupiedSeats).toBe(1);
+  });
+
+  it("en salida BOARDING_CLOSED cancela sin devolución y notifica al pasajero", async () => {
+    store.boarding.departureStatus = "BOARDING_CLOSED";
+
+    const result = await cancel(
+      { boardingId: BOARDING_ID, reason: "Se bajó antes de zarpar" },
+      ACTOR,
+    );
+
+    expect(result).toMatchObject({
+      refunded: false,
+      refundMethod: "NONE",
+      refundedAmountCents: 0,
+    });
+    expect(store.walletRefunds).toEqual([]);
+    expect(store.cashRefunds).toEqual([]);
+    expect(store.occupiedSeats).toBe(1);
+    expect(result.notifications).toEqual([
+      {
+        userId: "passenger-1",
+        draft: {
+          type: NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND,
+          title: "Boleto cancelado",
+          body: "Tu boleto fue cancelado en taquilla. No hubo reembolso porque el abordaje ya estaba cerrado. Motivo: Se bajó antes de zarpar.",
+        },
+      },
+    ]);
+  });
+
+  it("en salida BOARDING_CLOSED con pago en efectivo cancela sin devolución ni salida de caja", async () => {
+    store.boarding.departureStatus = "BOARDING_CLOSED";
+    store.boarding.paymentMethod = "CASH";
+    store.boarding.passengerId = null;
+
+    const result = await cancel({ boardingId: BOARDING_ID, reason: "Pasajero se bajó" }, ACTOR);
+
+    expect(result).toMatchObject({
+      refunded: false,
+      refundMethod: "NONE",
+      refundedAmountCents: 0,
+    });
+    expect(store.cashRefunds).toEqual([]);
+    expect(store.walletRefunds).toEqual([]);
+    expect(result.notifications).toEqual([]);
     expect(store.occupiedSeats).toBe(1);
   });
 });

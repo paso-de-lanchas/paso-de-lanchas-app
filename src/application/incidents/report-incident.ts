@@ -29,6 +29,7 @@ export interface ReportIncidentInput {
   action: IncidentActionType;
   actorUserId: string;
   actorDockId?: string | null;
+  actorDeviceId?: string | null;
 }
 
 export interface ReportIncidentResult {
@@ -256,6 +257,9 @@ export function createReportIncident(repo: IncidentRepository, clock: Clock) {
               cancelReason,
               refundReason: `Reembolso por incidente (${type}): ${description}`,
               notificationTitle: "Salida cancelada por incidente",
+              cancelledAt: now,
+              cancelledById: input.actorUserId,
+              actorDeviceId: input.actorDeviceId ?? null,
               notifiedUsers,
               buildNotificationBody: ({ seatNumber, amountFormatted, isWalletRefund }) => {
                 const refundText = isWalletRefund

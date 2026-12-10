@@ -39,6 +39,8 @@ import { prisma } from "@/infrastructure/db/prisma";
 import { createNotificationIfEnabledInTx } from "@/infrastructure/notifications/prisma-notification-repository";
 import { PrismaWalletRepository } from "@/infrastructure/wallet/prisma-wallet-repository";
 
+import { recordBoardingCancellation } from "./record-boarding-cancellation";
+
 type Tx = Prisma.TransactionClient;
 
 interface LockedRow {
@@ -459,22 +461,39 @@ export class PrismaBoardingStore
       adminId: string;
       deviceId: string;
       reason: string;
+      refund: boolean;
       at: Date;
       notificationDraft?: NotificationDraft | null;
     },
   ): Promise<{ notifications: PersonalNotification[] }> {
     const { boarding } = input;
     const notifications: PersonalNotification[] = [];
-    const changed = await tx.boarding.updateMany({
-      where: { id: boarding.boardingId, status: "BOARDED" },
-      data: { status: "CANCELLED", cancelReason: input.reason },
-    });
-    if (changed.count !== 1) {
-      throw new BoardingError(
-        "BOARDING_NOT_CANCELLABLE",
-        "Este abordaje ya fue cancelado o reasignado.",
-      );
+
+    const refundMethod = !input.refund
+      ? ("NONE" as const)
+      : boarding.paymentMethod === "CASH"
+        ? ("CASH" as const)
+        : ("BALANCE" as const);
+    const refundedAmount = input.refund ? boarding.amount : Money.zero();
+    let refundCashShiftId: string | null = null;
+
+    if (refundMethod === "CASH") {
+      refundCashShiftId = await this.wallets.ensureOpenCashShift(tx, {
+        adminId: input.adminId,
+        deviceId: input.deviceId,
+        at: input.at,
+      });
     }
+
+    await recordBoardingCancellation(tx, {
+      boardingId: boarding.boardingId,
+      cancelReason: input.reason,
+      cancelledAt: input.at,
+      cancelledById: input.adminId,
+      refundMethod,
+      refundedAmount,
+      refundCashShiftId,
+    });
 
     const freedSeat = await tx.departure.updateMany({
       where: { id: boarding.departureId, occupiedSeats: { gt: 0 } },
@@ -504,7 +523,7 @@ export class PrismaBoardingStore
       }
     }
 
-    if (boarding.paymentMethod === "BALANCE") {
+    if (refundMethod === "BALANCE") {
       if (!boarding.passengerId) {
         throw new DomainError(
           "REFUND_WALLET_MISSING",
@@ -547,20 +566,14 @@ export class PrismaBoardingStore
       if (createdNotification) {
         notifications.push(createdNotification);
       }
-    } else {
-      if (!boarding.cashShiftId) {
-        throw new DomainError(
-          "CASH_SHIFT_REQUIRED",
-          "No se encontró el turno de caja asociado para registrar la devolución.",
-        );
-      }
+    } else if (refundMethod === "CASH") {
       await tx.auditLog.create({
         data: auditLogData({
           userId: input.adminId,
           deviceId: input.deviceId,
           action: "TICKET_OFFICE_CASH_REFUND",
           entity: "cash_shifts",
-          entityId: boarding.cashShiftId,
+          entityId: refundCashShiftId,
           details: {
             boardingId: boarding.boardingId,
             saleId: boarding.saleId,
@@ -570,6 +583,15 @@ export class PrismaBoardingStore
           },
         }),
       });
+    } else if (boarding.passengerId && input.notificationDraft) {
+      const createdNotification = await createNotificationIfEnabledInTx(tx, {
+        userId: boarding.passengerId,
+        draft: input.notificationDraft,
+        createdAt: input.at,
+      });
+      if (createdNotification) {
+        notifications.push(createdNotification);
+      }
     }
 
     await tx.auditLog.create({
@@ -586,6 +608,9 @@ export class PrismaBoardingStore
           fareCategory: boarding.fareCategory,
           paymentMethod: boarding.paymentMethod,
           amountCents: boarding.amount.cents,
+          refundMethod,
+          refundedAmountCents: refundedAmount.cents,
+          refundCashShiftId,
           reason: input.reason,
         },
       }),
@@ -663,19 +688,19 @@ export class PrismaBoardingStore
       notificationDraft: NotificationDraft;
     },
   ): Promise<{ notifications: PersonalNotification[] }> {
-    const ids = input.tickets.map((t) => t.id);
-    const count = ids.length;
+    const count = input.tickets.length;
     const notifications: PersonalNotification[] = [];
 
-    const changed = await tx.boarding.updateMany({
-      where: { id: { in: ids }, status: "BOARDED" },
-      data: { status: "CANCELLED", cancelReason: input.cancelReason },
-    });
-    if (changed.count !== count) {
-      throw new BoardingError(
-        "BOARDING_NOT_CANCELLABLE",
-        "Uno o más boletos ya fueron cancelados o reasignados.",
-      );
+    for (const ticket of input.tickets) {
+      await recordBoardingCancellation(tx, {
+        boardingId: ticket.id,
+        cancelReason: input.cancelReason,
+        cancelledAt: input.at,
+        cancelledById: input.passengerId,
+        refundMethod: input.refund ? "BALANCE" : "NONE",
+        refundedAmount: input.refund ? Money.fromCents(ticket.amountCents) : Money.zero(),
+        refundCashShiftId: null,
+      });
     }
 
     const freedSeats = await tx.departure.updateMany({

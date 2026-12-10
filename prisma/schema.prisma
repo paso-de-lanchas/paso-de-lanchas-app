@@ -163,6 +163,15 @@ enum BoardingStatus {
   @@map("boarding_status")
 }
 
+/// Cómo se devolvió el dinero de un boleto cancelado (NONE = sin reembolso, p. ej. abordaje cerrado).
+enum BoardingRefundMethod {
+  BALANCE
+  CASH
+  NONE
+
+  @@map("boarding_refund_method")
+}
+
 enum SaleChannel {
   QR_BALANCE
   TICKET_OFFICE
@@ -281,7 +290,8 @@ model User {
   departuresStartRequested       Departure[]           @relation("DepartureStartRequester")
   departuresSeatReleaseRequested Departure[]           @relation("DepartureSeatReleaseRequester")
   departuresQueueExitRequested   Departure[]           @relation("DepartureQueueExitRequester")
-  boardings                      Boarding[]
+  boardings                      Boarding[]            @relation("BoardingPassenger")
+  boardingsCancelled             Boarding[]            @relation("BoardingCanceller")
   incidentsReported              Incident[]
   waitlistAsPassenger            WaitlistEntry[]       @relation("WaitlistPassenger")
   waitlistCreated                WaitlistEntry[]       @relation("WaitlistCreator")
@@ -636,8 +646,9 @@ model CashShift {
   admin        User                @relation(fields: [adminId], references: [id], onDelete: Restrict)
   dock         Dock                @relation(fields: [dockId], references: [id], onDelete: Restrict)
   device       AuthorizedDevice    @relation(fields: [deviceId], references: [id], onDelete: Restrict)
-  transactions WalletTransaction[]
-  sales        Sale[]
+  transactions      WalletTransaction[]
+  sales             Sale[]
+  refundedBoardings Boarding[]          @relation("CashShiftRefunds")
 
   @@index([dockId, openedAt])
   @@map("cash_shifts")
@@ -846,29 +857,41 @@ model DepartureVehicleSpaceCapacity {
 }
 
 /// Un boleto: un lugar ocupado en una salida.
+/// CHECK en migración registro_de_devoluciones:
+/// - status = 'CANCELLED' => cancelled_at, refund_method y refunded_amount no nulos;
+/// - status = 'BOARDED' => cancelled_at, cancelled_by, refund_method, refunded_amount y refund_cash_shift_id nulos;
+/// - 0 <= refunded_amount <= amount_charged; refund_method = 'NONE' => refunded_amount = 0;
+/// - refund_cash_shift_id no nulo solo si refund_method = 'CASH' (nulo con CASH = pendiente de entregar).
 model Boarding {
-  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  departureId    String         @map("departure_id") @db.Uuid
-  saleId         String         @map("sale_id") @db.Uuid
-  passengerId    String?        @map("passenger_id") @db.Uuid
-  vehicleId      String?        @map("vehicle_id") @db.Uuid
-  seatNumber     Int            @map("seat_number")
-  fareId         String         @map("fare_id") @db.Uuid
-  fareCategory   FareCategory   @map("fare_category")
-  amountCharged  Decimal        @map("amount_charged") @db.Decimal(10, 2)
-  qrCredentialId String?        @map("qr_credential_id") @db.Uuid
-  qrTimeStep     BigInt?        @map("qr_time_step")
-  ticketCode     String?        @unique @map("ticket_code") @db.VarChar(12)
-  status         BoardingStatus @default(BOARDED)
-  cancelReason   String?        @map("cancel_reason")
-  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  departureId       String                @map("departure_id") @db.Uuid
+  saleId            String                @map("sale_id") @db.Uuid
+  passengerId       String?               @map("passenger_id") @db.Uuid
+  vehicleId         String?               @map("vehicle_id") @db.Uuid
+  seatNumber        Int                   @map("seat_number")
+  fareId            String                @map("fare_id") @db.Uuid
+  fareCategory      FareCategory          @map("fare_category")
+  amountCharged     Decimal               @map("amount_charged") @db.Decimal(10, 2)
+  qrCredentialId    String?               @map("qr_credential_id") @db.Uuid
+  qrTimeStep        BigInt?               @map("qr_time_step")
+  ticketCode        String?               @unique @map("ticket_code") @db.VarChar(12)
+  status            BoardingStatus        @default(BOARDED)
+  cancelReason      String?               @map("cancel_reason")
+  cancelledAt       DateTime?             @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById     String?               @map("cancelled_by") @db.Uuid
+  refundMethod      BoardingRefundMethod? @map("refund_method")
+  refundedAmount    Decimal?              @map("refunded_amount") @db.Decimal(10, 2)
+  refundCashShiftId String?               @map("refund_cash_shift_id") @db.Uuid
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  departure    Departure     @relation(fields: [departureId], references: [id], onDelete: Restrict)
-  sale         Sale          @relation(fields: [saleId], references: [id], onDelete: Restrict)
-  passenger    User?         @relation(fields: [passengerId], references: [id], onDelete: SetNull)
-  vehicle      Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
-  fare         Fare          @relation(fields: [fareId], references: [id], onDelete: Restrict)
-  qrCredential QrCredential? @relation(fields: [qrCredentialId], references: [id], onDelete: SetNull)
+  departure       Departure     @relation(fields: [departureId], references: [id], onDelete: Restrict)
+  sale            Sale          @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  passenger       User?         @relation("BoardingPassenger", fields: [passengerId], references: [id], onDelete: SetNull)
+  cancelledBy     User?         @relation("BoardingCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  refundCashShift CashShift?    @relation("CashShiftRefunds", fields: [refundCashShiftId], references: [id], onDelete: SetNull)
+  vehicle         Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  fare            Fare          @relation(fields: [fareId], references: [id], onDelete: Restrict)
+  qrCredential    QrCredential? @relation(fields: [qrCredentialId], references: [id], onDelete: SetNull)
 
   waitlistOrigin WaitlistEntry[] @relation("WaitlistOriginBoarding")
   waitlistResult WaitlistEntry[] @relation("WaitlistResultBoarding")
@@ -878,6 +901,8 @@ model Boarding {
   // Índice único parcial en (departure_id, seat_number) WHERE status = 'BOARDED' (migración lugares_libres_reutilizables)
   @@index([saleId])
   @@index([passengerId, createdAt])
+  @@index([cancelledAt])
+  @@index([refundCashShiftId])
   @@map("boardings")
 }
 

@@ -372,6 +372,14 @@ repositorio:
   escribir ni abrir caja; desglose compartido `buildTicketOfficeBreakdown`), total, recibido y cambio; «Corregir»
   conserva los contadores. «Confirmar compra» cobra como antes y, si la tarifa cambió entre la vista previa y la
   confirmación, rechaza sin cobrar (`TICKET_SALE_TOTAL_CHANGED`).
+- **Registro de devoluciones y cancelación en taquilla (ADR 0014, 2026-12-10):** cambiar una tarifa nunca alteró el
+  historial (cada boleto guarda `amount_charged` y su `fare_id`). Ahora cada boleto cancelado guarda `cancelled_at`,
+  `cancelled_by`, `refund_method` (`BALANCE`/`CASH`/`NONE`), `refunded_amount` y `refund_cash_shift_id` (migración
+  `20261210140000_registro_de_devoluciones`, con `CHECK` y relleno del historial), escritos solo por
+  `recordBoardingCancellation`. El efectivo devuelto sale del turno del admin que cancela (sin caja: pendiente de
+  entregar). Corte de caja y reportes usan devoluciones reales por fecha de devolución (bruto, devoluciones, neto y
+  cancelados sin devolución). En taquilla la cancelación sigue las reglas de la app: con devolución abordando o
+  apartado, sin devolución con el abordaje cerrado, avisando el resultado antes de confirmar.
 
 ## Stack (versiones instaladas)
 
@@ -552,6 +560,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-10 | Omar (con Claude y Antigravity) | Salir de la fila con permiso del admin (ADR 0012): bloqueo `QUEUE_EXIT_REQUIRED` en servidor al soltar/usar embarcación o cambiar de muelle con llegada confirmada, solicitud del chofer, confirmación del admin con reembolso de apartados y renumeración, rechazo con motivo, bitácora `QUEUE_EXIT_*`, migración `20261210120000_solicitud_salir_de_fila`; `QrCameraScanner` compartido y «Escanear QR» en Recargas; pruebas unitarias, integración (`salir-de-fila.test.ts`) y E2E (`salir-de-fila.spec.ts`) |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Lugares libres más bajos y QR otra vez en la misma salida (ADR 0013): `lowestFreeSeats` en QR, apartados y efectivo con índice único parcial (migración `20261210130000_lugares_libres_reutilizables`); en Lancha, varias compras del mismo pasajero en una salida hasta 5 boletos activos (`remainingQrTickets`, `TICKET_LIMIT_REACHED`), tarjeta única y cancelación sobre todas sus ventas de esa salida; pruebas de dominio, caso de uso, integración y E2E |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Venta en efectivo con paso de confirmación: vista previa de solo lectura con desglose del servidor, «Corregir» / «Confirmar compra» (Enter/Esc) y `TICKET_SALE_TOTAL_CHANGED` si la tarifa cambió; pruebas de dominio, caso de uso y E2E (`taquilla.spec.ts`, `lista-pasajeros.spec.ts`) |
+| 2026-12-10 | Omar (con Claude y Antigravity) | Registro de devoluciones (ADR 0014): campos de devolución en `boardings` con `CHECK` y relleno del historial, `recordBoardingCancellation` en todos los caminos de cancelación, efectivo devuelto desde el turno de quien cancela, corte de caja y reportes (bruto, devoluciones por fecha de devolución, neto, CSV) y cancelación en taquilla con las reglas de la app (sin devolución con abordaje cerrado); pruebas de dominio, caso de uso, integración (`refunds-ledger.test.ts`) y E2E (`taquilla.spec.ts`) |
 
 ## Registro de errores y soluciones
 

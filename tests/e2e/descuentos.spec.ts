@@ -34,7 +34,9 @@ test("el admin busca una solicitud de descuento por nombre y ya no ve Tarifas ni
   // 3. Buscar un nombre inexistente muestra mensaje vacío claro y permite limpiar
   await searchInput.fill("ZzzNoExiste");
   await page.getByRole("button", { name: "Buscar" }).click();
-  await expect(page.getByText("No encontramos solicitudes de «ZzzNoExiste».")).toBeVisible();
+  await expect(
+    page.getByText("No encontramos solicitudes de «ZzzNoExiste».").filter({ visible: true }),
+  ).toBeVisible();
 
   await page.getByRole("link", { name: "Limpiar" }).click();
   await expect(page).toHaveURL(/\/admin\/descuentos$/);

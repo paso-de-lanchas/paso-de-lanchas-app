@@ -56,6 +56,7 @@ export async function cancelDepartureAction(
       cancelReason: parsed.cancelReason,
       actorUserId: user.id,
       actorDockId,
+      actorDeviceId: post.deviceId,
     });
 
     if (result.notifications.length > 0) {

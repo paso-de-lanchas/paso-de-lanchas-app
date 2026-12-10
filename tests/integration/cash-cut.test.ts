@@ -139,6 +139,7 @@ describe.skipIf(!prisma)("corte de caja en PostgreSQL", () => {
         totalAmount: "30.00",
       },
     });
+    const cancelledAt = new Date();
     for (const [seat, status] of [
       [1, "BOARDED"],
       [2, "BOARDED"],
@@ -153,6 +154,16 @@ describe.skipIf(!prisma)("corte de caja en PostgreSQL", () => {
           fareCategory: "GENERAL",
           amountCharged: "10.00",
           status,
+          ...(status === "CANCELLED"
+            ? {
+                cancelReason: "Cancelación de prueba",
+                cancelledAt,
+                cancelledById: adminId,
+                refundMethod: "CASH" as const,
+                refundedAmount: "10.00",
+                refundCashShiftId: shiftId,
+              }
+            : {}),
         },
       });
     }

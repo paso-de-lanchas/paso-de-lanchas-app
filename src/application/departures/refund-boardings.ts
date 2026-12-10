@@ -1,6 +1,6 @@
 import type { PersonalNotification } from "@/domain/notifications/notification";
 import { Money } from "@/domain/shared/money";
-import { processBoardingRefund } from "./refund-boarding";
+import { processBoardingRefund, type MarkBoardingCancelledParams } from "./refund-boarding";
 import type {
   CashRefundRecordInput,
   CreateNotificationInput,
@@ -25,10 +25,7 @@ export interface CashRefundItem {
 }
 
 export interface RefundBoardingsTxOps {
-  markBoardingCancelled(
-    tx: unknown,
-    params: { boardingId: string; cancelReason: string },
-  ): Promise<void>;
+  markBoardingCancelled(tx: unknown, params: MarkBoardingCancelledParams): Promise<void>;
   creditWalletRefund(tx: unknown, input: RefundPassengerInput): Promise<void>;
   recordCashRefund(tx: unknown, input: CashRefundRecordInput): Promise<void>;
   createNotification(tx: unknown, input: CreateNotificationInput): Promise<boolean>;
@@ -55,6 +52,8 @@ export async function processBoardingRefunds(
     notificationType: string;
     notificationTitle: string;
     actorUserId: string;
+    actorDeviceId?: string | null;
+    cancelledAt?: Date;
   },
 ): Promise<RefundBoardingsSummary> {
   const activeBoardings = params.boardings.filter((b) => b.status === "BOARDED");
@@ -112,6 +111,9 @@ export async function processBoardingRefunds(
         cancelReason: params.reason,
         refundReason,
         notificationTitle: params.notificationTitle,
+        cancelledAt: params.cancelledAt ?? new Date(),
+        cancelledById: params.actorUserId || null,
+        actorDeviceId: params.actorDeviceId ?? null,
         buildNotificationBody: ({ seatNumber, amountFormatted, isWalletRefund }) => {
           const refundText = isWalletRefund
             ? `Se reembolsaron ${amountFormatted} a tu monedero.`

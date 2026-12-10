@@ -158,3 +158,41 @@ export function computePeakHours(hourly: HourlyBucket[], limit = 5): HourlyBucke
     .sort((a, b) => b.passengers - a.passengers || a.hour - b.hour)
     .slice(0, limit);
 }
+
+export interface ReportRevenueBreakdownInput {
+  balanceGrossCents: number;
+  cashGrossCents: number;
+  balanceRefundsCents: number;
+  cashRefundsCents: number;
+}
+
+export interface ReportRevenueBreakdown {
+  grossRevenueCents: number;
+  refundsCents: number;
+  netRevenueCents: number;
+  balanceNetCents: number;
+  cashNetCents: number;
+}
+
+/**
+ * Calcula ingreso bruto, devoluciones reales (saldo + efectivo) e ingreso neto del periodo
+ * o de un día. Los boletos cancelados sin devolución (`NONE`) permanecen en el bruto y no
+ * suman a devoluciones, por lo que quedan reflejados en el ingreso neto.
+ */
+export function computeReportRevenueBreakdown(
+  input: ReportRevenueBreakdownInput,
+): ReportRevenueBreakdown {
+  const grossRevenueCents = input.balanceGrossCents + input.cashGrossCents;
+  const refundsCents = input.balanceRefundsCents + input.cashRefundsCents;
+  const balanceNetCents = input.balanceGrossCents - input.balanceRefundsCents;
+  const cashNetCents = input.cashGrossCents - input.cashRefundsCents;
+  const netRevenueCents = grossRevenueCents - refundsCents;
+
+  return {
+    grossRevenueCents,
+    refundsCents,
+    netRevenueCents,
+    balanceNetCents,
+    cashNetCents,
+  };
+}

@@ -39,18 +39,57 @@ export async function GET(request: Request): Promise<Response> {
       ["Indicador", "Valor"].map(csvCell).join(","),
       ["Pasajeros transportados", report.kpis.passengers].map(csvCell).join(","),
       ["Vehículos en transbordador", report.kpis.vehicles].map(csvCell).join(","),
-      ["Ingresos totales (MXN)", Money.fromCents(report.kpis.revenueCents).toDecimalString()]
+      ["Ingreso bruto (MXN)", Money.fromCents(report.kpis.grossRevenueCents).toDecimalString()]
+        .map(csvCell)
+        .join(","),
+      ["Devoluciones totales (MXN)", Money.fromCents(report.kpis.refundsCents).toDecimalString()]
         .map(csvCell)
         .join(","),
       [
-        "Ingresos con saldo / QR (MXN)",
+        "Devoluciones a saldo (MXN)",
+        Money.fromCents(report.kpis.balanceRefundsCents).toDecimalString(),
+      ]
+        .map(csvCell)
+        .join(","),
+      [
+        "Devoluciones en efectivo (MXN)",
+        Money.fromCents(report.kpis.cashRefundsCents).toDecimalString(),
+      ]
+        .map(csvCell)
+        .join(","),
+      [
+        "Devoluciones en efectivo pendientes de entregar (cantidad)",
+        report.kpis.pendingCashRefundsCount,
+      ]
+        .map(csvCell)
+        .join(","),
+      [
+        "Devoluciones en efectivo pendientes de entregar (MXN)",
+        Money.fromCents(report.kpis.pendingCashRefundsCents).toDecimalString(),
+      ]
+        .map(csvCell)
+        .join(","),
+      ["Ingreso neto (MXN)", Money.fromCents(report.kpis.revenueCents).toDecimalString()]
+        .map(csvCell)
+        .join(","),
+      [
+        "Ingresos netos con saldo / QR (MXN)",
         Money.fromCents(report.kpis.balanceRevenueCents).toDecimalString(),
       ]
         .map(csvCell)
         .join(","),
       [
-        "Ingresos en efectivo taquilla (MXN)",
+        "Ingresos netos en efectivo taquilla (MXN)",
         Money.fromCents(report.kpis.cashTicketRevenueCents).toDecimalString(),
+      ]
+        .map(csvCell)
+        .join(","),
+      ["Cancelados sin devolución (cantidad)", report.kpis.cancelledWithoutRefundCount]
+        .map(csvCell)
+        .join(","),
+      [
+        "Cancelados sin devolución (MXN)",
+        Money.fromCents(report.kpis.cancelledWithoutRefundCents).toDecimalString(),
       ]
         .map(csvCell)
         .join(","),
@@ -60,12 +99,6 @@ export async function GET(request: Request): Promise<Response> {
       ["Recargas en línea (MXN)", Money.fromCents(report.kpis.onlineTopUpCents).toDecimalString()]
         .map(csvCell)
         .join(","),
-      [
-        "Reembolsos / cancelaciones (MXN)",
-        Money.fromCents(report.kpis.refundsCents).toDecimalString(),
-      ]
-        .map(csvCell)
-        .join(","),
       ["Viajes realizados", report.kpis.tripsCompleted].map(csvCell).join(","),
       ["Salidas canceladas", report.kpis.tripsCancelled].map(csvCell).join(","),
       ["Ocupación promedio (%)", `${report.kpis.avgOccupancyPct}%`].map(csvCell).join(","),
@@ -73,10 +106,12 @@ export async function GET(request: Request): Promise<Response> {
       [
         "Día",
         "Pasajeros",
-        "Con saldo (MXN)",
-        "Efectivo taquilla (MXN)",
+        "Con saldo neto (MXN)",
+        "Efectivo taquilla neto (MXN)",
+        "Ingreso bruto (MXN)",
+        "Devoluciones (MXN)",
+        "Ingreso neto (MXN)",
         "Recargas en línea (MXN)",
-        "Total ingresos (MXN)",
         "Viajes",
         "Canceladas",
         "Ocupación (%)",
@@ -89,8 +124,10 @@ export async function GET(request: Request): Promise<Response> {
           d.passengers,
           Money.fromCents(d.balanceCents).toDecimalString(),
           Money.fromCents(d.cashCents).toDecimalString(),
-          Money.fromCents(d.onlineTopUpCents).toDecimalString(),
+          Money.fromCents(d.grossRevenueCents).toDecimalString(),
+          Money.fromCents(d.refundsCents).toDecimalString(),
           Money.fromCents(d.totalRevenueCents).toDecimalString(),
+          Money.fromCents(d.onlineTopUpCents).toDecimalString(),
           d.trips,
           d.cancelledTrips,
           `${d.avgOccupancyPct}%`,

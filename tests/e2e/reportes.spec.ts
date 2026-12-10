@@ -22,7 +22,7 @@ test("el superadmin abre Reportes, ve los KPIs, cambia de periodo y puede export
   await expect(page.getByRole("heading", { name: "Reportes", exact: true })).toBeVisible();
   const kpis = page.getByRole("region", { name: "Indicadores principales" });
   await expect(kpis).toContainText("Pasajeros transportados");
-  await expect(kpis).toContainText("Ingresos por abordajes");
+  await expect(kpis).toContainText("Ingreso neto");
   await expect(kpis).toContainText("Viajes realizados");
   await expect(kpis).toContainText("Ocupación promedio");
 

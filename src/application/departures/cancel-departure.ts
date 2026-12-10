@@ -20,6 +20,7 @@ export interface CancelDepartureInput {
   cancelReason: string;
   actorUserId: string;
   actorDockId?: string | null;
+  actorDeviceId?: string | null;
 }
 
 export interface CancelDepartureResult {
@@ -107,6 +108,8 @@ export function createCancelDeparture(
             excludeDepartureId: current.id,
             cancelReason,
             actorUserId: input.actorUserId,
+            actorDeviceId: input.actorDeviceId ?? null,
+            cancelledAt: now,
             onRefundSummary: (summary) => {
               extraRefundSummaries.push(summary);
             },
@@ -130,6 +133,8 @@ export function createCancelDeparture(
           notificationType: "DEPARTURE_CANCELLED",
           notificationTitle: "Salida cancelada",
           actorUserId: input.actorUserId,
+          actorDeviceId: input.actorDeviceId ?? null,
+          cancelledAt: now,
         },
       );
 

@@ -257,7 +257,9 @@ async function AdminDashboardContent() {
           <p className="font-heading text-ink mt-1 text-3xl font-bold tabular-nums">
             {Money.fromCents(revenueCentsToday).format()}
           </p>
-          <p className="text-ink-muted mt-1 text-xs">Abordajes vigentes del día</p>
+          <p className="text-ink-muted mt-1 text-xs">
+            Ingreso neto del día (ventas menos devoluciones)
+          </p>
         </div>
 
         <div className="border-line rounded-2xl border bg-white p-4 shadow-xs">

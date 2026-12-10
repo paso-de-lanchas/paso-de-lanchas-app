@@ -41,6 +41,11 @@ describe("processBoardingRefund", () => {
     expect(markCancelled).toHaveBeenCalledWith({
       boardingId: "boarding-1",
       cancelReason: "Incidente durante la operación",
+      cancelledAt: expect.any(Date),
+      cancelledById: null,
+      actorDeviceId: null,
+      refundMethod: "BALANCE",
+      refundedAmount: "123.50",
     });
 
     expect(creditWallet).toHaveBeenCalledWith({

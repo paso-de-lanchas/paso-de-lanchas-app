@@ -2,11 +2,14 @@ import { z } from "zod";
 
 import { parseInput } from "@/application/shared/input-error";
 import { systemClock, type Clock } from "@/application/shared/ports";
-import { assertCanCancelBoarding } from "@/domain/boarding/boarding-cancellation";
-import { BoardingError } from "@/domain/boarding/boarding";
-import { buildBoardingCancelledRefundNotification } from "@/domain/notifications/notification";
-import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 import { retryConcurrentUpdate } from "@/application/wallet/retry-concurrent-update";
+import { BoardingError } from "@/domain/boarding/boarding";
+import { assessTicketOfficeCancellation } from "@/domain/boarding/boarding-cancellation";
+import {
+  buildBoardingCancelledNoRefundNotification,
+  buildBoardingCancelledRefundNotification,
+} from "@/domain/notifications/notification";
+import { shortTextSchema, uuidSchema } from "@/domain/shared/validators";
 
 import type { BoardingCancellationStore } from "./ports";
 
@@ -59,19 +62,36 @@ export function createCancelBoarding<Tx>(deps: {
             "No se encontró un abordaje activo de este muelle.",
           );
         }
-        assertCanCancelBoarding(boarding.boardingStatus, boarding.departureStatus);
-        const notificationDraft =
-          boarding.paymentMethod === "BALANCE" && boarding.passengerId
+        const { refund } = assessTicketOfficeCancellation(
+          boarding.boardingStatus,
+          boarding.departureStatus,
+        );
+        const refundMethod = !refund
+          ? ("NONE" as const)
+          : boarding.paymentMethod === "CASH"
+            ? ("CASH" as const)
+            : ("BALANCE" as const);
+        const refundedAmountCents = refund ? boarding.amount.cents : 0;
+
+        const notificationDraft = boarding.passengerId
+          ? refund && boarding.paymentMethod === "BALANCE"
             ? buildBoardingCancelledRefundNotification({
                 refundAmountCents: boarding.amount.cents,
                 reason: input.reason,
               })
-            : null;
+            : !refund
+              ? buildBoardingCancelledNoRefundNotification({
+                  reason: input.reason,
+                })
+              : null
+          : null;
+
         const cancelOutcome = await deps.store.cancelBoarding(tx, {
           boarding,
           adminId: actor.adminId,
           deviceId,
           reason: input.reason,
+          refund,
           at,
           notificationDraft,
         });
@@ -81,6 +101,9 @@ export function createCancelBoarding<Tx>(deps: {
           seatNumber: boarding.seatNumber,
           fareCategory: boarding.fareCategory,
           amountCents: boarding.amount.cents,
+          refundedAmountCents,
+          refundMethod,
+          refunded: refund,
           paymentMethod: boarding.paymentMethod,
           reason: input.reason,
           notifications: cancelOutcome.notifications,

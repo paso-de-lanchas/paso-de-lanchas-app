@@ -7,6 +7,7 @@ import type {
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
 import type { PersonalNotification } from "@/domain/notifications/notification";
+import type { MarkBoardingCancelledParams } from "./refund-boarding";
 import type { RefundBoardingsSummary } from "./refund-boardings";
 
 export interface DockSummary {
@@ -182,6 +183,8 @@ export interface DepartureUnitOfWork {
       excludeDepartureId: string;
       cancelReason: string;
       actorUserId?: string;
+      actorDeviceId?: string | null;
+      cancelledAt?: Date;
       onRefundSummary?: (summary: RefundBoardingsSummary) => void;
     },
   ): Promise<number>;
@@ -189,10 +192,7 @@ export interface DepartureUnitOfWork {
     tx: unknown,
     departureId: string,
   ): Promise<DepartureBoardingForCancel[]>;
-  markBoardingCancelled(
-    tx: unknown,
-    params: { boardingId: string; cancelReason: string },
-  ): Promise<void>;
+  markBoardingCancelled(tx: unknown, params: MarkBoardingCancelledParams): Promise<void>;
   creditWalletRefund(tx: unknown, input: RefundPassengerInput): Promise<void>;
   recordCashRefund(tx: unknown, input: CashRefundRecordInput): Promise<void>;
   createNotification(tx: unknown, input: CreateNotificationInput): Promise<boolean>;
@@ -309,6 +309,7 @@ export interface DepartureRepository {
     departureId: string;
     dockId: string;
     actorUserId: string;
+    actorDeviceId?: string | null;
     confirmedAt: Date;
   }): Promise<ConfirmQueueExitResult>;
   rejectQueueExitInTx?(params: {
