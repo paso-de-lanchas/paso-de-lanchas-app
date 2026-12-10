@@ -195,6 +195,13 @@ export interface TicketOfficeSaleAudit {
   details: Record<string, unknown>;
 }
 
+export type TicketOfficePreviewStore<Tx = unknown> = Pick<
+  BoardingStore<Tx>,
+  "run" | "lockBoardingDeparture" | "findBoardingDeparture" | "listFares" | "getVehicleSpace"
+> & {
+  getMaxTicketsPerSale(tx: Tx): Promise<number>;
+};
+
 export type TicketOfficeStore<Tx = unknown> = Pick<
   BoardingStore<Tx>,
   "run" | "lockBoardingDeparture" | "listFares" | "getVehicleSpace" | "occupySeat"

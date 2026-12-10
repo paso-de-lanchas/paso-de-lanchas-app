@@ -9,6 +9,10 @@ import {
   createPreviewQrBoarding,
   type QrBoardingPreview,
 } from "@/application/boarding/preview-qr-boarding";
+import {
+  createPreviewTicketSale,
+  type TicketSalePreview,
+} from "@/application/boarding/preview-ticket-sale";
 import { createSellTickets } from "@/application/boarding/sell-tickets";
 import { createPushPersonalNotifications } from "@/application/notifications/push-personal-notifications";
 import { InputError } from "@/application/shared/input-error";
@@ -65,8 +69,9 @@ export interface TicketSaleConfirmation {
 
 export type TicketSaleState =
   | { status: "idle" }
+  | { status: "preview"; preview: TicketSalePreview }
   | { status: "success"; confirmation: TicketSaleConfirmation }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; code?: string };
 
 export type CancelBoardingState =
   | { status: "idle" }
@@ -88,6 +93,7 @@ const boardWithQr = createBoardWithQr({
   auditLogger,
   ticketCodes: cryptoTicketCodeGenerator,
 });
+const previewTicketSale = createPreviewTicketSale({ store });
 const sellTickets = createSellTickets({
   store,
   ticketCodes: cryptoTicketCodeGenerator,
@@ -208,7 +214,8 @@ function mapQrActionError(error: unknown, qr: FormDataEntryValue | null): ScanSt
   throw error;
 }
 
-export async function sellTicketsAction(
+/** Vista previa de venta en efectivo (solo lectura): calcula desglose y cupo sin cobrar. */
+export async function previewTicketSaleAction(
   _previous: TicketSaleState,
   formData: FormData,
 ): Promise<TicketSaleState> {
@@ -221,10 +228,49 @@ export async function sellTicketsAction(
 
   try {
     const vesselKind = resolveActionVesselKind(rawVesselKind, post.area);
+    const preview = await previewTicketSale(
+      {
+        vesselKind,
+        tickets,
+      },
+      ticketOfficeActor(admin.id, post.dockId, post.deviceId),
+    );
+    return { status: "preview", preview };
+  } catch (error) {
+    if (error instanceof InputError || error instanceof DomainError) {
+      return {
+        status: "error",
+        code: error.code,
+        message: error instanceof InputError ? firstInputError(error) : error.message,
+      };
+    }
+    throw error;
+  }
+}
+
+export async function sellTicketsAction(
+  _previous: TicketSaleState,
+  formData: FormData,
+): Promise<TicketSaleState> {
+  const admin = await assertRole("ADMIN");
+  const post = await getCurrentStaffPost(admin.id);
+  const rawVesselKind = formData.get("vesselKind");
+  const rawExpectedTotalCents = formData.get("expectedTotalCents");
+  const tickets = formData.getAll("ticket").map((value) => {
+    return { fareId: typeof value === "string" ? value : null };
+  });
+  const expectedTotalCents =
+    typeof rawExpectedTotalCents === "string" && rawExpectedTotalCents.trim() !== ""
+      ? Number(rawExpectedTotalCents)
+      : undefined;
+
+  try {
+    const vesselKind = resolveActionVesselKind(rawVesselKind, post.area);
     const confirmation = await sellTickets(
       {
         vesselKind,
         tickets,
+        expectedTotalCents,
       },
       ticketOfficeActor(admin.id, post.dockId, post.deviceId),
     );
@@ -234,6 +280,7 @@ export async function sellTicketsAction(
     if (error instanceof InputError || error instanceof DomainError) {
       return {
         status: "error",
+        code: error.code,
         message: error instanceof InputError ? firstInputError(error) : error.message,
       };
     }

@@ -10,6 +10,7 @@ export interface FareOption {
   category: FareCategory;
   vehicleTypeId: number | null;
   vehicleSpace?: VehicleSpace | null;
+  vehicleTypeName?: string | null;
   amount: Money;
   validFrom: Date;
   validTo: Date | null;
@@ -32,6 +33,7 @@ export interface ResolvedFare {
   category: FareCategory;
   vehicleTypeId: number | null;
   vehicleSpace?: VehicleSpace | null;
+  vehicleTypeName?: string | null;
   amount: Money;
 }
 

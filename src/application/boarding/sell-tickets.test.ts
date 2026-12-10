@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { FareOption } from "@/domain/fares/fare-strategy";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
+import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 
+import { createPreviewTicketSale } from "./preview-ticket-sale";
 import { createSellTickets } from "./sell-tickets";
 import type {
   CreatedTicketOfficeSale,
@@ -50,6 +52,7 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
     fare({ id: STUDENT_FARE_ID, category: "STUDENT", amount: Money.fromPesos("5.00") }),
   ];
   vehicleSpaces = new Map<VehicleSpace, { capacity: number; occupied: number }>();
+  cashShiftChecks = 0;
   sales: Array<{ tickets: TicketOfficeTicketData[]; total: Money; audit: TicketOfficeSaleAudit }> =
     [];
 
@@ -72,6 +75,12 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
   }
 
   async lockBoardingDeparture(_tx: "tx", dockId: string) {
+    return this.departure?.dockId === dockId
+      ? { ...this.departure, activeSeats: [...this.departure.activeSeats] }
+      : null;
+  }
+
+  async findBoardingDeparture(_tx: "tx", dockId: string) {
     return this.departure?.dockId === dockId
       ? { ...this.departure, activeSeats: [...this.departure.activeSeats] }
       : null;
@@ -102,6 +111,7 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
   }
 
   async ensureOpenCashShift() {
+    this.cashShiftChecks += 1;
     return "cash-shift-1";
   }
 
@@ -132,6 +142,7 @@ class MemoryTicketOfficeStore implements TicketOfficeStore<"tx"> {
 let store: MemoryTicketOfficeStore;
 let nextCode: number;
 let sell: ReturnType<typeof createSellTickets<"tx">>;
+let preview: ReturnType<typeof createPreviewTicketSale<"tx">>;
 
 function setup() {
   store = new MemoryTicketOfficeStore();
@@ -140,6 +151,10 @@ function setup() {
     store,
     clock: { now: () => NOW },
     ticketCodes: { generate: () => String.fromCharCode(65 + nextCode++).repeat(12) },
+  });
+  preview = createPreviewTicketSale({
+    store,
+    clock: { now: () => NOW },
   });
 }
 
@@ -266,5 +281,92 @@ describe("venta de boletos en taquilla", () => {
       ACTOR,
     );
     expect(multi.tickets.map((t) => t.seatNumber)).toEqual([2, 5, 7]);
+  });
+
+  it("rechaza con TICKET_SALE_TOTAL_CHANGED sin cobrar si la tarifa cambió desde la vista previa", async () => {
+    const error = await sell(
+      {
+        tickets: [{ fareId: GENERAL_FARE_ID }, { fareId: STUDENT_FARE_ID }],
+        expectedTotalCents: 1200,
+      },
+      ACTOR,
+    ).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(DomainError);
+    expect((error as DomainError).code).toBe("TICKET_SALE_TOTAL_CHANGED");
+    expect((error as DomainError).message).toBe("La tarifa cambió. Revisa la compra otra vez.");
+    expect(store.sales).toHaveLength(0);
+    expect(store.cashShiftChecks).toBe(0);
+    expect(store.departure?.occupiedSeats).toBe(0);
+  });
+
+  it("cobra normalmente cuando expectedTotalCents coincide con el total calculado en servidor", async () => {
+    const result = await sell(
+      {
+        tickets: [{ fareId: GENERAL_FARE_ID }, { fareId: STUDENT_FARE_ID }],
+        expectedTotalCents: 1500,
+      },
+      ACTOR,
+    );
+
+    expect(result.totalCents).toBe(1500);
+    expect(store.sales).toHaveLength(1);
+    expect(store.departure?.occupiedSeats).toBe(2);
+  });
+
+  it("la vista previa calcula desglose, total y lugares disponibles sin registrar venta ni tocar la caja", async () => {
+    store.departure!.passengerCapacity = 5;
+    store.departure!.occupiedSeats = 1;
+
+    const result = await preview(
+      {
+        tickets: [
+          { fareId: GENERAL_FARE_ID },
+          { fareId: GENERAL_FARE_ID },
+          { fareId: STUDENT_FARE_ID },
+        ],
+      },
+      ACTOR,
+    );
+
+    expect(result).toMatchObject({
+      departureId: "departure-1",
+      vesselKind: "BOAT",
+      vesselName: "Lancha 1",
+      destinationDockName: "Villa Allende",
+      availableSeats: 4,
+      ticketCount: 3,
+      totalCents: 2500,
+      lines: [
+        {
+          fareId: GENERAL_FARE_ID,
+          category: "GENERAL",
+          quantity: 2,
+          unitAmountCents: 1000,
+          subtotalCents: 2000,
+        },
+        {
+          fareId: STUDENT_FARE_ID,
+          category: "STUDENT",
+          quantity: 1,
+          unitAmountCents: 500,
+          subtotalCents: 500,
+        },
+      ],
+    });
+    expect(store.sales).toHaveLength(0);
+    expect(store.cashShiftChecks).toBe(0);
+    expect(store.departure?.occupiedSeats).toBe(1);
+  });
+
+  it("la vista previa avisa con el mismo mensaje si ya no caben los boletos", async () => {
+    store.departure!.passengerCapacity = 2;
+    store.departure!.occupiedSeats = 1;
+
+    await expect(
+      preview({ tickets: [{ fareId: GENERAL_FARE_ID }, { fareId: STUDENT_FARE_ID }] }, ACTOR),
+    ).rejects.toThrow("No hay suficientes lugares disponibles");
+    expect(store.sales).toHaveLength(0);
+    expect(store.cashShiftChecks).toBe(0);
   });
 });

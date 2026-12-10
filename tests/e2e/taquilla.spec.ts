@@ -104,7 +104,16 @@ test("vender 2 boletos, cancelar 1: mensaje y comprobante", async ({ page }) => 
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/taquilla");
   await page.getByRole("button", { name: "Agregar uno de General" }).click();
-  await page.getByRole("button", { name: /Cobrar y asignar 2/i }).click();
+  await page.getByRole("button", { name: /Revisar compra \(2 boletos\)/i }).click();
+
+  const review = page.getByRole("region", { name: "Confirma la compra" });
+  await expect(review).toBeVisible();
+  await expect(review).toContainText("2 × General · $10.00");
+  await expect(review).toContainText("$20.00");
+  // Antes de confirmar no se creó ninguna venta ni cambió la ocupación.
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("0/5");
+
+  await review.getByRole("button", { name: "Confirmar compra" }).click();
   await expect(page.getByLabel("Lugares ocupados")).toHaveText("2/5");
   await page.getByText("Cancelar este abordaje").last().click();
   const motivo = page.getByRole("textbox", { name: /Motivo obligatorio/i });
@@ -113,4 +122,54 @@ test("vender 2 boletos, cancelar 1: mensaje y comprobante", async ({ page }) => 
   await expect(page.getByText("Abordaje cancelado y devolución registrada.")).toBeVisible();
   await expect(page.getByText("(Cancelado)")).toHaveCount(1);
   await expect(page.getByLabel("Lugares ocupados")).toHaveText("1/5");
+});
+
+test("venta en efectivo: Corregir conserva contadores, actualiza la segunda vista previa y no cobra antes de confirmar", async ({
+  page,
+}) => {
+  test.slow();
+  boardingScript(); // salida abordando de pruebas (0/5 lugares ocupados)
+  await page.goto("/login");
+  await loginFromAuthorizedComputer(page, "admin.val@pasolanchas.test");
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/taquilla");
+
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("0/5");
+
+  // 1 General (por defecto) + 1 Estudiante = $15.00; efectivo recibido $50.00 (cambio $35.00).
+  await page.getByRole("button", { name: "Agregar uno de Estudiante" }).click();
+  await page.getByRole("button", { name: "$50", exact: true }).click();
+  await page.getByRole("button", { name: /Revisar compra \(2 boletos\)/i }).click();
+
+  const firstReview = page.getByRole("region", { name: "Confirma la compra" });
+  await expect(firstReview).toBeVisible();
+  await expect(firstReview).toContainText("1 × General · $10.00");
+  await expect(firstReview).toContainText("1 × Estudiante · $5.00");
+  await expect(firstReview).toContainText("$15.00");
+  await expect(firstReview).toContainText("$50.00");
+  await expect(firstReview).toContainText("$35.00");
+  // Antes de confirmar no se registra ninguna venta.
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("0/5");
+
+  // Corregir regresa al formulario conservando los contadores y el efectivo capturado.
+  await firstReview.getByRole("button", { name: "Corregir" }).click();
+  await expect(firstReview).toBeHidden();
+  await expect(page.getByLabel("Cantidad de General")).toHaveText("1");
+  await expect(page.getByLabel("Cantidad de Estudiante")).toHaveText("1");
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("0/5");
+
+  // Sumar 1 General más → 2 General + 1 Estudiante = $25.00 (cambio $25.00).
+  await page.getByRole("button", { name: "Agregar uno de General" }).click();
+  await page.getByRole("button", { name: /Revisar compra \(3 boletos\)/i }).click();
+
+  const secondReview = page.getByRole("region", { name: "Confirma la compra" });
+  await expect(secondReview).toBeVisible();
+  await expect(secondReview).toContainText("2 × General · $10.00");
+  await expect(secondReview).toContainText("1 × Estudiante · $5.00");
+  await expect(secondReview).toContainText("$25.00");
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("0/5");
+
+  await secondReview.getByRole("button", { name: "Confirmar compra" }).click();
+  await expect(page.getByRole("status", { name: "Venta registrada" })).toContainText("$25.00");
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("3/5");
 });
