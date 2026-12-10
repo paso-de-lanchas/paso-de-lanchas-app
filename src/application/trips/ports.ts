@@ -18,6 +18,8 @@ export interface TripDeparture {
   startRequestedById: string | null;
   seatReleaseRequestedAt?: Date | null;
   seatReleaseRequestedById?: string | null;
+  queueExitRequestedAt?: Date | null;
+  queueExitRequestedById?: string | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
 }
@@ -64,6 +66,23 @@ export interface TripRepository {
     audit: ChangeAudit;
   }): Promise<TripDeparture>;
   /**
+   * En UNA transacción: registra la solicitud del chofer para salir de una fila confirmada
+   * (`queue_exit_requested_at/by`) y guarda la bitácora.
+   */
+  requestQueueExitInTx?(params: {
+    departureId: string;
+    requestedAt: Date;
+    requestedById: string;
+    audit: ChangeAudit;
+  }): Promise<TripDeparture>;
+  /**
+   * En UNA transacción: limpia la solicitud de salir de la fila del chofer y guarda la bitácora.
+   */
+  clearQueueExitRequestInTx?(params: {
+    departureId: string;
+    audit: ChangeAudit;
+  }): Promise<TripDeparture>;
+  /**
    * En UNA transacción: pasa la salida a IN_TRANSIT (cerrando el abordaje si seguía abierto)
    * solo si todavía está en `fromStatus` y tiene `start_requested_at` no nulo, y guarda la bitácora.
    * Lanza DomainError si otro cambio se adelantó o si el chofer ya tiene un viaje en tránsito.
@@ -103,6 +122,8 @@ export interface DriverVesselDeparture {
   lastStartRejectionReason?: string | null;
   seatReleaseRequestedAt?: Date | null;
   lastSeatReleaseRejectionReason?: string | null;
+  queueExitRequestedAt?: Date | null;
+  lastQueueExitRejectionReason?: string | null;
   departedAt: Date | null;
   vehicleCapacities: DriverVesselVehicleSpace[];
 }
@@ -136,7 +157,16 @@ export interface DriverVesselUsageResult {
   cancelledDepartureId: string | null;
 }
 
+export interface DriverCurrentActiveDeparture {
+  id: string;
+  vesselId: string;
+  status: DepartureStatus;
+  arrivalConfirmedAt: Date | null;
+  originDockName: string;
+}
+
 export interface DriverVesselUsageRepository {
+  findCurrentActiveDeparture?(driverId: string): Promise<DriverCurrentActiveDeparture | null>;
   useVesselInTx(params: {
     driverId: string;
     vesselId: string;

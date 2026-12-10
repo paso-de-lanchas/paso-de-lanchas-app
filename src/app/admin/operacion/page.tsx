@@ -22,6 +22,7 @@ import { DockTrips } from "./dock-trips";
 import {
   OperationClient,
   type PendingArrivalItem,
+  type PendingQueueExitItem,
   type PendingSeatReleaseItem,
   type PendingStartItem,
   type ServiceRequestView,
@@ -108,7 +109,12 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
   const driverIds = Array.from(
     new Set(
       departures
-        .flatMap((d) => [d.driverId, d.startRequestedById, d.seatReleaseRequestedById])
+        .flatMap((d) => [
+          d.driverId,
+          d.startRequestedById,
+          d.seatReleaseRequestedById,
+          d.queueExitRequestedById,
+        ])
         .filter((id): id is string => Boolean(id)),
     ),
   );
@@ -189,6 +195,39 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
       };
     });
 
+  const queueExitDepartures = departures.filter(
+    (d) => d.status === "QUEUED" && d.arrivalConfirmedAt !== null && d.queueExitRequestedAt != null,
+  );
+  const reservedCountsByDep = new Map<string, number>();
+  if (queueExitDepartures.length > 0) {
+    const grouped = await prisma.boarding.groupBy({
+      by: ["departureId"],
+      where: {
+        departureId: { in: queueExitDepartures.map((d) => d.id) },
+        status: "BOARDED",
+      },
+      _count: { _all: true },
+    });
+    for (const row of grouped) {
+      reservedCountsByDep.set(row.departureId, row._count._all);
+    }
+  }
+
+  const pendingQueueExits: PendingQueueExitItem[] = queueExitDepartures.map((d) => {
+    const v = vesselMap.get(d.vesselId);
+    const requesterId = d.queueExitRequestedById ?? d.driverId;
+    return {
+      departureId: d.id,
+      vesselCode: v?.code ?? "—",
+      vesselName: v?.name ?? "Embarcación",
+      vesselKind: d.vesselKind,
+      driverName: (requesterId && driverNameMap.get(requesterId)) || "Chofer asignado",
+      queuePosition: d.queuePosition,
+      reservedSeatsCount: reservedCountsByDep.get(d.id) ?? 0,
+      requestedAtIso: d.queueExitRequestedAt!.toISOString(),
+    };
+  });
+
   const activeDeparturesForIncident = departures.filter(
     (d) =>
       d.status === "QUEUED" ||
@@ -239,6 +278,7 @@ async function OperacionContent({ searchParams }: OperacionPageProps) {
           pendingArrivals={pendingArrivals}
           pendingStarts={pendingStarts}
           pendingSeatReleases={pendingSeatReleases}
+          pendingQueueExits={pendingQueueExits}
           waitlist={waitlist}
           activeDepartures={activeDeparturesForIncident}
           serviceOpen={serviceStatus.open}

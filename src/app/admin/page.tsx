@@ -112,6 +112,9 @@ async function AdminDashboardContent() {
   const pendingSeatReleasesCount = adminNotifications.items.filter(
     (i) => i.kind === "SEAT_RELEASE",
   ).length;
+  const pendingQueueExitsCount = adminNotifications.items.filter(
+    (i) => i.kind === "QUEUE_EXIT",
+  ).length;
   const pendingServiceRequestsCount = adminNotifications.items.filter(
     (i) => i.kind === "SERVICE_REQUEST",
   ).length;
@@ -125,6 +128,9 @@ async function AdminDashboardContent() {
       : null,
     pendingSeatReleasesCount > 0
       ? `${pendingSeatReleasesCount} ${pendingSeatReleasesCount === 1 ? "aviso de asiento libre" : "avisos de asiento libre"}`
+      : null,
+    pendingQueueExitsCount > 0
+      ? `${pendingQueueExitsCount} ${pendingQueueExitsCount === 1 ? "solicitud de salir de la fila" : "solicitudes de salir de la fila"}`
       : null,
     pendingServiceRequestsCount > 0
       ? `${pendingServiceRequestsCount} ${pendingServiceRequestsCount === 1 ? "solicitud de servicio entre muelles" : "solicitudes de servicio entre muelles"}`

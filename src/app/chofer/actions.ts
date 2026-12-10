@@ -8,6 +8,10 @@ import { systemClock } from "@/application/shared/ports";
 import { createCancelTripStartRequest } from "@/application/trips/cancel-trip-start-request";
 import { createReleaseVessel } from "@/application/trips/release-vessel";
 import {
+  createCancelQueueExitRequest,
+  createRequestQueueExit,
+} from "@/application/trips/request-queue-exit";
+import {
   createCancelSeatReleaseRequest,
   createRequestSeatRelease,
 } from "@/application/trips/request-seat-release";
@@ -212,6 +216,46 @@ export async function cancelSeatReleaseRequestAction(
     revalidatePath("/admin/operacion");
     revalidatePath("/admin");
     return { ok: true, message: "Aviso de asiento libre retirado." };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false, message: error.message };
+    throw error;
+  }
+}
+
+/** El chofer solicita permiso al administrador del muelle para salir de una fila confirmada. */
+export async function requestQueueExitAction(departureId: string): Promise<TripActionResult> {
+  const user = await assertRole("DRIVER");
+  const parsedId = uuidSchema("El identificador de la salida no es válido.").safeParse(departureId);
+  if (!parsedId.success) {
+    return { ok: false, message: parsedId.error.issues[0]?.message ?? "Salida no válida." };
+  }
+  try {
+    const requestQueueExit = createRequestQueueExit(new PrismaTripRepository(prisma), systemClock);
+    await requestQueueExit({ departureId: parsedId.data, driverId: user.id });
+    revalidatePath("/chofer");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/admin");
+    return { ok: true, message: "Solicitud para salir de la fila enviada al administrador." };
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false, message: error.message };
+    throw error;
+  }
+}
+
+/** El chofer cancela su solicitud pendiente para salir de la fila. */
+export async function cancelQueueExitRequestAction(departureId: string): Promise<TripActionResult> {
+  const user = await assertRole("DRIVER");
+  const parsedId = uuidSchema("El identificador de la salida no es válido.").safeParse(departureId);
+  if (!parsedId.success) {
+    return { ok: false, message: parsedId.error.issues[0]?.message ?? "Salida no válida." };
+  }
+  try {
+    const cancelQueueExit = createCancelQueueExitRequest(new PrismaTripRepository(prisma));
+    await cancelQueueExit({ departureId: parsedId.data, driverId: user.id });
+    revalidatePath("/chofer");
+    revalidatePath("/admin/operacion");
+    revalidatePath("/admin");
+    return { ok: true, message: "Solicitud para salir de la fila cancelada." };
   } catch (error) {
     if (error instanceof DomainError) return { ok: false, message: error.message };
     throw error;

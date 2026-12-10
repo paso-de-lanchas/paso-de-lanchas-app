@@ -65,6 +65,7 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
         arrivalConfirmedAt: true,
         startRequestedAt: true,
         seatReleaseRequestedAt: true,
+        queueExitRequestedAt: true,
         departedAt: true,
         originDock: { select: { code: true, name: true } },
         destinationDock: { select: { code: true, name: true } },
@@ -176,6 +177,46 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
       );
     }
 
+    // Último motivo de rechazo de solicitud de salir de la fila (si fue rechazada y no se volvió a solicitar).
+    const confirmedQueuedWithoutExitReq = departures.filter(
+      (d) =>
+        d.status === "QUEUED" && d.arrivalConfirmedAt !== null && d.queueExitRequestedAt === null,
+    );
+    const queueExitRejectionByDep = new Map<string, string | null>();
+    if (confirmedQueuedWithoutExitReq.length > 0) {
+      await Promise.all(
+        confirmedQueuedWithoutExitReq.map(async (d) => {
+          const lastEvent = await this.prisma.auditLog.findFirst({
+            where: {
+              entity: "departures",
+              entityId: d.id,
+              action: {
+                in: [
+                  "QUEUE_EXIT_REJECTED",
+                  "QUEUE_EXIT_REQUESTED",
+                  "QUEUE_EXIT_REQUEST_CANCELLED",
+                  "QUEUE_EXIT_CONFIRMED",
+                ],
+              },
+            },
+            orderBy: { createdAt: "desc" },
+            select: { action: true, details: true },
+          });
+          if (
+            lastEvent?.action === "QUEUE_EXIT_REJECTED" &&
+            lastEvent.details &&
+            typeof lastEvent.details === "object" &&
+            !Array.isArray(lastEvent.details)
+          ) {
+            const reason = (lastEvent.details as Record<string, unknown>).reason;
+            queueExitRejectionByDep.set(d.id, typeof reason === "string" ? reason : null);
+          } else {
+            queueExitRejectionByDep.set(d.id, null);
+          }
+        }),
+      );
+    }
+
     const byVessel = new Map(departures.map((d) => [d.vesselId, d]));
 
     // Para embarcaciones sin salida activa, verificar si su salida más reciente fue CANCELLED.
@@ -249,6 +290,8 @@ export class PrismaDriverVesselsReader implements DriverVesselsReader {
               lastStartRejectionReason: rejectionReasonByDep.get(d.id) ?? null,
               seatReleaseRequestedAt: d.seatReleaseRequestedAt,
               lastSeatReleaseRejectionReason: seatReleaseRejectionByDep.get(d.id) ?? null,
+              queueExitRequestedAt: d.queueExitRequestedAt,
+              lastQueueExitRejectionReason: queueExitRejectionByDep.get(d.id) ?? null,
               departedAt: d.departedAt,
               vehicleCapacities: d.vehicleCapacity.map((vc) => ({
                 space: vc.space,

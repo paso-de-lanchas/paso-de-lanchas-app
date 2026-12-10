@@ -30,10 +30,12 @@ import type { VesselStatus } from "@/domain/fleet/vessel";
 import { formatTripTimer } from "@/domain/trips/trip-rules";
 
 import {
+  cancelQueueExitRequestAction,
   cancelSeatReleaseRequestAction,
   cancelTripStartRequestAction,
   declareDockAction,
   releaseVesselAction,
+  requestQueueExitAction,
   requestSeatReleaseAction,
   requestTripStartAction,
   takeVesselAction,
@@ -62,6 +64,9 @@ function resolveBadge(vessel: DriverVesselView): { label: string; cls: string } 
   }
   if (dep.status === "QUEUED" && dep.arrivalConfirmedAtIso === null) {
     return { label: "Por confirmar llegada", cls: "bg-warning-bg text-warning-ink" };
+  }
+  if (dep.status === "QUEUED" && dep.queueExitRequestedAtIso !== null) {
+    return { label: "Salida de fila solicitada", cls: "bg-warning-bg text-warning-ink" };
   }
   if (
     (dep.status === "BOARDING" || dep.status === "BOARDING_CLOSED") &&
@@ -113,15 +118,14 @@ export function ChoferWorkspace({
   );
   const [pendingAction, startActionTransition] = useTransition();
 
-  // ConfirmDialog para "Cambiar de muelle" (vuelta vacía desde fila confirmada).
-  const [changeDockConfirm, setChangeDockConfirm] = useState<{
+  // ConfirmDialog para "Solicitar salir de la fila" (fila confirmada).
+  const [queueExitConfirm, setQueueExitConfirm] = useState<{
     vesselId: string;
-    currentDockName: string;
-    targetDockId: string;
-    targetDockName: string;
+    departureId: string;
+    dockName: string;
   } | null>(null);
 
-  // ConfirmDialog para cambiar o dejar de usar una embarcación que está en fila.
+  // ConfirmDialog para cambiar o dejar de usar una embarcación que está en fila sin confirmar.
   const [switchVesselConfirm, setSwitchVesselConfirm] = useState<{
     action: "use" | "release";
     targetVesselId?: string;
@@ -201,7 +205,8 @@ export function ChoferWorkspace({
     if (
       currentInUseVessel &&
       currentInUseVessel.vesselId !== vessel.vesselId &&
-      currentInUseVessel.departure?.status === "QUEUED"
+      currentInUseVessel.departure?.status === "QUEUED" &&
+      currentInUseVessel.departure.arrivalConfirmedAtIso === null
     ) {
       setSwitchVesselConfirm({
         action: "use",
@@ -311,6 +316,39 @@ export function ChoferWorkspace({
     setBusyVesselId(vessel.vesselId);
     startActionTransition(async () => {
       const result = await cancelSeatReleaseRequestAction(dep.id);
+      setBusyVesselId(null);
+      if (!result.ok) {
+        setActionError({ vesselId: vessel.vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function handleRequestQueueExit(vesselId: string, departureId: string) {
+    setActionError(null);
+    setBusyVesselId(vesselId);
+    startActionTransition(async () => {
+      const result = await requestQueueExitAction(departureId);
+      setBusyVesselId(null);
+      if (!result.ok) {
+        setActionError({ vesselId, message: result.message });
+        return;
+      }
+      await refreshFromServer();
+      router.refresh();
+    });
+  }
+
+  function handleCancelQueueExit(vessel: DriverVesselView) {
+    const dep = vessel.departure;
+    if (!dep) return;
+
+    setActionError(null);
+    setBusyVesselId(vessel.vesselId);
+    startActionTransition(async () => {
+      const result = await cancelQueueExitRequestAction(dep.id);
       setBusyVesselId(null);
       if (!result.ok) {
         setActionError({ vesselId: vessel.vesselId, message: result.message });
@@ -438,8 +476,11 @@ export function ChoferWorkspace({
               : null;
             const isHighlighted =
               vessel.inUseByMe || vessel.canRequestStart || vessel.hasPendingStartRequest;
+            const isInConfirmedQueue =
+              dep?.status === "QUEUED" && dep.arrivalConfirmedAtIso !== null;
             const canReleaseNow =
               vessel.inUseByMe &&
+              !isInConfirmedQueue &&
               (!dep ||
                 (dep.status !== "BOARDING" &&
                   dep.status !== "BOARDING_CLOSED" &&
@@ -621,23 +662,63 @@ export function ChoferWorkspace({
                         </span>
                       )}
                     </div>
-                    {otherDock && (
-                      <button
-                        type="button"
-                        disabled={pendingAction}
-                        onClick={() =>
-                          setChangeDockConfirm({
-                            vesselId: vessel.vesselId,
-                            currentDockName: dep.originDockName,
-                            targetDockId: otherDock.id,
-                            targetDockName: otherDock.name,
-                          })
-                        }
-                        className="border-line-strong text-ink hover:bg-surface inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+
+                    {dep.lastQueueExitRejectionReason && !vessel.hasPendingQueueExit && (
+                      <div
+                        role="status"
+                        className="bg-warning-bg text-warning-ink flex items-start gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-semibold"
                       >
-                        <ArrowLeftRight className="size-4" aria-hidden="true" />
-                        Cambiar de muelle ({otherDock.name})
-                      </button>
+                        <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                        <p>
+                          Solicitud de salir de la fila rechazada:{" "}
+                          {dep.lastQueueExitRejectionReason}
+                        </p>
+                      </div>
+                    )}
+
+                    {vessel.hasPendingQueueExit ? (
+                      <div className="space-y-3 pt-0.5">
+                        <div
+                          role="status"
+                          className="bg-warning-bg text-warning-ink flex items-center gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-bold"
+                        >
+                          <Hourglass className="size-5 shrink-0" aria-hidden="true" />
+                          <span>Esperando que el administrador confirme tu salida de la fila</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={pendingAction}
+                          onClick={() => handleCancelQueueExit(vessel)}
+                          className="border-line-strong text-ink hover:bg-surface inline-flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-2xl border bg-white px-5 text-base font-bold disabled:opacity-50"
+                        >
+                          <X className="size-5" aria-hidden="true" />
+                          Cancelar solicitud
+                        </button>
+                      </div>
+                    ) : (
+                      vessel.canRequestQueueExit && (
+                        <button
+                          type="button"
+                          disabled={pendingAction}
+                          aria-busy={isBusy}
+                          onClick={() =>
+                            setQueueExitConfirm({
+                              vesselId: vessel.vesselId,
+                              departureId: dep.id,
+                              dockName: dep.originDockName,
+                            })
+                          }
+                          className="border-line-strong text-ink hover:bg-surface inline-flex min-h-[64px] w-full cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-2xl border bg-white px-5 text-base font-bold disabled:opacity-50"
+                        >
+                          {isBusy ? (
+                            <LoaderCircle
+                              className="size-5 shrink-0 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          Solicitar salir de la fila
+                        </button>
+                      )
                     )}
                   </div>
                 ) : dep.status === "BOARDING" || dep.status === "BOARDING_CLOSED" ? (
@@ -817,7 +898,7 @@ export function ChoferWorkspace({
                   </>
                 ) : null}
 
-                {vessel.inUseByMe && vessel.status === "ACTIVE" && (
+                {vessel.inUseByMe && vessel.status === "ACTIVE" && !isInConfirmedQueue && (
                   <div className="border-line border-t pt-3">
                     <button
                       type="button"
@@ -920,23 +1001,23 @@ export function ChoferWorkspace({
       </aside>
 
       <ConfirmDialog
-        open={changeDockConfirm !== null}
-        title="¿Cambiar de muelle?"
+        open={queueExitConfirm !== null}
+        title="¿Solicitar salir de la fila?"
         description={
-          changeDockConfirm
-            ? `Perderás tu lugar en la fila de ${changeDockConfirm.currentDockName} y quedarás «Por confirmar llegada» en ${changeDockConfirm.targetDockName}.`
+          queueExitConfirm
+            ? `Se enviará una solicitud al administrador de ${queueExitConfirm.dockName} para salir de la fila. Cuando la confirme, podrás cambiar de muelle o dejar de usar esta embarcación.`
             : ""
         }
-        confirmLabel="Sí, cambiar de muelle"
+        confirmLabel="Sí, solicitar salir"
         tone="danger"
         pending={pendingAction}
         onConfirm={() => {
-          if (!changeDockConfirm) return;
-          const { vesselId, targetDockId } = changeDockConfirm;
-          setChangeDockConfirm(null);
-          handleDeclareDock(vesselId, targetDockId);
+          if (!queueExitConfirm) return;
+          const { vesselId, departureId } = queueExitConfirm;
+          setQueueExitConfirm(null);
+          handleRequestQueueExit(vesselId, departureId);
         }}
-        onCancel={() => setChangeDockConfirm(null)}
+        onCancel={() => setQueueExitConfirm(null)}
       />
       <ConfirmDialog
         open={switchVesselConfirm !== null}

@@ -19,6 +19,8 @@ const tripSelect = {
   startRequestedById: true,
   seatReleaseRequestedAt: true,
   seatReleaseRequestedById: true,
+  queueExitRequestedAt: true,
+  queueExitRequestedById: true,
   departedAt: true,
   arrivedAt: true,
 } as const;
@@ -38,6 +40,8 @@ function toTripDeparture(row: {
   startRequestedById: string | null;
   seatReleaseRequestedAt: Date | null;
   seatReleaseRequestedById: string | null;
+  queueExitRequestedAt: Date | null;
+  queueExitRequestedById: string | null;
   departedAt: Date | null;
   arrivedAt: Date | null;
 }): TripDeparture {
@@ -361,6 +365,157 @@ export class PrismaTripRepository implements TripRepository {
         throw new DomainError(
           "CONCURRENT_DEPARTURE_UPDATE",
           "Otro usuario ya atendió este aviso de asiento libre.",
+        );
+      }
+
+      const updated = await tx.departure.findUniqueOrThrow({
+        where: { id: current.id },
+        select: tripSelect,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: params.audit.userId,
+          action: params.audit.action,
+          entity: "departures",
+          entityId: updated.id,
+          details: (params.audit.details ?? {}) as Prisma.InputJsonValue,
+        },
+      });
+
+      return toTripDeparture(updated);
+    });
+  }
+
+  async requestQueueExitInTx(params: {
+    departureId: string;
+    requestedAt: Date;
+    requestedById: string;
+    audit: { userId: string | null; action: string; details?: Record<string, unknown> };
+  }): Promise<TripDeparture> {
+    return this.prisma.$transaction(async (tx) => {
+      const first = await tx.departure.findUnique({
+        where: { id: params.departureId },
+        select: { originDockId: true },
+      });
+      if (!first) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      await lockDock(tx, first.originDockId);
+      await tx.$executeRaw`SELECT id FROM departures WHERE id = ${params.departureId}::uuid FOR UPDATE`;
+
+      const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.status !== "QUEUED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "Solo puedes solicitar salir de la fila cuando estás formado en fila.",
+        );
+      }
+      if (current.arrivalConfirmedAt === null) {
+        throw new DomainError(
+          "ARRIVAL_NOT_CONFIRMED",
+          "Tu llegada aún no está confirmada; puedes cambiar de muelle o dejar de usar directamente.",
+        );
+      }
+      if (current.queueExitRequestedAt !== null) {
+        throw new DomainError(
+          "QUEUE_EXIT_ALREADY_REQUESTED",
+          "Ya enviaste una solicitud para salir de la fila.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: "QUEUED",
+          arrivalConfirmedAt: { not: null },
+          queueExitRequestedAt: null,
+          version: current.version,
+        },
+        data: {
+          queueExitRequestedAt: params.requestedAt,
+          queueExitRequestedById: params.requestedById,
+          version: { increment: 1 },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "El estado de la salida cambió de forma concurrente.",
+        );
+      }
+
+      const updated = await tx.departure.findUniqueOrThrow({
+        where: { id: current.id },
+        select: tripSelect,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: params.audit.userId,
+          action: params.audit.action,
+          entity: "departures",
+          entityId: updated.id,
+          details: (params.audit.details ?? {}) as Prisma.InputJsonValue,
+        },
+      });
+
+      return toTripDeparture(updated);
+    });
+  }
+
+  async clearQueueExitRequestInTx(params: {
+    departureId: string;
+    audit: { userId: string | null; action: string; details?: Record<string, unknown> };
+  }): Promise<TripDeparture> {
+    return this.prisma.$transaction(async (tx) => {
+      const first = await tx.departure.findUnique({
+        where: { id: params.departureId },
+        select: { originDockId: true },
+      });
+      if (!first) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      await lockDock(tx, first.originDockId);
+      await tx.$executeRaw`SELECT id FROM departures WHERE id = ${params.departureId}::uuid FOR UPDATE`;
+
+      const current = await tx.departure.findUnique({ where: { id: params.departureId } });
+      if (!current) {
+        throw new DomainError("DEPARTURE_NOT_FOUND", "No se encontró la salida indicada.");
+      }
+      if (current.status !== "QUEUED") {
+        throw new DomainError(
+          "INVALID_DEPARTURE_STATE",
+          "La salida ya no está formada en la fila.",
+        );
+      }
+      if (current.queueExitRequestedAt === null) {
+        throw new DomainError(
+          "QUEUE_EXIT_NOT_REQUESTED",
+          "Esta salida no tiene una solicitud pendiente para salir de la fila.",
+        );
+      }
+
+      const updatedCount = await tx.departure.updateMany({
+        where: {
+          id: current.id,
+          status: "QUEUED",
+          queueExitRequestedAt: { not: null },
+          version: current.version,
+        },
+        data: {
+          queueExitRequestedAt: null,
+          queueExitRequestedById: null,
+          version: { increment: 1 },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new DomainError(
+          "CONCURRENT_DEPARTURE_UPDATE",
+          "Otro usuario ya atendió esta solicitud para salir de la fila.",
         );
       }
 

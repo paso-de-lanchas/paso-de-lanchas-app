@@ -37,10 +37,11 @@ export function createListAdminNotifications(reader: AdminNotificationsReader) {
       return { total: 0, items: [] };
     }
 
-    const [arrivals, tripStarts, seatReleases, serviceRequests] = await Promise.all([
+    const [arrivals, tripStarts, seatReleases, queueExits, serviceRequests] = await Promise.all([
       reader.listPendingArrivals(input.dockId),
       reader.listPendingTripStarts(input.dockId),
       reader.listPendingSeatReleases ? reader.listPendingSeatReleases(input.dockId) : [],
+      reader.listPendingQueueExits ? reader.listPendingQueueExits(input.dockId) : [],
       reader.listPendingServiceRequests(input.dockId),
     ]);
 
@@ -95,6 +96,28 @@ export function createListAdminNotifications(reader: AdminNotificationsReader) {
           title: `Asiento libre · Lancha ${sr.vesselCode} «${sr.vesselName}»`,
           detail: `${freeLabel} · ${driver} pide reabrir el abordaje`,
           createdAtIso: sr.requestedAt.toISOString(),
+          href: "/admin/operacion#por-confirmar-heading",
+        },
+      });
+    }
+
+    for (const qe of queueExits) {
+      if (!canOperateKind(input.area, qe.vesselKind)) continue;
+      const driver = qe.driverName ?? "Chofer asignado";
+      const kindText = vesselKindLabel(qe.vesselKind);
+      const posLabel = qe.queuePosition !== null ? ` · Fila #${qe.queuePosition}` : "";
+      const reservedLabel =
+        qe.reservedSeatsCount > 0
+          ? ` · ${qe.reservedSeatsCount} ${qe.reservedSeatsCount === 1 ? "apartado" : "apartados"}`
+          : "";
+      itemsWithDate.push({
+        createdAtMs: qe.requestedAt.getTime(),
+        item: {
+          id: `queue-exit:${qe.departureId}`,
+          kind: "QUEUE_EXIT",
+          title: `Salir de la fila · ${kindText} ${qe.vesselCode} «${qe.vesselName}»`,
+          detail: `Chofer ${driver}${posLabel}${reservedLabel}`,
+          createdAtIso: qe.requestedAt.toISOString(),
           href: "/admin/operacion#por-confirmar-heading",
         },
       });

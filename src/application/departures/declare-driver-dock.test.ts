@@ -117,4 +117,37 @@ describe("declareDriverDock", () => {
       declareDriverDock({ driverId: "bad", vesselId: VESSEL_ID, dockId: DOCK_COA }),
     ).rejects.toThrow(DomainError);
   });
+
+  it("rechaza con QUEUE_EXIT_REQUIRED si la embarcación está en fila confirmada", async () => {
+    const { repo, declareDriverDockInTx } = setup();
+    repo.findActiveDepartureByVessel = vi.fn().mockResolvedValue({
+      id: "dep-confirmed",
+      vesselId: VESSEL_ID,
+      vesselKind: "BOAT",
+      driverId: DRIVER_ID,
+      originDockId: DOCK_COA,
+      destinationDockId: DOCK_VAL,
+      status: "QUEUED",
+      queuePosition: 1,
+      passengerCapacity: 40,
+      occupiedSeats: 0,
+      arrivalConfirmedAt: new Date("2026-12-06T11:50:00.000Z"),
+      arrivalConfirmedById: "admin-1",
+      startRequestedAt: null,
+      startRequestedById: null,
+      boardingStartedAt: null,
+      boardingClosedAt: null,
+      createdAt: new Date("2026-12-06T11:45:00.000Z"),
+      vehicleCapacities: [],
+    } satisfies DepartureRecord);
+    const declareDriverDock = createDeclareDriverDock(repo, clock);
+
+    await expect(
+      declareDriverDock({ driverId: DRIVER_ID, vesselId: VESSEL_ID, dockId: DOCK_VAL }),
+    ).rejects.toMatchObject({
+      code: "QUEUE_EXIT_REQUIRED",
+      message: "Ya estás en la fila de Coatzacoalcos. Solicita al administrador salir de la fila.",
+    });
+    expect(declareDriverDockInTx).not.toHaveBeenCalled();
+  });
 });

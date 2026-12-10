@@ -9,7 +9,9 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useCallback, useState, useTransition } from "react";
+
+import { QrCameraScanner, QrCameraToggleButton } from "@/components/qr/qr-camera-scanner";
 
 import {
   CASH_RECEIVED_INPUT_PROPS,
@@ -65,6 +67,23 @@ export function WalletManager({ minCents, maxCents, recentTopUps }: WalletManage
     PassengerSearchActionState,
     FormData
   >(searchPassengerAction, { status: "idle" });
+  const [cameraOn, setCameraOn] = useState(false);
+  const [scanTransitionPending, startScanTransition] = useTransition();
+
+  // Al leer un QR con la cámara, se busca directamente con la acción existente sin guardar
+  // ni mostrar el contenido del QR en pantalla.
+  const handleQrScan = useCallback(
+    (text: string) => {
+      const formData = new FormData();
+      formData.set("contact", text);
+      startScanTransition(() => {
+        searchFormAction(formData);
+      });
+    },
+    [searchFormAction],
+  );
+
+  const isSearching = searchPending || scanTransitionPending;
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-12">
@@ -87,15 +106,34 @@ export function WalletManager({ minCents, maxCents, recentTopUps }: WalletManage
                 className="border-line-strong text-ink focus:border-brand focus:ring-brand/20 min-h-12 w-full rounded-xl border bg-white px-3.5 text-sm outline-none focus:ring-3"
               />
             </div>
-            <button
-              type="submit"
-              disabled={searchPending}
-              className="bg-brand hover:bg-brand-hover inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold text-white disabled:opacity-60"
-            >
-              <Search className="size-4" aria-hidden="true" />
-              {searchPending ? "Buscando…" : "Buscar pasajero"}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={isSearching}
+                className="bg-brand hover:bg-brand-hover inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold text-white disabled:opacity-60 sm:flex-none"
+              >
+                <Search className="size-4" aria-hidden="true" />
+                {isSearching ? "Buscando…" : "Buscar pasajero"}
+              </button>
+              <QrCameraToggleButton
+                open={cameraOn}
+                disabled={isSearching}
+                openLabel="Escanear QR"
+                closeLabel="Cerrar cámara"
+                onToggle={() => setCameraOn((on) => !on)}
+                className="border-line-strong text-ink hover:bg-surface inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border bg-white px-4 text-sm font-bold disabled:opacity-50"
+              />
+            </div>
           </form>
+
+          <QrCameraScanner
+            open={cameraOn}
+            onOpenChange={setCameraOn}
+            hideTrigger
+            autoCloseOnScan
+            onScan={handleQrScan}
+            errorMessage="No se pudo abrir la cámara. Revisa el permiso o busca por correo, celular o lector USB."
+          />
 
           {searchState.status === "error" && searchState.message && (
             <p

@@ -96,4 +96,56 @@ describe("takeVessel & releaseVessel", () => {
       at: FIXED_NOW,
     });
   });
+
+  it("bloquea con QUEUE_EXIT_REQUIRED al soltar o cambiar si la embarcación actual está en fila confirmada", async () => {
+    const OTHER_VESSEL_ID = "44444444-4444-4444-8444-444444444444";
+    const repo: DriverVesselUsageRepository = {
+      findCurrentActiveDeparture: vi.fn().mockResolvedValue({
+        id: "dep-1",
+        vesselId: VESSEL_ID,
+        status: "QUEUED",
+        arrivalConfirmedAt: FIXED_NOW,
+        originDockName: "Coatzacoalcos",
+      }),
+      useVesselInTx: vi.fn(),
+      releaseVesselInTx: vi.fn(),
+    };
+    const takeVessel = createUseVessel(repo, { now: () => FIXED_NOW });
+    const releaseVessel = createReleaseVessel(repo, { now: () => FIXED_NOW });
+
+    await expect(
+      takeVessel({ driverId: DRIVER_ID, vesselId: OTHER_VESSEL_ID }),
+    ).rejects.toMatchObject({
+      code: "QUEUE_EXIT_REQUIRED",
+      message: "Ya estás en la fila de Coatzacoalcos. Solicita al administrador salir de la fila.",
+    });
+    await expect(releaseVessel({ driverId: DRIVER_ID })).rejects.toMatchObject({
+      code: "QUEUE_EXIT_REQUIRED",
+      message: "Ya estás en la fila de Coatzacoalcos. Solicita al administrador salir de la fila.",
+    });
+    expect(repo.useVesselInTx).not.toHaveBeenCalled();
+    expect(repo.releaseVesselInTx).not.toHaveBeenCalled();
+  });
+
+  it("permite soltar o cambiar si la salida en fila aún no tiene llegada confirmada", async () => {
+    const repo: DriverVesselUsageRepository = {
+      findCurrentActiveDeparture: vi.fn().mockResolvedValue({
+        id: "dep-1",
+        vesselId: VESSEL_ID,
+        status: "QUEUED",
+        arrivalConfirmedAt: null,
+        originDockName: "Coatzacoalcos",
+      }),
+      useVesselInTx: vi.fn(),
+      releaseVesselInTx: vi.fn().mockResolvedValue({
+        vesselId: null,
+        previousVesselId: VESSEL_ID,
+        cancelledDepartureId: "dep-1",
+      }),
+    };
+    const releaseVessel = createReleaseVessel(repo, { now: () => FIXED_NOW });
+
+    const res = await releaseVessel({ driverId: DRIVER_ID });
+    expect(res.cancelledDepartureId).toBe("dep-1");
+  });
 });
