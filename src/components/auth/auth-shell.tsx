@@ -73,7 +73,7 @@ export function AuthShell({
           width={260}
           priority={isHero}
           decorative
-          className={isHero ? "h-auto w-56 md:w-80" : "h-auto w-40 md:w-72"}
+          className={isHero ? "h-auto w-40 md:w-72" : "h-auto w-28 md:w-60"}
         />
         {isHero ? (
           <h1 className="font-heading text-3xl font-bold tracking-tight text-white md:text-5xl">
