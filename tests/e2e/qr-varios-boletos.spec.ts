@@ -134,3 +134,65 @@ test("en Lancha permite volver a pasar el QR en la misma salida mostrando los bo
   await expect(confirmation2).toContainText("3 y 4");
   await expect(page.getByLabel("Lugares ocupados")).toHaveText("4/5");
 });
+
+// Transbordador: volver a pasar el QR con otro vehículo en la misma salida (ADR 0016).
+test("en Transbordador permite volver a pasar el QR con otro vehículo y rechaza repetir el mismo", async ({
+  page,
+}) => {
+  test.slow();
+  boardingScript("--ferry"); // E2E-T1 en Villa Allende + pasajero con $300 + auto y moto
+
+  await page.goto("/login");
+  await loginFromAuthorizedComputer(page, "admin.val@pasolanchas.test");
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/taquilla?tipo=transbordador");
+
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("0/40");
+
+  const qrField = page.getByRole("textbox", { name: /código qr/i });
+
+  // 1) Primer escaneo: auto E2E-AUTO1.
+  const qrAuto = boardingScript("--qr-only --vehicle=auto");
+  await qrField.fill(qrAuto);
+  await qrField.press("Enter");
+
+  const preview1 = page.getByRole("form", { name: "Vista previa del abordaje" });
+  await expect(preview1).toBeVisible();
+  await expect(preview1).toContainText("E2E-AUTO1");
+  await preview1.getByRole("button", { name: "Cobrar 1 boleto" }).click();
+
+  const confirmation1 = page.getByRole("status", { name: "Abordaje registrado" });
+  await expect(confirmation1).toContainText("Lugar 1");
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("1/40");
+
+  // 2) Segundo escaneo en la misma salida: moto E2E-MOTO1 (vehículo extra).
+  const qrMoto = boardingScript("--qr-only --unused-step --vehicle=moto");
+  await qrField.fill(qrMoto);
+  await qrField.press("Enter");
+
+  const preview2 = page.getByRole("form", { name: "Vista previa del abordaje" });
+  await expect(preview2).toBeVisible();
+  await expect(preview2).toContainText(
+    "Ya tiene 1 boleto en este transbordador (lugar 1). Puede comprar hasta 4 más.",
+  );
+  await expect(preview2).toContainText("Vehículo extra");
+  await expect(preview2).toContainText("E2E-MOTO1");
+  await expect(preview2).toContainText("Incluye el lugar del conductor y 1 espacio de");
+
+  await preview2.getByRole("button", { name: "Cobrar 1 boleto" }).click();
+
+  const confirmation2 = page.getByRole("status", { name: "Abordaje registrado" });
+  await expect(confirmation2).toContainText("Lugar 2");
+  await expect(confirmation2).toContainText("Vehículo · E2E-MOTO1");
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("2/40");
+
+  // 3) Tercer escaneo con el mismo auto → rechazado sin cobrar.
+  const qrAutoAgain = boardingScript("--qr-only --unused-step --vehicle=auto");
+  await qrField.fill(qrAutoAgain);
+  await qrField.press("Enter");
+
+  const alert = page.getByRole("alert", { name: "Escaneo rechazado" });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText("Ese vehículo ya va en este transbordador.");
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("2/40");
+});

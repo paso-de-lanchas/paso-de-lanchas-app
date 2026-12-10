@@ -2,6 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 // Pruebas de punta a punta (abren un navegador): `npm run test:e2e`.
 // La primera vez instala el navegador con: npx playwright install chromium
+const ABORDAJE_VILLA_ALLENDE =
+  /(taquilla|qr-varios-boletos|cancelar-boletos-pasajero|lista-pasajeros|ingresos-por-dia|reabrir-abordaje|caja)\.spec\.ts/;
+
 export default defineConfig({
   testDir: "tests/e2e",
   // Prepara las cuentas de prueba de contraseña en la base local (una vez por corrida).
@@ -26,7 +29,16 @@ export default defineConfig({
     {
       name: "celular",
       use: { ...devices["Pixel 7"] },
-      testIgnore: /flujo-completo|chofer-confirmaciones/,
+      testIgnore: [/flujo-completo|chofer-confirmaciones/, ABORDAJE_VILLA_ALLENDE],
+    },
+    // Estas pruebas comparten el pasajero de abordaje, la taquilla, la caja y la salida abordando de
+    // Villa Allende (una por muelle y tipo): en paralelo se borraban los datos entre sí. Corren una
+    // tras otra, al mismo tiempo que el resto de la suite.
+    {
+      name: "abordaje-va",
+      use: { ...devices["Pixel 7"] },
+      testMatch: ABORDAJE_VILLA_ALLENDE,
+      workers: 1,
     },
     // El recorrido completo (#71) y el flujo del chofer con confirmaciones usan el abordaje de
     // Coatzacoalcos y el mismo chofer de prueba: corren solos, uno tras otro, al final.

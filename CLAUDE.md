@@ -391,6 +391,12 @@ repositorio:
   mientras la salida está `BOARDING` y **sin reembolso** (aunque se haya pagado en efectivo; `refund_method = NONE`).
   `passengerCancellationPolicy` y `assessTicketOfficeCancellation` usan el tipo real de la salida; cancelar desde la
   app ahora libera también el espacio del vehículo. La lancha no cambia.
+- **Transbordador con otro vehículo (ADR 0016, 2026-12-10):** como en lancha, el pasajero vuelve a pasar su QR en el
+  transbordador que aborda hasta tener 5 boletos activos. Con otro de sus vehículos, el boleto nuevo va sin
+  `passenger_id` pero con `vehicle_id` (lugar del conductor + 1 espacio de vehículo + tarifa del vehículo); a pie, todos
+  son acompañantes `PEDESTRIAN`. Cada vehículo va una sola vez por salida (`VEHICLE_ALREADY_BOARDED` e índice único
+  parcial `boardings_one_active_per_vehicle`, migración `20261210150000_un_vehiculo_por_salida`). La taquilla muestra
+  «Vehículo extra» en la vista previa y en el boleto impreso.
 
 ## Stack (versiones instaladas)
 
@@ -574,6 +580,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-10 | Omar (con Claude y Antigravity) | Registro de devoluciones (ADR 0014): campos de devolución en `boardings` con `CHECK` y relleno del historial, `recordBoardingCancellation` en todos los caminos de cancelación, efectivo devuelto desde el turno de quien cancela, corte de caja y reportes (bruto, devoluciones por fecha de devolución, neto, CSV) y cancelación en taquilla con las reglas de la app (sin devolución con abordaje cerrado); pruebas de dominio, caso de uso, integración (`refunds-ledger.test.ts`) y E2E (`taquilla.spec.ts`) |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Ingreso por día con detalle de cada compra y recarga (superadmin todos los muelles; admin solo su muelle y área en `/admin/ingresos`), CSV por día y «lo más nuevo arriba» en las listas con fecha; pruebas de dominio, caso de uso, integración (`day-detail.test.ts`) y E2E (`ingresos-por-dia.spec.ts`) |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Cancelar en transbordador (ADR 0015): solo abordando y sin reembolso en la app y en taquilla, liberando lugar y espacio de vehículo; avisos «Cancelar sin reembolso» y «Sin devolución»; pruebas de dominio, caso de uso, integración (`cancelar-transbordador.test.ts`) y E2E (`cancelar-boletos-pasajero.spec.ts`) |
+| 2026-12-10 | Omar (con Claude y Antigravity) | Transbordador con otro vehículo (ADR 0016): volver a pasar el QR en la misma salida hasta 5 boletos, vehículo extra con lugar del conductor, espacio y su tarifa, cada vehículo una vez por salida (`boardings_one_active_per_vehicle`), «Vehículo extra» en taquilla; pruebas de caso de uso, integración (`transbordador-otro-vehiculo.test.ts`, incluye abordar otro transbordador con el primero en camino) y E2E (`qr-varios-boletos.spec.ts`) |
 
 ## Registro de errores y soluciones
 
@@ -645,6 +652,8 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-09 | Prueba de integración nueva fallaba al limpiar con `audit_logs es de solo inserción` | Borrar un usuario hace `SET NULL` en `audit_logs`, que la base no permite modificar | No borrar usuarios de prueba que tengan bitácora (correos únicos por prueba) |
 | 2026-12-09 | `prisma migrate status` decía que faltaba una migración tras renombrar su carpeta | Se renombró la carpeta después de aplicarla en local y `_prisma_migrations` guardaba el nombre viejo | `UPDATE _prisma_migrations SET migration_name = '<nuevo>'` con `npx prisma db execute --stdin` (solo en la base local) |
 | 2026-12-09 | E2E: `getByRole("button", { name: "Cerrar sesión" })` encontraba dos botones | El botón nuevo «Cerrar sesión en todos mis dispositivos» también contiene «Cerrar sesión» | Buscar con una expresión exacta (`/^(Salir \()?Cerrar sesión\)?$/`) o `exact: true` |
+| 2026-12-10 | Playwright: con 4 trabajadores fallaban pruebas distintas de taquilla, QR, caja y cancelación | Comparten el pasajero de abordaje, la caja y la salida abordando de Villa Allende (una por muelle y tipo): la preparación de una borraba los datos de otra | Proyecto `abordaje-va` con `workers: 1` en `playwright.config.ts` (corren una tras otra en paralelo con el resto); la preparación de cuentas borra los boletos que otra prueba dejó en `E2E-02` |
+| 2026-12-10 | CI: la prueba de integración de cancelar en transbordador fallaba al limpiar | Borraba el muelle (referenciado por la computadora autorizada, que no se borra por la bitácora) y la tarifa que creó, que otras pruebas en paralelo usaban | En la limpieza no borrar usuarios, computadoras, muelles ni tarifas compartidas |
 | 2026-12-10 | En `/admin/operacion`, la tarjeta de «asiento libre» salía dos veces (y React avisaba «Each child in a list should have a unique key») | Al integrar la parte 3, el bloque quedó copiado también dentro de la sección «Solicitudes recibidas» | Se quitó la copia; al resolver conflictos, buscar bloques repetidos (`grep -c "<lista>.map"`) |
 | 2026-12-10 | E2E: el clic en el enlace del día en Reportes nunca terminaba («waiting for element to be visible, enabled and stable») | Las tablas `sr-only` de las gráficas estiraban la página en celular (una `<table>` no respeta el ancho de 1 px de `sr-only`) y la página se desplazaba de lado a lado | Envolver la tabla en `<div className="sr-only">`; nunca poner `sr-only` directo en una `<table>` |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |

@@ -153,6 +153,10 @@ async function main() {
     },
   });
 
+  // Si otra prueba abordó en esta lancha mientras estaba abordando, sus boletos impiden borrar la salida.
+  await prisma.boarding.deleteMany({
+    where: { departure: { vesselId: e2eReopenVessel.id } },
+  });
   await prisma.departure.deleteMany({
     where: { vesselId: e2eReopenVessel.id },
   });

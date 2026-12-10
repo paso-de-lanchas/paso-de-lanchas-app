@@ -542,6 +542,13 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-10 — Transbordador con otro vehículo (ADR 0016)
+
+- El PO pidió que en el transbordador el pasajero pueda volver a pasar su QR con otro de sus vehículos, como en lancha
+  (hasta 5 boletos). Se confirmó que quien aborda con vehículo ocupa un lugar y un espacio y paga solo la tarifa del
+  vehículo; cada vehículo extra cuenta igual (su conductor). Un mismo vehículo no puede ir dos veces en la misma salida.
+- También se aseguró con una prueba que el pasajero puede abordar otro transbordador mientras el primero va en camino.
+
 ### 2026-12-10 — Cancelar en transbordador (ADR 0015)
 
 - El PO decidió que en el transbordador el pasajero puede cancelar desde la app como en lancha, pero solo mientras
