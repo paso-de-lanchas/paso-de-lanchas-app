@@ -75,7 +75,7 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
           status: "BOARDED",
           departure: {
             originDockId: dockId,
-            status: { in: ["BOARDING", "BOARDING_CLOSED"] },
+            status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED"] },
             ...(vesselKind ? { vesselKind } : {}),
           },
         },

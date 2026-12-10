@@ -4,6 +4,7 @@ import {
   computeAverageOccupancyPercent,
   computeDeltaPercent,
   computePeakHours,
+  computeReportRevenueBreakdown,
   formatHourRange,
   resolveMexicoDateRange,
 } from "./report-metrics";
@@ -88,5 +89,39 @@ describe("métricas de reportes", () => {
     expect(peaks[0].hour).toBe(8);
     expect(peaks[0].label).toBe("08:00 – 09:00");
     expect(peaks[1].hour).toBe(7);
+  });
+
+  it("calcula ingreso bruto, devoluciones y neto por método de pago", () => {
+    expect(
+      computeReportRevenueBreakdown({
+        balanceGrossCents: 10000,
+        cashGrossCents: 5000,
+        balanceRefundsCents: 1500,
+        cashRefundsCents: 1000,
+      }),
+    ).toEqual({
+      grossRevenueCents: 15000,
+      refundsCents: 2500,
+      netRevenueCents: 12500,
+      balanceNetCents: 8500,
+      cashNetCents: 4000,
+    });
+  });
+
+  it("permite ingreso neto negativo en un día con devoluciones mayores a las ventas", () => {
+    expect(
+      computeReportRevenueBreakdown({
+        balanceGrossCents: 0,
+        cashGrossCents: 0,
+        balanceRefundsCents: 0,
+        cashRefundsCents: 2000,
+      }),
+    ).toEqual({
+      grossRevenueCents: 0,
+      refundsCents: 2000,
+      netRevenueCents: -2000,
+      balanceNetCents: 0,
+      cashNetCents: -2000,
+    });
   });
 });

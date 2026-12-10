@@ -17,7 +17,7 @@ describe("createPrismaTicketOfficeQueries", () => {
           status: "BOARDED",
           departure: {
             originDockId: "dock-id",
-            status: { in: ["BOARDING", "BOARDING_CLOSED"] },
+            status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED"] },
           },
         },
         take: 100,

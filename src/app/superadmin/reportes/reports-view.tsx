@@ -85,8 +85,8 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
     { id: "vehiculos", label: "Vehículos en transbordador" },
   ];
 
-  // Datos para gráfica de ingresos por día
-  const maxDayRevenue = Math.max(1, ...report.byDay.map((d) => d.totalRevenueCents));
+  // Datos para gráfica de ingresos netos por día (si algún día tuvo más devoluciones que ventas, la barra queda en 0)
+  const maxDayRevenue = Math.max(1, ...report.byDay.map((d) => Math.max(0, d.totalRevenueCents)));
 
   // Datos para gráfica de pasajeros por hora (05:00 a 22:00 o horas con actividad)
   const visibleHours = report.byHour.filter(
@@ -94,31 +94,29 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
   );
   const maxHourPassengers = Math.max(1, ...visibleHours.map((h) => h.passengers));
 
-  // Datos para barras apiladas por forma de pago
-  const paymentTotal =
-    report.kpis.balanceRevenueCents +
-    report.kpis.cashTicketRevenueCents +
-    report.kpis.onlineTopUpCents;
+  // Datos para barras apiladas por forma de pago (montos no negativos para la proporción visual)
+  const positiveBalance = Math.max(0, report.kpis.balanceRevenueCents);
+  const positiveCash = Math.max(0, report.kpis.cashTicketRevenueCents);
+  const paymentTotal = positiveBalance + positiveCash + report.kpis.onlineTopUpCents;
   const paymentSegments = [
     {
-      label: "Saldo (QR)",
+      label: "Saldo (QR) neto",
       cents: report.kpis.balanceRevenueCents,
+      barCents: positiveBalance,
       color: "var(--brand)",
-      pct:
-        paymentTotal > 0 ? Math.round((report.kpis.balanceRevenueCents / paymentTotal) * 100) : 0,
+      pct: paymentTotal > 0 ? Math.round((positiveBalance / paymentTotal) * 100) : 0,
     },
     {
-      label: "Efectivo taquilla",
+      label: "Efectivo taquilla neto",
       cents: report.kpis.cashTicketRevenueCents,
+      barCents: positiveCash,
       color: "var(--brand-accent)",
-      pct:
-        paymentTotal > 0
-          ? Math.round((report.kpis.cashTicketRevenueCents / paymentTotal) * 100)
-          : 0,
+      pct: paymentTotal > 0 ? Math.round((positiveCash / paymentTotal) * 100) : 0,
     },
     {
       label: "Recargas en línea",
       cents: report.kpis.onlineTopUpCents,
+      barCents: report.kpis.onlineTopUpCents,
       color: "var(--sea)",
       pct: paymentTotal > 0 ? Math.round((report.kpis.onlineTopUpCents / paymentTotal) * 100) : 0,
     },
@@ -291,9 +289,13 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
 
         <div className="border-line flex flex-col justify-between gap-2 rounded-2xl border bg-white p-4 shadow-xs">
           <div>
-            <p className="text-ink-muted text-xs font-semibold">Ingresos por abordajes</p>
+            <p className="text-ink-muted text-xs font-semibold">Ingreso neto</p>
             <p className="font-heading text-ink mt-1 text-3xl font-bold tabular-nums">
               {formatPesos(report.kpis.revenueCents)}
+            </p>
+            <p className="text-ink-muted mt-0.5 text-xs tabular-nums">
+              Bruto {formatPesos(report.kpis.grossRevenueCents)} · Devoluciones −
+              {formatPesos(report.kpis.refundsCents)}
             </p>
             <p className="text-ink-muted mt-0.5 text-xs tabular-nums">
               Saldo {formatPesos(report.kpis.balanceRevenueCents)} · Efectivo{" "}
@@ -329,9 +331,24 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                 : "Sin cruces finalizados en el rango"}
             </p>
           </div>
-          <span className="text-ink-muted text-xs tabular-nums">
-            Reembolsos: {formatPesos(report.kpis.refundsCents)}
-          </span>
+          <div className="text-ink-muted space-y-0.5 text-xs tabular-nums">
+            <p>
+              Devoluciones:{" "}
+              <strong className="text-danger-ink">{formatPesos(report.kpis.refundsCents)}</strong>{" "}
+              (Saldo {formatPesos(report.kpis.balanceRefundsCents)} · Efectivo{" "}
+              {formatPesos(report.kpis.cashRefundsCents)})
+            </p>
+            {report.kpis.pendingCashRefundsCount > 0 && (
+              <p className="text-warning-ink font-semibold">
+                Pendientes de entregar en caja: {report.kpis.pendingCashRefundsCount} (
+                {formatPesos(report.kpis.pendingCashRefundsCents)})
+              </p>
+            )}
+            <p>
+              Cancelados sin devolución: {report.kpis.cancelledWithoutRefundCount} (
+              {formatPesos(report.kpis.cancelledWithoutRefundCents)})
+            </p>
+          </div>
         </div>
       </section>
 
@@ -340,8 +357,8 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
         {/* 1. Barras por día */}
         <section className="border-line flex flex-col gap-3 rounded-2xl border bg-white p-5 shadow-xs">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="font-heading text-ink text-lg font-bold">Ingresos por día</h2>
-            <span className="text-ink-muted text-xs">Saldo QR + Efectivo taquilla</span>
+            <h2 className="font-heading text-ink text-lg font-bold">Ingresos netos por día</h2>
+            <span className="text-ink-muted text-xs">Ventas menos devoluciones</span>
           </div>
 
           {report.byDay.length === 0 ? (
@@ -361,14 +378,15 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                     const barW = 32;
                     const gap = 24;
                     const x = 16 + idx * (barW + gap);
-                    const totalH = Math.max(
-                      4,
-                      Math.round((day.totalRevenueCents / maxDayRevenue) * 140),
-                    );
-                    const cashH =
-                      day.totalRevenueCents > 0
-                        ? Math.round((day.cashCents / day.totalRevenueCents) * totalH)
-                        : 0;
+                    const positiveNet = Math.max(0, day.totalRevenueCents);
+                    const totalH =
+                      positiveNet > 0
+                        ? Math.max(4, Math.round((positiveNet / maxDayRevenue) * 140))
+                        : 2;
+                    const posBalance = Math.max(0, day.balanceCents);
+                    const posCash = Math.max(0, day.cashCents);
+                    const posSum = posBalance + posCash;
+                    const cashH = posSum > 0 ? Math.round((posCash / posSum) * totalH) : 0;
                     const balanceH = Math.max(0, totalH - cashH);
                     const yTop = 165 - totalH;
                     return (
@@ -434,9 +452,11 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                 <thead>
                   <tr>
                     <th>Fecha</th>
-                    <th>Saldo QR</th>
-                    <th>Efectivo</th>
-                    <th>Total</th>
+                    <th>Saldo QR neto</th>
+                    <th>Efectivo neto</th>
+                    <th>Ingreso bruto</th>
+                    <th>Devoluciones</th>
+                    <th>Ingreso neto</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -445,6 +465,8 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                       <td>{d.dateKey}</td>
                       <td>{formatPesos(d.balanceCents)}</td>
                       <td>{formatPesos(d.cashCents)}</td>
+                      <td>{formatPesos(d.grossRevenueCents)}</td>
+                      <td>{formatPesos(d.refundsCents)}</td>
                       <td>{formatPesos(d.totalRevenueCents)}</td>
                     </tr>
                   ))}
@@ -579,7 +601,7 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
               (() => {
                 let offset = 0;
                 return paymentSegments.map((seg) => {
-                  const width = (seg.cents / paymentTotal) * 400;
+                  const width = (seg.barCents / paymentTotal) * 400;
                   const x = offset;
                   offset += width;
                   return (
@@ -611,19 +633,38 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
             ))}
           </dl>
 
-          <div className="border-line flex flex-wrap justify-between gap-2 border-t pt-3 text-xs">
-            <span className="text-ink-muted">
-              Recargas en efectivo en taquilla:{" "}
-              <strong className="text-ink tabular-nums">
-                {formatPesos(report.kpis.cashTopUpCents)}
-              </strong>
-            </span>
-            <span className="text-ink-muted">
-              Reembolsos / cancelaciones:{" "}
-              <strong className="text-danger-ink tabular-nums">
-                {formatPesos(report.kpis.refundsCents)}
-              </strong>
-            </span>
+          <div className="border-line flex flex-col gap-1.5 border-t pt-3 text-xs">
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="text-ink-muted">
+                Recargas en efectivo en taquilla:{" "}
+                <strong className="text-ink tabular-nums">
+                  {formatPesos(report.kpis.cashTopUpCents)}
+                </strong>
+              </span>
+              <span className="text-ink-muted">
+                Devoluciones totales:{" "}
+                <strong className="text-danger-ink tabular-nums">
+                  {formatPesos(report.kpis.refundsCents)}
+                </strong>{" "}
+                (Saldo {formatPesos(report.kpis.balanceRefundsCents)} · Efectivo{" "}
+                {formatPesos(report.kpis.cashRefundsCents)})
+              </span>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="text-ink-muted tabular-nums">
+                Cancelados sin devolución:{" "}
+                <strong className="text-ink">
+                  {report.kpis.cancelledWithoutRefundCount} (
+                  {formatPesos(report.kpis.cancelledWithoutRefundCents)})
+                </strong>
+              </span>
+              {report.kpis.pendingCashRefundsCount > 0 && (
+                <span className="text-warning-ink font-semibold tabular-nums">
+                  Efectivo pendiente de entregar: {report.kpis.pendingCashRefundsCount} (
+                  {formatPesos(report.kpis.pendingCashRefundsCents)})
+                </span>
+              )}
+            </div>
           </div>
         </section>
 
@@ -691,20 +732,22 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
 
         <ScrollTable label="Detalle del periodo">
           {tab === "ingresos" && (
-            <table className="w-full min-w-[600px] border-collapse text-sm">
+            <table className="w-full min-w-[720px] border-collapse text-sm">
               <thead>
                 <tr className="border-line text-ink-muted border-b text-left text-xs font-bold uppercase">
                   <th className="py-2 pr-3">Día</th>
-                  <th className="py-2 pr-3 text-right">Con saldo (QR)</th>
-                  <th className="py-2 pr-3 text-right">Efectivo taquilla</th>
+                  <th className="py-2 pr-3 text-right">Con saldo (neto)</th>
+                  <th className="py-2 pr-3 text-right">Efectivo (neto)</th>
+                  <th className="py-2 pr-3 text-right">Ingreso bruto</th>
+                  <th className="py-2 pr-3 text-right">Devoluciones</th>
                   <th className="py-2 pr-3 text-right">Recargas en línea</th>
-                  <th className="py-2 text-right">Total abordajes</th>
+                  <th className="py-2 text-right">Ingreso neto</th>
                 </tr>
               </thead>
               <tbody className="divide-line divide-y">
                 {report.byDay.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="text-ink-muted py-6 text-center">
+                    <td colSpan={7} className="text-ink-muted py-6 text-center">
                       Sin movimientos registrados en este periodo.
                     </td>
                   </tr>
@@ -717,6 +760,12 @@ export function ReportsView({ report }: { report: GeneratedReport }) {
                       </td>
                       <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
                         {formatPesos(d.cashCents)}
+                      </td>
+                      <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
+                        {formatPesos(d.grossRevenueCents)}
+                      </td>
+                      <td className="text-danger-ink py-2.5 pr-3 text-right tabular-nums">
+                        {d.refundsCents > 0 ? `−${formatPesos(d.refundsCents)}` : formatPesos(0)}
                       </td>
                       <td className="text-ink py-2.5 pr-3 text-right tabular-nums">
                         {formatPesos(d.onlineTopUpCents)}

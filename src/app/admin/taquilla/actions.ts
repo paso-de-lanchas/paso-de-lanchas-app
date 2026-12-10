@@ -20,6 +20,7 @@ import { assertCanOperateKind, type StaffArea } from "@/domain/auth/staff-area";
 import { BoardingError } from "@/domain/boarding/boarding";
 import type { VesselKind } from "@/domain/fleet/vessel";
 import { DomainError } from "@/domain/shared/domain-error";
+import { Money } from "@/domain/shared/money";
 import { uuidSchema } from "@/domain/shared/validators";
 import { prismaAuditLogger } from "@/infrastructure/audit/prisma-audit-logger";
 import { PrismaBoardingStore } from "@/infrastructure/boarding/prisma-boarding-store";
@@ -323,11 +324,19 @@ export async function cancelBoardingAction(
       });
       await pushPersonalNotifications(result.notifications);
     }
+    revalidatePath("/admin/taquilla");
+    revalidatePath("/admin/caja");
     revalidatePath("/pasajero/saldo");
+    const message =
+      result.refundMethod === "CASH"
+        ? `Abordaje cancelado. Se devolvieron ${Money.fromCents(result.refundedAmountCents).format()} en efectivo.`
+        : result.refundMethod === "BALANCE"
+          ? `Abordaje cancelado. Se reembolsaron ${Money.fromCents(result.refundedAmountCents).format()} al saldo del pasajero.`
+          : "Abordaje cancelado sin devolución (el abordaje ya cerró).";
     return {
       status: "success",
       boardingId: result.boardingId,
-      message: "Abordaje cancelado y devolución registrada.",
+      message,
     };
   } catch (error) {
     if (error instanceof InputError || error instanceof DomainError) {

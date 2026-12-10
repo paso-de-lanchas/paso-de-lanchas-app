@@ -195,6 +195,24 @@ export function buildBoardingCancelledRefundNotification(params: {
   };
 }
 
+/** Construye la notificación de boleto cancelado en taquilla sin reembolso (abordaje cerrado). */
+export function buildBoardingCancelledNoRefundNotification(params: {
+  reason?: string | null;
+}): NotificationDraft {
+  const trimmedReason = params.reason?.trim();
+  const normalizedReason = trimmedReason
+    ? trimmedReason.endsWith(".")
+      ? trimmedReason
+      : `${trimmedReason}.`
+    : "";
+  const reasonText = normalizedReason ? ` Motivo: ${normalizedReason}` : "";
+  return {
+    type: NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND,
+    title: "Boleto cancelado",
+    body: `Tu boleto fue cancelado en taquilla. No hubo reembolso porque el abordaje ya estaba cerrado.${reasonText}`,
+  };
+}
+
 /** Construye la notificación cuando el pasajero cancela uno o varios boletos desde la app. */
 export function buildPassengerTicketsCancelledNotification(params: {
   count: number;

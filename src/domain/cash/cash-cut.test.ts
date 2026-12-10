@@ -23,6 +23,16 @@ describe("computeCashCut", () => {
       ),
     ).toBe(true);
   });
+
+  it("descuenta devoluciones en efectivo entregadas en el turno aunque la venta fuera de otro turno", () => {
+    const cut = computeCashCut({
+      cashTopUps: { count: 1, amount: Money.fromPesos("50.00") },
+      ticketSales: { count: 0, amount: Money.zero() },
+      cashRefunds: { count: 2, amount: Money.fromPesos("20.00") },
+    });
+    expect(cut.cashRefunds.count).toBe(2);
+    expect(cut.total.toDecimalString()).toBe("30.00");
+  });
 });
 
 describe("mexicoDayRange", () => {

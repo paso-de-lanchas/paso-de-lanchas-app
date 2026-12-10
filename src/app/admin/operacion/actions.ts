@@ -363,6 +363,7 @@ export async function confirmQueueExitAction(
       departureId: parsed.departureId,
       actorUserId: user.id,
       actorDockId: post.dockId,
+      actorDeviceId: post.deviceId,
     });
     if (result.notifications.length > 0) {
       const pushPersonalNotifications = createPushPersonalNotifications({
@@ -726,6 +727,7 @@ export async function reportIncidentAction(
       action: parsed.action,
       actorUserId: user.id,
       actorDockId: post.dockId,
+      actorDeviceId: post.deviceId,
     });
     if (res.notifications.length > 0) {
       const pushPersonalNotifications = createPushPersonalNotifications({

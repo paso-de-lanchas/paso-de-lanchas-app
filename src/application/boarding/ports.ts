@@ -240,6 +240,7 @@ export interface BoardingCancellationStore<Tx = unknown> {
       adminId: string;
       deviceId: string;
       reason: string;
+      refund: boolean;
       at: Date;
       notificationDraft?: NotificationDraft | null;
     },

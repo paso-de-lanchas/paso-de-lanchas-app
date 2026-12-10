@@ -38,30 +38,35 @@ const shiftSelect = {
 /**
  * Movimientos en efectivo del turno, siempre calculados con la base:
  * - recargas: `wallet_transactions` TOPUP_CASH del turno;
- * - boletos: abordajes de ventas en efectivo del turno (cualquier estado);
- * - devoluciones: de esos boletos, los cancelados (se devolvió el efectivo).
+ * - boletos: abordajes de ventas en efectivo del turno (cualquier estado, incluidas canceladas);
+ * - devoluciones: boletos con `refund_method = 'CASH'` y `refund_cash_shift_id = shiftId`
+ *   (salen de la caja del admin que entregó el efectivo, no de la del que vendió).
  */
 async function movementsOf(db: Db, shiftId: string): Promise<CashCutMovements> {
-  const [topUps] = await db.$queryRaw<Array<{ n: bigint; total: string }>>`
-    SELECT count(*) AS n, coalesce(sum(amount), 0)::text AS total
-    FROM wallet_transactions
-    WHERE cash_shift_id = ${shiftId}::uuid AND type = 'TOPUP_CASH'`;
-  const [tickets] = await db.$queryRaw<
-    Array<{ n: bigint; total: string; refunds_n: bigint; refunds_total: string }>
-  >`
-    SELECT count(*) AS n,
-           coalesce(sum(b.amount_charged), 0)::text AS total,
-           count(*) FILTER (WHERE b.status = 'CANCELLED') AS refunds_n,
-           coalesce(sum(b.amount_charged) FILTER (WHERE b.status = 'CANCELLED'), 0)::text AS refunds_total
-    FROM boardings b
-    JOIN sales s ON s.id = b.sale_id
-    WHERE s.cash_shift_id = ${shiftId}::uuid AND s.payment_method = 'CASH'`;
+  const [[topUps], [tickets], [refunds]] = await Promise.all([
+    db.$queryRaw<Array<{ n: bigint; total: string }>>`
+      SELECT count(*) AS n, coalesce(sum(amount), 0)::text AS total
+      FROM wallet_transactions
+      WHERE cash_shift_id = ${shiftId}::uuid AND type = 'TOPUP_CASH'`,
+    db.$queryRaw<Array<{ n: bigint; total: string }>>`
+      SELECT count(*) AS n,
+             coalesce(sum(b.amount_charged), 0)::text AS total
+      FROM boardings b
+      JOIN sales s ON s.id = b.sale_id
+      WHERE s.cash_shift_id = ${shiftId}::uuid AND s.payment_method = 'CASH'`,
+    db.$queryRaw<Array<{ n: bigint; total: string }>>`
+      SELECT count(*) AS n,
+             coalesce(sum(b.refunded_amount), 0)::text AS total
+      FROM boardings b
+      WHERE b.refund_method = 'CASH'
+        AND b.refund_cash_shift_id = ${shiftId}::uuid`,
+  ]);
   return {
     cashTopUps: { count: Number(topUps.n), amount: Money.fromPesos(topUps.total) },
     ticketSales: { count: Number(tickets.n), amount: Money.fromPesos(tickets.total) },
     cashRefunds: {
-      count: Number(tickets.refunds_n),
-      amount: Money.fromPesos(tickets.refunds_total),
+      count: Number(refunds.n),
+      amount: Money.fromPesos(refunds.total),
     },
   };
 }
@@ -91,7 +96,7 @@ async function balanceSalesOf(
 
 /** Lista reciente de movimientos en efectivo del turno (recargas + boletos + devoluciones). */
 async function recentMovementsOf(db: Db, shiftId: string): Promise<CashShiftMovementItem[]> {
-  const [topUps, tickets] = await Promise.all([
+  const [topUps, tickets, refunds] = await Promise.all([
     db.walletTransaction.findMany({
       where: { cashShiftId: shiftId, type: "TOPUP_CASH" },
       orderBy: { createdAt: "desc" },
@@ -112,7 +117,19 @@ async function recentMovementsOf(db: Db, shiftId: string): Promise<CashShiftMove
         ticketCode: true,
         fareCategory: true,
         amountCharged: true,
-        status: true,
+        createdAt: true,
+      },
+    }),
+    db.boarding.findMany({
+      where: { refundMethod: "CASH", refundCashShiftId: shiftId },
+      orderBy: { cancelledAt: "desc" },
+      take: 25,
+      select: {
+        id: true,
+        ticketCode: true,
+        fareCategory: true,
+        refundedAmount: true,
+        cancelledAt: true,
         createdAt: true,
       },
     }),
@@ -129,15 +146,21 @@ async function recentMovementsOf(db: Db, shiftId: string): Promise<CashShiftMove
     })),
     ...tickets.map((b) => ({
       id: b.id,
-      kind: b.status === "CANCELLED" ? ("CASH_REFUND" as const) : ("TICKET_SALE" as const),
+      kind: "TICKET_SALE" as const,
       passengerLabel:
         b.fareCategory === "GENERAL" ? "Sin cuenta (boleto)" : `Sin cuenta (${b.fareCategory})`,
       folio: b.ticketCode ?? `BOL-${b.id.slice(0, 6).toUpperCase()}`,
-      amountCents:
-        b.status === "CANCELLED"
-          ? -Money.fromPesos(b.amountCharged).cents
-          : Money.fromPesos(b.amountCharged).cents,
+      amountCents: Money.fromPesos(b.amountCharged).cents,
       createdAt: b.createdAt,
+    })),
+    ...refunds.map((b) => ({
+      id: `refund-${b.id}`,
+      kind: "CASH_REFUND" as const,
+      passengerLabel:
+        b.fareCategory === "GENERAL" ? "Sin cuenta (boleto)" : `Sin cuenta (${b.fareCategory})`,
+      folio: b.ticketCode ?? `BOL-${b.id.slice(0, 6).toUpperCase()}`,
+      amountCents: -Money.fromPesos(b.refundedAmount ?? "0").cents,
+      createdAt: b.cancelledAt ?? b.createdAt,
     })),
   ];
 
@@ -273,10 +296,18 @@ export class PrismaCashShiftRepository implements CashShiftRepository, DayDashbo
         (SELECT count(*) FROM boardings b JOIN departures dep ON dep.id = b.departure_id
           WHERE dep.origin_dock_id = d.id AND b.status = 'BOARDED'
             AND b.created_at >= ${from} AND b.created_at < ${toExclusive}) AS passengers,
-        (SELECT coalesce(sum(b.amount_charged), 0)::text FROM boardings b
-          JOIN departures dep ON dep.id = b.departure_id
-          WHERE dep.origin_dock_id = d.id AND b.status = 'BOARDED'
-            AND b.created_at >= ${from} AND b.created_at < ${toExclusive}) AS revenue,
+        (
+          (SELECT coalesce(sum(b.amount_charged), 0) FROM boardings b
+            JOIN departures dep ON dep.id = b.departure_id
+            WHERE dep.origin_dock_id = d.id AND b.status <> 'REASSIGNED'
+              AND b.created_at >= ${from} AND b.created_at < ${toExclusive})
+          -
+          (SELECT coalesce(sum(b.refunded_amount), 0) FROM boardings b
+            JOIN departures dep ON dep.id = b.departure_id
+            WHERE dep.origin_dock_id = d.id AND b.status = 'CANCELLED'
+              AND b.refund_method IN ('BALANCE', 'CASH')
+              AND b.cancelled_at >= ${from} AND b.cancelled_at < ${toExclusive})
+        )::text AS revenue,
         (SELECT count(*) FROM departures dep
           WHERE dep.origin_dock_id = d.id
             AND dep.departed_at >= ${from} AND dep.departed_at < ${toExclusive}) AS trips

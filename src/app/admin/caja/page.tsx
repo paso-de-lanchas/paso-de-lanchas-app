@@ -330,8 +330,8 @@ async function CashDeskContent() {
           </table>
         </div>
         <p className="text-ink-muted text-xs">
-          Pasajeros e ingresos: abordajes vigentes del día por muelle de salida. Viajes: salidas que
-          iniciaron el día.
+          Pasajeros: abordajes vigentes del día. Ingresos: ingreso neto del día (ventas menos
+          devoluciones) por muelle de salida. Viajes: salidas que iniciaron el día.
         </p>
       </section>
     </div>

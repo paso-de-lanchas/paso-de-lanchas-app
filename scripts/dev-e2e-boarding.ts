@@ -134,15 +134,21 @@ async function prepare(options: { overflow?: boolean } = {}): Promise<string> {
     select: { id: true },
   });
   const staleIds = stale.map((d) => d.id);
+  const now = new Date();
   await prisma.boarding.updateMany({
     where: { departureId: { in: staleIds }, status: "BOARDED" },
-    data: { status: "CANCELLED", cancelReason: "Limpieza de pruebas de navegador" },
+    data: {
+      status: "CANCELLED",
+      cancelReason: "Limpieza de pruebas de navegador",
+      cancelledAt: now,
+      refundMethod: "NONE",
+      refundedAmount: "0.00",
+    },
   });
   await prisma.departure.updateMany({
     where: { id: { in: staleIds }, status: { not: "CANCELLED" } },
     data: { status: "CANCELLED", cancelReason: "Limpieza de pruebas de navegador" },
   });
-  const now = new Date();
   await prisma.departure.create({
     data: {
       vesselId: vessel.id,

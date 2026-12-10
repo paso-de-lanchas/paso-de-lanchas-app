@@ -2,8 +2,13 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { DomainError } from "@/domain/shared/domain-error";
 import { Money } from "@/domain/shared/money";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
+import type { MarkBoardingCancelledParams } from "@/application/departures/refund-boarding";
 import type { AuditEntry } from "@/application/shared/ports";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
+import {
+  recordBoardingCancellation,
+  resolveRefundCashShiftInTx,
+} from "@/infrastructure/boarding/record-boarding-cancellation";
 import { createNotificationIfEnabledInTx } from "@/infrastructure/notifications/prisma-notification-repository";
 import { closeActiveOverridesInTx } from "@/infrastructure/schedule/apply-service-override";
 import { DEFAULT_MAX_BOARDING_MINUTES } from "@/domain/schedule/boarding-timeout";
@@ -220,16 +225,35 @@ export class PrismaScheduleIncidentRepository implements ScheduleRepository, Inc
 
       markBoardingCancelledByIncident: async (
         tx: unknown,
-        params: { boardingId: string; cancelReason: string },
+        params: MarkBoardingCancelledParams,
       ): Promise<void> => {
         const client = asTx(tx, this.prisma);
-        await client.boarding.update({
-          where: { id: params.boardingId },
-          data: {
-            status: "CANCELLED",
+        const cancelledAt = params.cancelledAt ?? new Date();
+        const cancelledById = params.cancelledById || null;
+        const refundMethod = params.refundMethod ?? "NONE";
+        const refundedAmount =
+          refundMethod === "NONE" ? Money.zero() : Money.fromPesos(params.refundedAmount ?? "0.00");
+        const refundCashShiftId =
+          refundMethod === "CASH"
+            ? await resolveRefundCashShiftInTx(client, {
+                actorUserId: cancelledById,
+                actorDeviceId: params.actorDeviceId ?? null,
+                at: cancelledAt,
+              })
+            : null;
+        await recordBoardingCancellation(
+          client,
+          {
+            boardingId: params.boardingId,
             cancelReason: params.cancelReason,
+            cancelledAt,
+            cancelledById,
+            refundMethod,
+            refundedAmount,
+            refundCashShiftId,
           },
-        });
+          { requireBoarded: false },
+        );
       },
 
       enqueuePriorityWaitlist: async (

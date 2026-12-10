@@ -1,3 +1,4 @@
+import type { MarkBoardingCancelledParams } from "@/application/departures/refund-boarding";
 import type { DepartureStatus } from "@/domain/departures/departure-state";
 import type { AuditEntry } from "@/application/shared/ports";
 
@@ -61,10 +62,7 @@ export interface IncidentUnitOfWork {
   ): Promise<void>;
   listBoardingsForIncident(tx: unknown, departureId: string): Promise<IncidentBoardingItem[]>;
   markBoardingReassigned(tx: unknown, params: { boardingId: string }): Promise<void>;
-  markBoardingCancelledByIncident(
-    tx: unknown,
-    params: { boardingId: string; cancelReason: string },
-  ): Promise<void>;
+  markBoardingCancelledByIncident(tx: unknown, params: MarkBoardingCancelledParams): Promise<void>;
   enqueuePriorityWaitlist(
     tx: unknown,
     params: {

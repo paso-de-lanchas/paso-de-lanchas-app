@@ -9,6 +9,7 @@ import type {
 } from "@/application/reports/ports";
 import {
   computeAverageOccupancyPercent,
+  computeReportRevenueBreakdown,
   formatHourRange,
   type HourlyBucket,
 } from "@/domain/reports/report-metrics";
@@ -61,19 +62,19 @@ export class PrismaReportRepository implements ReportRepository {
         Array<{
           passengers: bigint;
           vehicles: bigint;
-          balance_total: string;
-          cash_total: string;
+          balance_gross: string;
+          cash_gross: string;
         }>
       >`
         SELECT
-          count(*) AS passengers,
-          count(*) FILTER (WHERE b.vehicle_id IS NOT NULL) AS vehicles,
-          coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'BALANCE'), 0)::text AS balance_total,
-          coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'CASH'), 0)::text AS cash_total
+          count(*) FILTER (WHERE b.status = 'BOARDED') AS passengers,
+          count(*) FILTER (WHERE b.status = 'BOARDED' AND b.vehicle_id IS NOT NULL) AS vehicles,
+          coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'BALANCE'), 0)::text AS balance_gross,
+          coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'CASH'), 0)::text AS cash_gross
         FROM boardings b
         JOIN sales s ON s.id = b.sale_id
         JOIN departures dep ON dep.id = b.departure_id
-        WHERE b.status = 'BOARDED'
+        WHERE b.status <> 'REASSIGNED'
           AND b.created_at >= ${from}
           AND b.created_at < ${toExclusive}
           ${dockFilterDep}
@@ -115,28 +116,49 @@ export class PrismaReportRepository implements ReportRepository {
           AND wt.created_at >= ${from}
           AND wt.created_at < ${toExclusive}
       `,
-      this.db.$queryRaw<Array<{ total: string }>>`
-        SELECT coalesce(sum(b.amount_charged), 0)::text AS total
+      this.db.$queryRaw<
+        Array<{
+          balance_refunds: string;
+          cash_refunds: string;
+          pending_cash_n: bigint;
+          pending_cash_total: string;
+          no_refund_n: bigint;
+          no_refund_total: string;
+        }>
+      >`
+        SELECT
+          coalesce(sum(b.refunded_amount) FILTER (WHERE b.refund_method = 'BALANCE'), 0)::text AS balance_refunds,
+          coalesce(sum(b.refunded_amount) FILTER (WHERE b.refund_method = 'CASH'), 0)::text AS cash_refunds,
+          count(*) FILTER (WHERE b.refund_method = 'CASH' AND b.refund_cash_shift_id IS NULL) AS pending_cash_n,
+          coalesce(sum(b.refunded_amount) FILTER (WHERE b.refund_method = 'CASH' AND b.refund_cash_shift_id IS NULL), 0)::text AS pending_cash_total,
+          count(*) FILTER (WHERE b.refund_method = 'NONE') AS no_refund_n,
+          coalesce(sum(b.amount_charged) FILTER (WHERE b.refund_method = 'NONE'), 0)::text AS no_refund_total
         FROM boardings b
         JOIN departures dep ON dep.id = b.departure_id
         WHERE b.status = 'CANCELLED'
-          AND b.created_at >= ${from}
-          AND b.created_at < ${toExclusive}
+          AND b.cancelled_at >= ${from}
+          AND b.cancelled_at < ${toExclusive}
           ${dockFilterDep}
       `,
     ]);
 
     const b = boardingAgg[0];
     const t = tripAgg[0];
+    const r = refundAgg[0];
 
     return {
       passengers: Number(b?.passengers ?? 0),
       vehicles: Number(b?.vehicles ?? 0),
-      balanceRevenueCents: Money.fromPesos(b?.balance_total ?? "0").cents,
-      cashTicketRevenueCents: Money.fromPesos(b?.cash_total ?? "0").cents,
+      balanceGrossRevenueCents: Money.fromPesos(b?.balance_gross ?? "0").cents,
+      cashTicketGrossRevenueCents: Money.fromPesos(b?.cash_gross ?? "0").cents,
+      balanceRefundsCents: Money.fromPesos(r?.balance_refunds ?? "0").cents,
+      cashRefundsCents: Money.fromPesos(r?.cash_refunds ?? "0").cents,
+      pendingCashRefundsCount: Number(r?.pending_cash_n ?? 0),
+      pendingCashRefundsCents: Money.fromPesos(r?.pending_cash_total ?? "0").cents,
+      cancelledWithoutRefundCount: Number(r?.no_refund_n ?? 0),
+      cancelledWithoutRefundCents: Money.fromPesos(r?.no_refund_total ?? "0").cents,
       onlineTopUpCents: Money.fromPesos(onlineTopUpAgg[0]?.total ?? "0").cents,
       cashTopUpCents: Money.fromPesos(cashTopUpAgg[0]?.total ?? "0").cents,
-      refundsCents: Money.fromPesos(refundAgg[0]?.total ?? "0").cents,
       tripsCompleted: Number(t?.completed ?? 0),
       tripsCancelled: Number(t?.cancelled ?? 0),
       totalOccupiedSeats: Number(t?.occupied_sum ?? 0),
@@ -163,6 +185,7 @@ export class PrismaReportRepository implements ReportRepository {
       categoryRows,
       vehicleRows,
       dayBoardingRows,
+      dayRefundRows,
       dayTripRows,
       dayOnlineRows,
       hourRows,
@@ -201,20 +224,40 @@ export class PrismaReportRepository implements ReportRepository {
         Array<{
           date_key: string;
           passengers: bigint;
-          balance_total: string;
-          cash_total: string;
+          balance_gross: string;
+          cash_gross: string;
         }>
       >`
         SELECT to_char(b.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS date_key,
-               count(*) AS passengers,
-               coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'BALANCE'), 0)::text AS balance_total,
-               coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'CASH'), 0)::text AS cash_total
+               count(*) FILTER (WHERE b.status = 'BOARDED') AS passengers,
+               coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'BALANCE'), 0)::text AS balance_gross,
+               coalesce(sum(b.amount_charged) FILTER (WHERE s.payment_method = 'CASH'), 0)::text AS cash_gross
         FROM boardings b
         JOIN sales s ON s.id = b.sale_id
         JOIN departures dep ON dep.id = b.departure_id
-        WHERE b.status = 'BOARDED'
+        WHERE b.status <> 'REASSIGNED'
           AND b.created_at >= ${from}
           AND b.created_at < ${toExclusive}
+          ${dockFilterDep}
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `,
+      this.db.$queryRaw<
+        Array<{
+          date_key: string;
+          balance_refunds: string;
+          cash_refunds: string;
+        }>
+      >`
+        SELECT to_char(b.cancelled_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS date_key,
+               coalesce(sum(b.refunded_amount) FILTER (WHERE b.refund_method = 'BALANCE'), 0)::text AS balance_refunds,
+               coalesce(sum(b.refunded_amount) FILTER (WHERE b.refund_method = 'CASH'), 0)::text AS cash_refunds
+        FROM boardings b
+        JOIN departures dep ON dep.id = b.departure_id
+        WHERE b.status = 'CANCELLED'
+          AND b.refund_method IN ('BALANCE', 'CASH')
+          AND b.cancelled_at >= ${from}
+          AND b.cancelled_at < ${toExclusive}
           ${dockFilterDep}
         GROUP BY 1
         ORDER BY 1 ASC
@@ -273,10 +316,18 @@ export class PrismaReportRepository implements ReportRepository {
                (SELECT count(*) FROM departures dep
                  WHERE dep.origin_dock_id = d.id AND dep.status IN ('IN_TRANSIT', 'FINISHED')
                    AND dep.created_at >= ${from} AND dep.created_at < ${toExclusive}) AS trips,
-               (SELECT coalesce(sum(b.amount_charged), 0)::text FROM boardings b
-                 JOIN departures dep ON dep.id = b.departure_id
-                 WHERE dep.origin_dock_id = d.id AND b.status = 'BOARDED'
-                   AND b.created_at >= ${from} AND b.created_at < ${toExclusive}) AS revenue
+               (
+                 (SELECT coalesce(sum(b.amount_charged), 0) FROM boardings b
+                   JOIN departures dep ON dep.id = b.departure_id
+                   WHERE dep.origin_dock_id = d.id AND b.status <> 'REASSIGNED'
+                     AND b.created_at >= ${from} AND b.created_at < ${toExclusive})
+                 -
+                 (SELECT coalesce(sum(b.refunded_amount), 0) FROM boardings b
+                   JOIN departures dep ON dep.id = b.departure_id
+                   WHERE dep.origin_dock_id = d.id AND b.status = 'CANCELLED'
+                     AND b.refund_method IN ('BALANCE', 'CASH')
+                     AND b.cancelled_at >= ${from} AND b.cancelled_at < ${toExclusive})
+               )::text AS revenue
         FROM docks d
         ${dockFilterDocks}
         ORDER BY d.name ASC
@@ -300,8 +351,10 @@ export class PrismaReportRepository implements ReportRepository {
       string,
       {
         passengers: number;
-        balanceCents: number;
-        cashCents: number;
+        balanceGrossCents: number;
+        cashGrossCents: number;
+        balanceRefundsCents: number;
+        cashRefundsCents: number;
         onlineTopUpCents: number;
         trips: number;
         cancelledTrips: number;
@@ -315,8 +368,10 @@ export class PrismaReportRepository implements ReportRepository {
       if (!entry) {
         entry = {
           passengers: 0,
-          balanceCents: 0,
-          cashCents: 0,
+          balanceGrossCents: 0,
+          cashGrossCents: 0,
+          balanceRefundsCents: 0,
+          cashRefundsCents: 0,
           onlineTopUpCents: 0,
           trips: 0,
           cancelledTrips: 0,
@@ -331,8 +386,13 @@ export class PrismaReportRepository implements ReportRepository {
     for (const row of dayBoardingRows) {
       const entry = ensureDay(row.date_key);
       entry.passengers = Number(row.passengers);
-      entry.balanceCents = Money.fromPesos(row.balance_total).cents;
-      entry.cashCents = Money.fromPesos(row.cash_total).cents;
+      entry.balanceGrossCents = Money.fromPesos(row.balance_gross).cents;
+      entry.cashGrossCents = Money.fromPesos(row.cash_gross).cents;
+    }
+    for (const row of dayRefundRows) {
+      const entry = ensureDay(row.date_key);
+      entry.balanceRefundsCents = Money.fromPesos(row.balance_refunds).cents;
+      entry.cashRefundsCents = Money.fromPesos(row.cash_refunds).cents;
     }
     for (const row of dayTripRows) {
       const entry = ensureDay(row.date_key);
@@ -348,18 +408,30 @@ export class PrismaReportRepository implements ReportRepository {
 
     const byDay: ReportDayRow[] = Array.from(dayMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([dateKey, d]) => ({
-        dateKey,
-        label: formatDayLabel(dateKey),
-        passengers: d.passengers,
-        balanceCents: d.balanceCents,
-        cashCents: d.cashCents,
-        onlineTopUpCents: d.onlineTopUpCents,
-        totalRevenueCents: d.balanceCents + d.cashCents,
-        trips: d.trips,
-        cancelledTrips: d.cancelledTrips,
-        avgOccupancyPct: computeAverageOccupancyPercent(d.occupied, d.capacity),
-      }));
+      .map(([dateKey, d]) => {
+        const rev = computeReportRevenueBreakdown({
+          balanceGrossCents: d.balanceGrossCents,
+          cashGrossCents: d.cashGrossCents,
+          balanceRefundsCents: d.balanceRefundsCents,
+          cashRefundsCents: d.cashRefundsCents,
+        });
+        return {
+          dateKey,
+          label: formatDayLabel(dateKey),
+          passengers: d.passengers,
+          balanceCents: rev.balanceNetCents,
+          cashCents: rev.cashNetCents,
+          grossRevenueCents: rev.grossRevenueCents,
+          refundsCents: rev.refundsCents,
+          balanceRefundsCents: d.balanceRefundsCents,
+          cashRefundsCents: d.cashRefundsCents,
+          onlineTopUpCents: d.onlineTopUpCents,
+          totalRevenueCents: rev.netRevenueCents,
+          trips: d.trips,
+          cancelledTrips: d.cancelledTrips,
+          avgOccupancyPct: computeAverageOccupancyPercent(d.occupied, d.capacity),
+        };
+      });
 
     const hourMap = new Map(hourRows.map((h) => [h.hour, h]));
     const byHour: HourlyBucket[] = Array.from({ length: 24 }, (_, hour) => {

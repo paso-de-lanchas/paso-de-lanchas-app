@@ -115,13 +115,66 @@ test("vender 2 boletos, cancelar 1: mensaje y comprobante", async ({ page }) => 
 
   await review.getByRole("button", { name: "Confirmar compra" }).click();
   await expect(page.getByLabel("Lugares ocupados")).toHaveText("2/5");
+  await expect(page.getByText("Se devolverán $10.00 en efectivo").first()).toBeVisible();
   await page.getByText("Cancelar este abordaje").last().click();
   const motivo = page.getByRole("textbox", { name: /Motivo obligatorio/i });
   await motivo.last().fill("Error de captura");
   await page.getByRole("button", { name: "Cancelar abordaje" }).last().click();
-  await expect(page.getByText("Abordaje cancelado y devolución registrada.")).toBeVisible();
+
+  const confirmDialog = page.getByRole("dialog", { name: "¿Confirmar cancelación del abordaje?" });
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText("Se devolverán $10.00 en efectivo");
+  await confirmDialog.getByRole("button", { name: "Confirmar cancelación" }).click();
+
+  await expect(
+    page.getByText("Abordaje cancelado. Se devolvieron $10.00 en efectivo."),
+  ).toBeVisible();
   await expect(page.getByText("(Cancelado)")).toHaveCount(1);
   await expect(page.getByLabel("Lugares ocupados")).toHaveText("1/5");
+});
+
+test("cancelar en taquilla con abordaje cerrado avisa y cancela sin devolución", async ({
+  page,
+}) => {
+  test.slow();
+  boardingScript(); // salida abordando de pruebas en Villa Allende
+  await page.goto("/login");
+  await loginFromAuthorizedComputer(page, "admin.val@pasolanchas.test");
+  await expect(page).toHaveURL(/\/admin/);
+
+  // Vende 1 boleto en efectivo.
+  await page.goto("/admin/taquilla");
+  await page.getByRole("button", { name: /Revisar compra \(1 boleto\)/i }).click();
+  await page
+    .getByRole("region", { name: "Confirma la compra" })
+    .getByRole("button", { name: "Confirmar compra" })
+    .click();
+  await expect(page.getByLabel("Lugares ocupados")).toHaveText("1/5");
+
+  // Cierra el abordaje desde Operación del muelle.
+  await page.goto("/admin/operacion");
+  await page
+    .getByRole("button", { name: /Cerrar abordaje/i })
+    .first()
+    .click();
+  await expect(page.getByText(/Abordaje cerrado/i).first()).toBeVisible();
+
+  // Regresa a Taquilla: el boleto sigue cancelable, pero sin devolución.
+  await page.goto("/admin/taquilla");
+  await expect(page.getByText("Sin devolución: el abordaje ya cerró").first()).toBeVisible();
+  await page.getByText("Cancelar este abordaje").first().click();
+  const motivo = page.getByRole("textbox", { name: /Motivo obligatorio/i });
+  await motivo.first().fill("El pasajero decidió bajarse");
+  await page.getByRole("button", { name: "Cancelar abordaje" }).first().click();
+
+  const confirmDialog = page.getByRole("dialog", { name: "¿Confirmar cancelación del abordaje?" });
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText("Sin devolución: el abordaje ya cerró");
+  await confirmDialog.getByRole("button", { name: "Confirmar cancelación" }).click();
+
+  await expect(
+    page.getByText("Abordaje cancelado sin devolución (el abordaje ya cerró)."),
+  ).toBeVisible();
 });
 
 test("venta en efectivo: Corregir conserva contadores, actualiza la segunda vista previa y no cobra antes de confirmar", async ({

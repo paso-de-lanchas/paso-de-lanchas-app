@@ -1,6 +1,10 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { AuditEntry } from "@/application/shared/ports";
 import { auditLogData } from "@/infrastructure/audit/prisma-audit-logger";
+import {
+  recordBoardingCancellation,
+  resolveRefundCashShiftInTx,
+} from "@/infrastructure/boarding/record-boarding-cancellation";
 import { createNotificationIfEnabledInTx } from "@/infrastructure/notifications/prisma-notification-repository";
 import { DomainError } from "@/domain/shared/domain-error";
 import { maskPhone } from "@/domain/shared/mask-contact";
@@ -14,6 +18,7 @@ import {
 } from "@/domain/departures/reopen-boarding";
 import type { VehicleSpace } from "@/domain/fleet/vehicle-space";
 import type { VesselKind } from "@/domain/fleet/vessel";
+import type { MarkBoardingCancelledParams } from "@/application/departures/refund-boarding";
 import {
   processBoardingRefunds,
   type RefundBoardingsSummary,
@@ -236,6 +241,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
           excludeDepartureId: string;
           cancelReason: string;
           actorUserId?: string;
+          actorDeviceId?: string | null;
+          cancelledAt?: Date;
           onRefundSummary?: (summary: RefundBoardingsSummary) => void;
         },
       ): Promise<number> => {
@@ -294,6 +301,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
                 notificationType: "DEPARTURE_CANCELLED",
                 notificationTitle: "Salida cancelada",
                 actorUserId: params.actorUserId ?? "",
+                actorDeviceId: params.actorDeviceId ?? null,
+                cancelledAt: params.cancelledAt ?? new Date(),
               },
             );
             params.onRefundSummary?.(summary);
@@ -369,16 +378,35 @@ export class PrismaDepartureRepository implements DepartureRepository {
 
       markBoardingCancelled: async (
         tx: unknown,
-        params: { boardingId: string; cancelReason: string },
+        params: MarkBoardingCancelledParams,
       ): Promise<void> => {
         const client = asTx(tx, this.prisma);
-        await client.boarding.update({
-          where: { id: params.boardingId },
-          data: {
-            status: "CANCELLED",
+        const cancelledAt = params.cancelledAt ?? new Date();
+        const cancelledById = params.cancelledById || null;
+        const refundMethod = params.refundMethod ?? "NONE";
+        const refundedAmount =
+          refundMethod === "NONE" ? Money.zero() : Money.fromPesos(params.refundedAmount ?? "0.00");
+        const refundCashShiftId =
+          refundMethod === "CASH"
+            ? await resolveRefundCashShiftInTx(client, {
+                actorUserId: cancelledById,
+                actorDeviceId: params.actorDeviceId ?? null,
+                at: cancelledAt,
+              })
+            : null;
+        await recordBoardingCancellation(
+          client,
+          {
+            boardingId: params.boardingId,
             cancelReason: params.cancelReason,
+            cancelledAt,
+            cancelledById,
+            refundMethod,
+            refundedAmount,
+            refundCashShiftId,
           },
-        });
+          { requireBoarded: false },
+        );
       },
 
       creditWalletRefund: async (tx: unknown, input: RefundPassengerInput): Promise<void> => {
@@ -1662,6 +1690,7 @@ export class PrismaDepartureRepository implements DepartureRepository {
     departureId: string;
     dockId: string;
     actorUserId: string;
+    actorDeviceId?: string | null;
     confirmedAt: Date;
   }): Promise<ConfirmQueueExitResult> {
     const cancelReason = "El chofer salió de la fila";
@@ -1737,6 +1766,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             excludeDepartureId: current.id,
             cancelReason,
             actorUserId: params.actorUserId,
+            actorDeviceId: params.actorDeviceId ?? null,
+            cancelledAt: params.confirmedAt,
             onRefundSummary: (summary) => {
               extraRefundSummaries.push(summary);
             },
@@ -1760,6 +1791,8 @@ export class PrismaDepartureRepository implements DepartureRepository {
             notificationType: "DEPARTURE_CANCELLED",
             notificationTitle: "Salida cancelada",
             actorUserId: params.actorUserId,
+            actorDeviceId: params.actorDeviceId ?? null,
+            cancelledAt: params.confirmedAt,
           },
         );
 

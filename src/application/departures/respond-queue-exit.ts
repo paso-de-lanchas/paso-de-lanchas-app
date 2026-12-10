@@ -10,6 +10,9 @@ const confirmQueueExitSchema = z.object({
   departureId: uuidSchema("El identificador de la salida es inválido."),
   actorUserId: uuidSchema("El identificador del administrador es inválido."),
   actorDockId: uuidSchema("El identificador del muelle es inválido.").nullable().optional(),
+  actorDeviceId: uuidSchema("El identificador de la computadora es inválido.")
+    .nullable()
+    .optional(),
 });
 
 const rejectQueueExitSchema = z.object({
@@ -86,6 +89,7 @@ export function createConfirmQueueExit(repo: DepartureRepository, clock: Clock) 
       departureId: departure.id,
       dockId: parsed.actorDockId,
       actorUserId: parsed.actorUserId,
+      ...(parsed.actorDeviceId !== undefined ? { actorDeviceId: parsed.actorDeviceId } : {}),
       confirmedAt: clock.now(),
     });
   };

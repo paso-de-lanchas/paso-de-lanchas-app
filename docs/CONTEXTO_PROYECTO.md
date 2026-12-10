@@ -542,6 +542,14 @@ equireRole("ADMIN", "SUPERADMIN").
 - **Completado después:** la recarga en línea, los reembolsos por salida o boleto cancelado, los incidentes y el fin del servicio extraordinario también llegan al celular. El fin automático del servicio extraordinario (al llegar su hora) no notifica: no hay tarea programada; el aviso de activación ya dice hasta qué hora.
 
 
+### 2026-12-10 — Registro de devoluciones (ADR 0014)
+
+- El PO preguntó si un cambio de tarifa ($10 → $12) altera reportes e historial: no, cada boleto guarda lo cobrado y
+  las tarifas se versionan. Sí había incongruencias en devoluciones (cancelaciones sin reembolso contadas como
+  devolución, devoluciones fechadas por la venta y restadas del turno que vendió).
+- Decisión del PO: registro de devolución en cada boleto cancelado; el efectivo sale de la caja de quien cancela; y
+  la cancelación en taquilla sigue las mismas reglas que la app del pasajero (sin devolución con el abordaje cerrado).
+
 ### 2026-12-10 — Venta en efectivo con confirmación
 
 - El PO pidió que el admin vea el desglose de la compra en efectivo (cuántos boletos de cada categoría y el total)

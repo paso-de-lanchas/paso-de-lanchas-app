@@ -1,7 +1,7 @@
 /**
  * Corte de caja del turno (RF-113): cuánto efectivo debe entregar el administrador.
- * Entra: recargas en efectivo y boletos vendidos en efectivo en la taquilla.
- * Sale: devoluciones en efectivo de boletos cancelados de ese mismo turno.
+ * Entra: recargas en efectivo y boletos vendidos en efectivo en la taquilla durante el turno.
+ * Sale: devoluciones en efectivo entregadas desde este turno (`refund_cash_shift_id`).
  */
 import { Money } from "@/domain/shared/money";
 
