@@ -7,7 +7,9 @@ import {
   assertSeatsAvailable,
   assertVehicleSpace,
   BoardingError,
+  MAX_QR_TICKETS,
   qrRejectMessage,
+  remainingQrTickets,
 } from "@/domain/boarding/boarding";
 import { resolveDiscountForBoarding } from "@/domain/boarding/discount-eligibility";
 import { maxQrTicketsWithOverflow } from "@/domain/boarding/overflow-tickets";
@@ -75,6 +77,13 @@ export interface QrBoardingPreview {
     plate: string | null;
     vehicleTypeName: string;
     color: string | null;
+  } | null;
+  /** Boletos activos que el pasajero ya tiene en esta salida (solo Lancha). */
+  existingTickets: {
+    count: number;
+    seats: number[];
+    hasOwnSeat: boolean;
+    remaining: number;
   } | null;
   maxTickets: number;
 }
@@ -174,12 +183,43 @@ export function createPreviewQrBoarding<Tx>(deps: PreviewQrBoardingDeps<Tx>) {
           );
         }
 
-        if (await deps.store.hasActiveBoarding(tx, departure.id, passenger.id)) {
-          throw new BoardingError(
-            "ALREADY_BOARDED",
-            `${passenger.fullName} ya abordó esta embarcación.`,
-            { passengerName: passenger.fullName },
+        let existingTickets: QrBoardingPreview["existingTickets"] = null;
+        let remainingForDeparture = MAX_QR_TICKETS;
+        if (departure.vesselKind === "FERRY") {
+          if (await deps.store.hasActiveBoarding(tx, departure.id, passenger.id)) {
+            throw new BoardingError(
+              "ALREADY_BOARDED",
+              `${passenger.fullName} ya abordó esta embarcación.`,
+              { passengerName: passenger.fullName },
+            );
+          }
+        } else {
+          const existing = await deps.store.getPassengerDepartureBoardings(
+            tx,
+            departure.id,
+            passenger.id,
+            { lock: false },
           );
+          remainingForDeparture = remainingQrTickets(existing.activeTickets);
+          if (remainingForDeparture === 0) {
+            throw new BoardingError(
+              "TICKET_LIMIT_REACHED",
+              `El pasajero ya tiene ${MAX_QR_TICKETS} boletos en esta lancha (el máximo por QR).`,
+              {
+                passengerName: passenger.fullName,
+                activeTickets: existing.activeTickets,
+                maxTickets: MAX_QR_TICKETS,
+              },
+            );
+          }
+          if (existing.activeTickets > 0) {
+            existingTickets = {
+              count: existing.activeTickets,
+              seats: existing.seats,
+              hasOwnSeat: existing.hasOwnSeat,
+              remaining: remainingForDeparture,
+            };
+          }
         }
 
         if (
@@ -232,38 +272,43 @@ export function createPreviewQrBoarding<Tx>(deps: PreviewQrBoardingDeps<Tx>) {
           throw new BoardingError("PASSENGER_NOT_ACTIVE", "El pasajero no tiene monedero.");
         }
 
+        const allCompanions = existingTickets?.hasOwnSeat === true;
         const hasAppDiscount =
           passenger.discount !== null && isDiscountActive(passenger.discount, at);
         const hasActiveDiscounted =
-          departure.vesselKind === "BOAT"
+          !allCompanions && departure.vesselKind === "BOAT"
             ? await deps.store.hasActiveDiscountedBoarding(tx, passenger.id, { lock: false })
             : false;
 
-        const discountResolution = resolveDiscountForBoarding({
-          discount: passenger.discount,
-          hasActiveDiscountedBoarding: hasActiveDiscounted,
-          vesselKind: departure.vesselKind,
-          at,
-        });
+        const discountResolution = allCompanions
+          ? { effectiveDiscount: null, discountAlreadyInUse: false }
+          : resolveDiscountForBoarding({
+              discount: passenger.discount,
+              hasActiveDiscountedBoarding: hasActiveDiscounted,
+              vesselKind: departure.vesselKind,
+              at,
+            });
 
         const fares = await deps.store.listFares(tx, departure.vesselKind, at);
         const strategy = createFareStrategy(departure.vesselKind);
 
-        const holderFare = strategy.resolve(
-          {
-            vehicleTypeId: vehicle?.vehicleTypeId ?? null,
-            discount: discountResolution.effectiveDiscount,
-          },
-          fares,
-          at,
-        );
         const companionFare = strategy.resolve({ vehicleTypeId: null, discount: null }, fares, at);
+        const holderFare = allCompanions
+          ? companionFare
+          : strategy.resolve(
+              {
+                vehicleTypeId: vehicle?.vehicleTypeId ?? null,
+                discount: discountResolution.effectiveDiscount,
+              },
+              fares,
+              at,
+            );
 
         const physicalCredentialFares: { STUDENT: number | null; INAPAM: number | null } = {
           STUDENT: null,
           INAPAM: null,
         };
-        if (departure.vesselKind === "BOAT" && !hasAppDiscount) {
+        if (departure.vesselKind === "BOAT" && !hasAppDiscount && !allCompanions) {
           const validUntil = new Date(at.getTime() + 48 * 60 * 60 * 1000);
           for (const kind of ["STUDENT", "INAPAM"] as const) {
             try {
@@ -288,7 +333,17 @@ export function createPreviewQrBoarding<Tx>(deps: PreviewQrBoardingDeps<Tx>) {
         if (departure.vesselKind === "BOAT" && deps.store.findNextConfirmedBoatDeparture) {
           const queued = await deps.store.findNextConfirmedBoatDeparture(tx, dockId);
           if (queued && queued.status === "QUEUED" && queued.arrivalConfirmedAt !== null) {
-            const nextAvailable = Math.max(0, queued.passengerCapacity - queued.occupiedSeats);
+            const nextRawAvailable = Math.max(0, queued.passengerCapacity - queued.occupiedSeats);
+            const nextExisting = await deps.store.getPassengerDepartureBoardings(
+              tx,
+              queued.id,
+              passenger.id,
+              { lock: false },
+            );
+            const nextAvailable = Math.min(
+              nextRawAvailable,
+              remainingQrTickets(nextExisting.activeTickets),
+            );
             if (nextAvailable > 0) {
               nextDeparture = {
                 id: queued.id,
@@ -300,10 +355,13 @@ export function createPreviewQrBoarding<Tx>(deps: PreviewQrBoardingDeps<Tx>) {
           }
         }
 
-        const maxTickets = maxQrTicketsWithOverflow({
-          currentAvailable: availableSeats,
-          next: nextDeparture ? { available: nextDeparture.availableSeats } : null,
-        });
+        const maxTickets = Math.min(
+          remainingForDeparture,
+          maxQrTicketsWithOverflow({
+            currentAvailable: availableSeats,
+            next: nextDeparture ? { available: nextDeparture.availableSeats } : null,
+          }),
+        );
 
         return {
           qr: input.qr,
@@ -341,6 +399,7 @@ export function createPreviewQrBoarding<Tx>(deps: PreviewQrBoardingDeps<Tx>) {
                 color: vehicle.color ?? null,
               }
             : null,
+          existingTickets,
           maxTickets,
         };
       });

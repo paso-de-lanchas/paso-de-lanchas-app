@@ -9,9 +9,10 @@ import {
   assertVehicleSpace,
   BoardingError,
   isFullAfterBoarding,
+  lowestFreeSeats,
   MAX_QR_TICKETS,
-  nextSeatNumber,
   qrRejectMessage,
+  remainingQrTickets,
 } from "@/domain/boarding/boarding";
 import {
   resolveDiscountForBoarding,
@@ -190,14 +191,15 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           }
           const currentAvailable = departure.passengerCapacity - departure.occupiedSeats;
           let nextDeparture: LockedNextDeparture | null = null;
-          let split = { current: input.ticketCount, reserved: 0 };
-
-          if (
+          const wantsOverflow =
             departure.vesselKind === "BOAT" &&
             departure.status === "BOARDING" &&
             currentAvailable > 0 &&
-            input.ticketCount > currentAvailable
-          ) {
+            input.ticketCount > currentAvailable;
+
+          if (wantsOverflow) {
+            // Bloquea la siguiente lancha antes de bloquear al pasajero para mantener el orden
+            // determinista de bloqueos (muelle → salida actual → siguiente salida → pasajero).
             if (deps.store.lockNextConfirmedBoatDeparture) {
               const candidate = await deps.store.lockNextConfirmedBoatDeparture(tx, dockId);
               if (
@@ -209,14 +211,6 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
                 nextDeparture = candidate;
               }
             }
-            const nextAvailable = nextDeparture
-              ? Math.max(0, nextDeparture.passengerCapacity - nextDeparture.occupiedSeats)
-              : 0;
-            split = splitTicketsAcrossDepartures({
-              requested: input.ticketCount,
-              currentAvailable,
-              next: nextDeparture ? { available: nextAvailable } : null,
-            });
           } else {
             assertSeatsAvailable(departure, input.ticketCount);
           }
@@ -229,12 +223,50 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             );
           }
 
-          if (await deps.store.hasActiveBoarding(tx, departure.id, passenger.id)) {
-            throw new BoardingError(
-              "ALREADY_BOARDED",
-              `${passenger.fullName} ya abordó esta embarcación.`,
-              { passengerName: passenger.fullName },
+          let passengerHasOwnSeat = false;
+          if (departure.vesselKind === "FERRY") {
+            if (await deps.store.hasActiveBoarding(tx, departure.id, passenger.id)) {
+              throw new BoardingError(
+                "ALREADY_BOARDED",
+                `${passenger.fullName} ya abordó esta embarcación.`,
+                { passengerName: passenger.fullName },
+              );
+            }
+          } else {
+            const existing = await deps.store.getPassengerDepartureBoardings(
+              tx,
+              departure.id,
+              passenger.id,
+              { lock: true },
             );
+            const remaining = remainingQrTickets(existing.activeTickets);
+            if (remaining === 0) {
+              throw new BoardingError(
+                "TICKET_LIMIT_REACHED",
+                `El pasajero ya tiene ${MAX_QR_TICKETS} boletos en esta lancha (el máximo por QR).`,
+                {
+                  passengerName: passenger.fullName,
+                  activeTickets: existing.activeTickets,
+                  maxTickets: MAX_QR_TICKETS,
+                },
+              );
+            }
+            if (input.ticketCount > remaining) {
+              throw new BoardingError(
+                "TICKET_LIMIT_REACHED",
+                remaining === 1
+                  ? `El pasajero ya tiene ${existing.activeTickets} boletos en esta lancha. Solo puede comprar 1 más.`
+                  : `El pasajero ya tiene ${existing.activeTickets} boletos en esta lancha. Solo puede comprar hasta ${remaining} más.`,
+                {
+                  passengerName: passenger.fullName,
+                  activeTickets: existing.activeTickets,
+                  remaining,
+                  requested: input.ticketCount,
+                  maxTickets: MAX_QR_TICKETS,
+                },
+              );
+            }
+            passengerHasOwnSeat = existing.hasOwnSeat;
           }
 
           if (
@@ -243,6 +275,32 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           ) {
             throw new BoardingError("QR_REJECTED", qrRejectMessage("ALREADY_USED"), {
               reason: "ALREADY_USED",
+            });
+          }
+
+          let split = { current: input.ticketCount, reserved: 0 };
+          if (wantsOverflow) {
+            let nextAvailable = 0;
+            if (nextDeparture) {
+              const nextRawAvailable = Math.max(
+                0,
+                nextDeparture.passengerCapacity - nextDeparture.occupiedSeats,
+              );
+              const nextExisting = await deps.store.getPassengerDepartureBoardings(
+                tx,
+                nextDeparture.id,
+                passenger.id,
+                { lock: false },
+              );
+              nextAvailable = Math.min(
+                nextRawAvailable,
+                remainingQrTickets(nextExisting.activeTickets),
+              );
+            }
+            split = splitTicketsAcrossDepartures({
+              requested: input.ticketCount,
+              currentAvailable,
+              next: nextDeparture && nextAvailable > 0 ? { available: nextAvailable } : null,
             });
           }
 
@@ -282,6 +340,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             );
           }
 
+          const allCompanions = departure.vesselKind === "BOAT" && passengerHasOwnSeat;
           const appDiscountActive =
             passenger.discount !== null && isDiscountActive(passenger.discount, at);
 
@@ -293,54 +352,63 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           }
 
           const hasActiveDiscounted =
+            !allCompanions &&
             departure.vesselKind === "BOAT" &&
             (appDiscountActive || input.physicalCredential !== undefined)
               ? await deps.store.hasActiveDiscountedBoarding(tx, passenger.id)
               : false;
 
-          const appDiscountResolution = resolveDiscountForBoarding({
-            discount: passenger.discount,
-            hasActiveDiscountedBoarding: hasActiveDiscounted,
-            vesselKind: departure.vesselKind,
-            at,
-          });
+          const appDiscountResolution = allCompanions
+            ? { effectiveDiscount: null, discountAlreadyInUse: false }
+            : resolveDiscountForBoarding({
+                discount: passenger.discount,
+                hasActiveDiscountedBoarding: hasActiveDiscounted,
+                vesselKind: departure.vesselKind,
+                at,
+              });
 
-          const physicalResolution = resolvePhysicalCredentialDiscount({
-            requested: input.physicalCredential ?? null,
-            appDiscountActive,
-            vesselKind: departure.vesselKind,
-            hasActiveDiscountedBoarding: hasActiveDiscounted,
-            at,
-          });
+          const physicalResolution = allCompanions
+            ? { discount: null, discountAlreadyInUse: false }
+            : resolvePhysicalCredentialDiscount({
+                requested: input.physicalCredential ?? null,
+                appDiscountActive,
+                vesselKind: departure.vesselKind,
+                hasActiveDiscountedBoarding: hasActiveDiscounted,
+                at,
+              });
 
           const effectiveDiscount =
             appDiscountResolution.effectiveDiscount ?? physicalResolution.discount;
           const discountAlreadyInUse =
             appDiscountResolution.discountAlreadyInUse || physicalResolution.discountAlreadyInUse;
           const appliedPhysicalCredential: DiscountType | null =
-            !appDiscountActive && physicalResolution.discount !== null
+            !allCompanions && !appDiscountActive && physicalResolution.discount !== null
               ? (input.physicalCredential ?? null)
               : null;
 
           const fares = await deps.store.listFares(tx, departure.vesselKind, at);
           const strategy = createFareStrategy(departure.vesselKind);
 
-          const holderFare = strategy.resolve(
-            {
-              vehicleTypeId: vehicle?.vehicleTypeId ?? null,
-              discount: effectiveDiscount,
-            },
-            fares,
-            at,
-          );
-
           const currentCompanionCount = split.current - 1;
           const reservedCount = split.reserved;
-          const totalCompanionCount = currentCompanionCount + reservedCount;
+          const totalCompanionCount = allCompanions
+            ? split.current + reservedCount
+            : currentCompanionCount + reservedCount;
           const companionFare =
             totalCompanionCount > 0
               ? strategy.resolve({ vehicleTypeId: null, discount: null }, fares, at)
               : null;
+
+          const holderFare = allCompanions
+            ? companionFare!
+            : strategy.resolve(
+                {
+                  vehicleTypeId: vehicle?.vehicleTypeId ?? null,
+                  discount: effectiveDiscount,
+                },
+                fares,
+                at,
+              );
 
           const currentTotal =
             companionFare && currentCompanionCount > 0
@@ -358,8 +426,19 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
           }
           assertEnoughBalance(balance, grandTotal);
 
-          const seatNumber = nextSeatNumber(departure.highestSeat);
-          const seats = Array.from({ length: split.current }, (_, idx) => seatNumber + idx);
+          const seats = lowestFreeSeats(
+            departure.activeSeats,
+            split.current,
+            departure.passengerCapacity,
+          );
+          const seatNumber = seats[0]!;
+          let firstTicketCode: string | null = null;
+          if (allCompanions) {
+            if (!deps.ticketCodes) {
+              throw new Error("TicketCodeGenerator es requerido para boletos de acompañantes.");
+            }
+            firstTicketCode = deps.ticketCodes.generate();
+          }
           const companions: CompanionBoardingData[] = [];
           if (companionFare && currentCompanionCount > 0) {
             if (!deps.ticketCodes) {
@@ -367,7 +446,7 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             }
             for (let i = 1; i < split.current; i += 1) {
               companions.push({
-                seatNumber: seatNumber + i,
+                seatNumber: seats[i]!,
                 fareId: companionFare.fareId,
                 fareCategory: companionFare.category,
                 amount: companionFare.amount,
@@ -396,10 +475,10 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
                 "El almacén de abordaje no soporta apartar boletos en la siguiente lancha.",
               );
             }
-            const firstReservedSeat = nextSeatNumber(nextDeparture.highestSeat);
-            reservedSeats = Array.from(
-              { length: reservedCount },
-              (_, idx) => firstReservedSeat + idx,
+            reservedSeats = lowestFreeSeats(
+              nextDeparture.activeSeats,
+              reservedCount,
+              nextDeparture.passengerCapacity,
             );
             for (const reservedSeat of reservedSeats) {
               reservedTickets.push({
@@ -417,13 +496,15 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             {
               departureId: departure.id,
               passengerId: passenger.id,
-              vehicleId: vehicle?.id ?? null,
+              vehicleId: allCompanions ? null : (vehicle?.id ?? null),
               seatNumber,
               fareId: holderFare.fareId,
               fareCategory: holderFare.category,
               amount: holderFare.amount,
               companions,
               totalAmount: currentTotal,
+              firstTicketAsCompanion: allCompanions,
+              firstTicketCode,
               qrCredentialId: scanned.credentialId,
               qrTimeStep: scanned.timeStep,
               registeredById: actor.adminId,
@@ -528,11 +609,22 @@ export function createBoardWithQr<Tx>(deps: BoardWithQrDeps<Tx>) {
             discountType,
             discountAlreadyInUse,
             physicalCredential: appliedPhysicalCredential,
-            companionTickets: companions.map((c) => ({
-              seatNumber: c.seatNumber,
-              ticketCode: c.ticketCode,
-              amountCents: c.amount.cents,
-            })),
+            companionTickets: [
+              ...(allCompanions && firstTicketCode
+                ? [
+                    {
+                      seatNumber,
+                      ticketCode: firstTicketCode,
+                      amountCents: holderFare.amount.cents,
+                    },
+                  ]
+                : []),
+              ...companions.map((c) => ({
+                seatNumber: c.seatNumber,
+                ticketCode: c.ticketCode,
+                amountCents: c.amount.cents,
+              })),
+            ],
             reserved: reservedConfirmation,
             vehicle: vehicle
               ? {

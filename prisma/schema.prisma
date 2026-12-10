@@ -875,7 +875,7 @@ model Boarding {
 
   // QR de un solo uso: el mismo código (credencial + paso de tiempo) no se cobra dos veces.
   @@unique([qrCredentialId, qrTimeStep])
-  @@unique([departureId, seatNumber])
+  // Índice único parcial en (departure_id, seat_number) WHERE status = 'BOARDED' (migración lugares_libres_reutilizables)
   @@index([saleId])
   @@index([passengerId, createdAt])
   @@map("boardings")

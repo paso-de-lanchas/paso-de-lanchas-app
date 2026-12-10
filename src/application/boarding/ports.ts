@@ -33,8 +33,8 @@ export interface LockedDeparture {
   destinationDockName: string;
   passengerCapacity: number;
   occupiedSeats: number;
-  /** Mayor número de lugar ya usado en la salida (incluye cancelados); null si no hay. */
-  highestSeat: number | null;
+  /** Números de lugar ocupados actualmente (`status = BOARDED`) en la salida. */
+  activeSeats: number[];
 }
 
 /** Primera salida `QUEUED` de tipo `BOAT` con llegada confirmada en el mismo muelle. */
@@ -48,8 +48,18 @@ export interface LockedNextDeparture {
   passengerCapacity: number;
   occupiedSeats: number;
   arrivalConfirmedAt: Date | null;
-  /** Mayor número de lugar ya usado en la salida (incluye cancelados); null si no hay. */
-  highestSeat: number | null;
+  /** Números de lugar ocupados actualmente (`status = BOARDED`) en la salida. */
+  activeSeats: number[];
+}
+
+/** Boletos activos del pasajero en una salida (propio y/o de acompañantes de sus ventas). */
+export interface PassengerDepartureBoardings {
+  /** Números de lugar activos, ordenados ascendentemente. */
+  seats: number[];
+  /** Cantidad total de boletos activos del pasajero en la salida. */
+  activeTickets: number;
+  /** true si el pasajero aún tiene su propio lugar activo (`passenger_id = passengerId`). */
+  hasOwnSeat: boolean;
 }
 
 export interface BoardingPassenger {
@@ -98,6 +108,10 @@ export interface CreateBoardingData {
   at: Date;
   companions?: CompanionBoardingData[];
   totalAmount?: Money;
+  /** Si true, todos los boletos de esta venta son de acompañante (el pasajero ya tiene su lugar activo). */
+  firstTicketAsCompanion?: boolean;
+  /** Código único del primer boleto cuando `firstTicketAsCompanion` es true. */
+  firstTicketCode?: string | null;
 }
 
 export interface CreatedBoarding {
@@ -227,6 +241,8 @@ export interface BoardingCancellationStore<Tx = unknown> {
 
 export interface LockedPassengerSaleBoarding {
   id: string;
+  /** Venta a la que pertenece este abordaje (puede haber varias del mismo pasajero en una salida). */
+  saleId?: string;
   seatNumber: number;
   amountCents: number;
   fareCategory: FareCategory;
@@ -289,6 +305,13 @@ export interface BoardingStore<Tx = unknown> {
   lockNextConfirmedBoatDeparture?(tx: Tx, dockId: string): Promise<LockedNextDeparture | null>;
   findPassenger(tx: Tx, userId: string): Promise<BoardingPassenger | null>;
   hasActiveBoarding(tx: Tx, departureId: string, passengerId: string): Promise<boolean>;
+  /** Boletos activos del pasajero en la salida (propio y de acompañantes de sus ventas). */
+  getPassengerDepartureBoardings(
+    tx: Tx,
+    departureId: string,
+    passengerId: string,
+    options?: { lock?: boolean },
+  ): Promise<PassengerDepartureBoardings>;
   /** True si ya existe un abordaje registrado con esa credencial y paso de tiempo (QR de un solo uso). */
   hasUsedQrCode?(tx: Tx, qrCredentialId: string, qrTimeStep: number): Promise<boolean>;
   /** True si el pasajero ya tiene un abordaje con descuento (Estudiante/INAPAM) en un viaje en curso. */
@@ -344,6 +367,7 @@ export type BoardingPreviewStore<Tx = unknown> = Pick<
   | "findNextConfirmedBoatDeparture"
   | "findPassenger"
   | "hasActiveBoarding"
+  | "getPassengerDepartureBoardings"
   | "hasUsedQrCode"
   | "hasActiveDiscountedBoarding"
   | "listPassengerVehicles"

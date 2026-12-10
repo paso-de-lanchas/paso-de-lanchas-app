@@ -99,7 +99,9 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
+          departureId: true,
           saleId: true,
+          passengerId: true,
           seatNumber: true,
           fareCategory: true,
           amountCharged: true,
@@ -152,6 +154,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         boarding.passenger?.wallet?.balance ?? boarding.sale.passenger?.wallet?.balance;
       let discountAlreadyInUse = false;
       if (
+        boarding.passengerId === passengerId &&
         boarding.fareCategory === "GENERAL" &&
         departure.vessel.kind === "BOAT" &&
         departure.status !== "FINISHED" &&
@@ -178,33 +181,49 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           approvedDiscount !== null &&
           isDiscountActive(approvedDiscount, now);
       }
-      const saleBoardings = await db.boarding.findMany({
+      const departureBoardings = await db.boarding.findMany({
         where: {
-          saleId: boarding.saleId,
+          departureId: boarding.departureId,
           status: { not: "CANCELLED" },
+          OR: [{ passengerId }, { sale: { passengerId } }],
         },
         orderBy: { seatNumber: "asc" },
-        select: { seatNumber: true, amountCharged: true, fareCategory: true, status: true },
+        select: {
+          saleId: true,
+          seatNumber: true,
+          amountCharged: true,
+          fareCategory: true,
+          status: true,
+          sale: { select: { channel: true, passengerId: true } },
+        },
       });
       const activeSeats =
-        saleBoardings.length > 0 ? saleBoardings.map((b) => b.seatNumber) : [boarding.seatNumber];
+        departureBoardings.length > 0
+          ? departureBoardings.map((b) => b.seatNumber)
+          : [boarding.seatNumber];
       const activeTotalCents =
-        saleBoardings.length > 0
-          ? saleBoardings.reduce((sum, b) => sum + Money.fromPesos(b.amountCharged).cents, 0)
+        departureBoardings.length > 0
+          ? departureBoardings.reduce((sum, b) => sum + Money.fromPesos(b.amountCharged).cents, 0)
           : Money.fromPesos(boarding.amountCharged).cents;
+      const ownedQrBoardings = departureBoardings.filter(
+        (b) =>
+          b.status === "BOARDED" &&
+          b.sale.channel === "QR_BALANCE" &&
+          b.sale.passengerId === passengerId,
+      );
       const isOwnedQrSale =
-        boarding.sale.channel === "QR_BALANCE" && boarding.sale.passengerId === passengerId;
-      const activeTickets: PassengerTripTicket[] = saleBoardings
-        .filter((b) => b.status === "BOARDED")
-        .map((b) => ({
-          amountCents: Money.fromPesos(b.amountCharged).cents,
-          seatNumber: b.seatNumber,
-          fareCategory: b.fareCategory,
-        }));
+        ownedQrBoardings.length > 0 ||
+        (boarding.sale.channel === "QR_BALANCE" && boarding.sale.passengerId === passengerId);
+      const ownedSaleId = ownedQrBoardings[0]?.saleId ?? boarding.saleId;
+      const activeTickets: PassengerTripTicket[] = ownedQrBoardings.map((b) => ({
+        amountCents: Money.fromPesos(b.amountCharged).cents,
+        seatNumber: b.seatNumber,
+        fareCategory: b.fareCategory,
+      }));
 
       return {
         boardingId: boarding.id,
-        ...(isOwnedQrSale ? { saleId: boarding.saleId, tickets: activeTickets } : {}),
+        ...(isOwnedQrSale ? { saleId: ownedSaleId, tickets: activeTickets } : {}),
         seatNumber: boarding.seatNumber,
         ticketCount: activeSeats.length,
         seats: activeSeats,
@@ -265,7 +284,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         },
       });
 
-      const bySale = new Map<
+      const byDeparture = new Map<
         string,
         {
           saleId: string;
@@ -288,14 +307,20 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           seatNumber: row.seatNumber,
           fareCategory: row.fareCategory,
         };
-        const existing = bySale.get(row.saleId);
+        const rowOwnedQrSale =
+          row.sale.channel === "QR_BALANCE" && row.sale.passengerId === passengerId;
+        const existing = byDeparture.get(row.departureId);
         if (existing) {
           existing.tickets.push(ticket);
           if (row.createdAt > existing.boardedAt) {
             existing.boardedAt = row.createdAt;
           }
+          if (rowOwnedQrSale && !existing.isOwnedQrSale) {
+            existing.isOwnedQrSale = true;
+            existing.saleId = row.saleId;
+          }
         } else {
-          bySale.set(row.saleId, {
+          byDeparture.set(row.departureId, {
             saleId: row.saleId,
             departureId: row.departureId,
             vesselName: row.departure.vessel.name,
@@ -305,14 +330,13 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
             destinationDockName: row.departure.destinationDock.name,
             departureStatus: row.departure.status as PassengerTripSummary["departureStatus"],
             boardedAt: row.createdAt,
-            isOwnedQrSale:
-              row.sale.channel === "QR_BALANCE" && row.sale.passengerId === passengerId,
+            isOwnedQrSale: rowOwnedQrSale,
             tickets: [ticket],
           });
         }
       }
 
-      return Array.from(bySale.values())
+      return Array.from(byDeparture.values())
         .sort((a, b) => b.boardedAt.getTime() - a.boardedAt.getTime())
         .map((group) => {
           const orderedTickets = [...group.tickets].sort((a, b) => a.seatNumber - b.seatNumber);

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { parseInput } from "@/application/shared/input-error";
 import { systemClock, type Clock } from "@/application/shared/ports";
-import { BoardingError, nextSeatNumber } from "@/domain/boarding/boarding";
+import { BoardingError, lowestFreeSeats } from "@/domain/boarding/boarding";
 import { resolveTicketOfficeFare } from "@/domain/boarding/ticket-office";
 import type { FareCategory } from "@/domain/fares/fare";
 import {
@@ -89,6 +89,11 @@ export function createSellTickets<Tx>(deps: {
         }
 
         const fares = await deps.store.listFares(tx, departure.vesselKind, at);
+        const seats = lowestFreeSeats(
+          departure.activeSeats,
+          input.tickets.length,
+          departure.passengerCapacity,
+        );
         const reservedVehicleSpaces = new Map<VehicleSpaceKind, number>();
         const resolved: Array<{
           fareId: string;
@@ -123,7 +128,7 @@ export function createSellTickets<Tx>(deps: {
             vehicleTypeId: fare.vehicleTypeId,
             vehicleSpace,
             amount: fare.amount,
-            seatNumber: nextSeatNumber(departure.highestSeat) + index,
+            seatNumber: seats[index]!,
             ticketCode: deps.ticketCodes.generate(),
           });
         }

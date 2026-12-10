@@ -71,13 +71,19 @@ class InMemoryPassengerCancellationStore implements PassengerCancellationStore<"
       );
       this.sale.occupiedSeats -= input.tickets.length;
     }
-    const total = input.tickets.reduce((sum, t) => sum + t.amountCents, 0);
     if (input.refund) {
-      this.walletRefunds.push({
-        passengerId: input.passengerId,
-        amountCents: total,
-        saleId: input.saleId,
-      });
+      const bySale = new Map<string, number>();
+      for (const ticket of input.tickets) {
+        const sid = ticket.saleId ?? input.saleId;
+        bySale.set(sid, (bySale.get(sid) ?? 0) + ticket.amountCents);
+      }
+      for (const [sid, amountCents] of bySale) {
+        this.walletRefunds.push({
+          passengerId: input.passengerId,
+          amountCents,
+          saleId: sid,
+        });
+      }
     }
     this.cancelledCalls.push({
       tickets: input.tickets,
@@ -192,5 +198,65 @@ describe("createCancelMyTickets", () => {
     const result = await cancel({ saleId: SALE_ID, count: 1 }, PASSENGER_ID);
     expect(result.cancelledCount).toBe(1);
     expect(store.runs).toBe(2);
+  });
+
+  it("cancela boletos de varias ventas de la misma salida reembolsando a cada venta", async () => {
+    const store = new InMemoryPassengerCancellationStore();
+    store.sale = {
+      saleId: SALE_ID,
+      passengerId: PASSENGER_ID,
+      departureId: "dep-1",
+      vesselKind: "BOAT",
+      departureStatus: "BOARDING",
+      occupiedSeats: 4,
+      boardings: [
+        {
+          id: "b-1",
+          saleId: SALE_ID,
+          seatNumber: 1,
+          amountCents: 500,
+          fareCategory: "STUDENT",
+          status: "BOARDED",
+        },
+        {
+          id: "b-2",
+          saleId: SALE_ID,
+          seatNumber: 2,
+          amountCents: 1000,
+          fareCategory: "GENERAL",
+          status: "BOARDED",
+        },
+        {
+          id: "b-3",
+          saleId: OTHER_SALE_ID,
+          seatNumber: 3,
+          amountCents: 1000,
+          fareCategory: "GENERAL",
+          status: "BOARDED",
+        },
+        {
+          id: "b-4",
+          saleId: OTHER_SALE_ID,
+          seatNumber: 4,
+          amountCents: 1000,
+          fareCategory: "GENERAL",
+          status: "BOARDED",
+        },
+      ],
+    };
+    const cancel = createCancelMyTickets({ store, clock: { now: () => NOW } });
+
+    const result = await cancel({ saleId: SALE_ID, count: 2 }, PASSENGER_ID);
+
+    expect(result).toMatchObject({
+      cancelledCount: 2,
+      refundCents: 1500,
+      seats: [1, 4],
+      remainingCount: 2,
+    });
+    expect(store.walletRefunds).toEqual([
+      { passengerId: PASSENGER_ID, amountCents: 500, saleId: SALE_ID },
+      { passengerId: PASSENGER_ID, amountCents: 1000, saleId: OTHER_SALE_ID },
+    ]);
   });
 });

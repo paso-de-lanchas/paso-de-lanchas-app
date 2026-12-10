@@ -20,7 +20,7 @@ export interface PassengerTripTicket {
   fareCategory: FareCategory;
 }
 
-/** Viaje activo del pasajero agrupado por venta (puede tener varios en curso a la vez). */
+/** Viaje activo del pasajero agrupado por salida (puede tener varias ventas en la misma salida). */
 export interface PassengerTripSummary {
   saleId: string;
   departureId: string;
@@ -47,13 +47,13 @@ export interface PassengerBoardingView {
   /** Identificador de la venta (cuando es compra con QR del pasajero). */
   saleId?: string;
   seatNumber: number;
-  /** Cantidad de boletos activos en la misma venta (1 si viajó solo). */
+  /** Cantidad de boletos activos del pasajero en la salida (1 si viajó solo). */
   ticketCount?: number;
-  /** Lugares activos de la misma venta, ordenados (p. ej. [12, 13, 14]). */
+  /** Lugares activos del pasajero en la salida, ordenados (p. ej. [3, 4, 12, 13]). */
   seats?: number[];
-  /** Total cobrado por los boletos activos de la venta en centavos. */
+  /** Total cobrado por los boletos activos del pasajero en la salida, en centavos. */
   totalCents?: number;
-  /** Boletos activos de la venta para calcular el reembolso al cancelar desde la app. */
+  /** Boletos activos del pasajero en la salida para calcular el reembolso al cancelar desde la app. */
   tickets?: PassengerTripTicket[];
   vesselName: string;
   vesselKind: VesselKind;
@@ -85,6 +85,6 @@ export interface BoardingQueries {
   findDockBoarding(dockId: string, vesselKind?: VesselKind): Promise<DockBoardingSummary | null>;
   /** Abordaje vigente del pasajero (salida que aún no termina), o null. */
   findCurrentPassengerBoarding(passengerId: string): Promise<PassengerBoardingView | null>;
-  /** Todos los viajes en curso del pasajero (uno por venta con boletos BOARDED). */
+  /** Todos los viajes en curso del pasajero (agrupados por salida con boletos BOARDED). */
   findActivePassengerTrips(passengerId: string): Promise<PassengerTripSummary[]>;
 }

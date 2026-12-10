@@ -49,6 +49,7 @@ export type BoardingErrorCode =
   | "DEPARTURE_FULL"
   | "NOT_ENOUGH_SEATS"
   | "INVALID_TICKET_COUNT"
+  | "TICKET_LIMIT_REACHED"
   | "ALREADY_BOARDED"
   | "VEHICLE_NOT_ALLOWED"
   | "VEHICLE_NOT_ALLOWED_ON_BOAT"
@@ -129,16 +130,55 @@ export function formatSeatRange(seats: readonly number[]): string {
 }
 
 /**
- * Lugares consecutivos por salida (RF-048). Se toma el mayor número ya usado, incluso de
- * abordajes cancelados, porque `(departure_id, seat_number)` es único y un lugar cancelado
- * no se vuelve a numerar.
+ * Devuelve los `count` números de lugar libres más bajos (empezando en 1) que no estén en
+ * `takenSeats`. Los lugares pueden no ser consecutivos si se canceló un abordaje anterior.
+ * Si se indica `capacity`, nunca supera ese límite.
  */
-export function nextSeatNumber(highestSeatUsed: number | null): number {
-  if (highestSeatUsed === null) return 1;
-  if (!Number.isSafeInteger(highestSeatUsed) || highestSeatUsed < 0) {
-    throw new DomainError("INVALID_SEAT", "El número de lugar registrado no es válido.");
+export function lowestFreeSeats(
+  takenSeats: readonly number[],
+  count: number,
+  capacity?: number,
+): number[] {
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw new DomainError("INVALID_SEAT_COUNT", "La cantidad de lugares solicitados no es válida.");
   }
-  return highestSeatUsed + 1;
+  if (capacity !== undefined && (!Number.isSafeInteger(capacity) || capacity < 1)) {
+    throw new DomainError("INVALID_CAPACITY", "La capacidad de la embarcación no es válida.");
+  }
+  const taken = new Set<number>();
+  for (const seat of takenSeats) {
+    if (!Number.isSafeInteger(seat) || seat < 1) {
+      throw new DomainError("INVALID_SEAT", "El número de lugar registrado no es válido.");
+    }
+    taken.add(seat);
+  }
+  const seats: number[] = [];
+  let candidate = 1;
+  while (seats.length < count) {
+    if (capacity !== undefined && candidate > capacity) {
+      throw new BoardingError(
+        "NOT_ENOUGH_SEATS",
+        "No hay suficientes lugares libres dentro de la capacidad de la embarcación.",
+        { capacity, requested: count, available: seats.length },
+      );
+    }
+    if (!taken.has(candidate)) {
+      seats.push(candidate);
+    }
+    candidate += 1;
+  }
+  return seats;
+}
+
+/**
+ * Boletos restantes que un pasajero puede comprar con QR en una misma salida de Lancha
+ * (máximo `MAX_QR_TICKETS` = 5 boletos activos por salida).
+ */
+export function remainingQrTickets(activeTickets: number): number {
+  if (!Number.isSafeInteger(activeTickets) || activeTickets < 0) {
+    throw new DomainError("INVALID_TICKET_COUNT", "La cantidad de boletos activos no es válida.");
+  }
+  return Math.max(0, MAX_QR_TICKETS - activeTickets);
 }
 
 export interface VehicleSpace {

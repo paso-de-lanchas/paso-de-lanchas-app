@@ -15,6 +15,7 @@ import type {
   LockedPassengerSaleBoarding,
   OccupySeatResult,
   PassengerCancellationStore,
+  PassengerDepartureBoardings,
   TicketOfficeSaleAudit,
   TicketOfficeStore,
   TicketOfficeTicketData,
@@ -149,6 +150,15 @@ export class PrismaBoardingStore
     }
   }
 
+  private async listActiveSeatNumbers(tx: Tx, departureId: string): Promise<number[]> {
+    const rows = await tx.boarding.findMany({
+      where: { departureId, status: "BOARDED" },
+      select: { seatNumber: true },
+      orderBy: { seatNumber: "asc" },
+    });
+    return rows.map((row) => row.seatNumber);
+  }
+
   async lockBoardingDeparture(
     tx: Tx,
     dockId: string,
@@ -182,10 +192,7 @@ export class PrismaBoardingStore
     const row = rows[0];
     if (!row) return null;
 
-    const seats = await tx.boarding.aggregate({
-      where: { departureId: row.id },
-      _max: { seatNumber: true },
-    });
+    const activeSeats = await this.listActiveSeatNumbers(tx, row.id);
 
     return {
       id: row.id,
@@ -195,7 +202,7 @@ export class PrismaBoardingStore
       destinationDockName: row.destination_dock_name,
       passengerCapacity: Number(row.passenger_capacity),
       occupiedSeats: Number(row.occupied_seats),
-      highestSeat: seats._max.seatNumber ?? null,
+      activeSeats,
     };
   }
 
@@ -223,10 +230,7 @@ export class PrismaBoardingStore
     });
     if (!departure) return null;
 
-    const seats = await tx.boarding.aggregate({
-      where: { departureId: departure.id },
-      _max: { seatNumber: true },
-    });
+    const activeSeats = await this.listActiveSeatNumbers(tx, departure.id);
 
     return {
       id: departure.id,
@@ -236,7 +240,7 @@ export class PrismaBoardingStore
       destinationDockName: departure.destinationDock.name,
       passengerCapacity: departure.passengerCapacity,
       occupiedSeats: departure.occupiedSeats,
-      highestSeat: seats._max.seatNumber ?? null,
+      activeSeats,
     };
   }
 
@@ -265,10 +269,7 @@ export class PrismaBoardingStore
     });
     if (!departure) return null;
 
-    const seats = await tx.boarding.aggregate({
-      where: { departureId: departure.id },
-      _max: { seatNumber: true },
-    });
+    const activeSeats = await this.listActiveSeatNumbers(tx, departure.id);
 
     return {
       id: departure.id,
@@ -280,7 +281,7 @@ export class PrismaBoardingStore
       passengerCapacity: departure.passengerCapacity,
       occupiedSeats: departure.occupiedSeats,
       arrivalConfirmedAt: departure.arrivalConfirmedAt,
-      highestSeat: seats._max.seatNumber ?? null,
+      activeSeats,
     };
   }
 
@@ -307,10 +308,7 @@ export class PrismaBoardingStore
     const row = rows[0];
     if (!row) return null;
 
-    const seats = await tx.boarding.aggregate({
-      where: { departureId: row.id },
-      _max: { seatNumber: true },
-    });
+    const activeSeats = await this.listActiveSeatNumbers(tx, row.id);
 
     return {
       id: row.id,
@@ -322,7 +320,7 @@ export class PrismaBoardingStore
       passengerCapacity: Number(row.passenger_capacity),
       occupiedSeats: Number(row.occupied_seats),
       arrivalConfirmedAt: row.arrival_confirmed_at,
-      highestSeat: seats._max.seatNumber ?? null,
+      activeSeats,
     };
   }
 
@@ -601,6 +599,18 @@ export class PrismaBoardingStore
     saleId: string,
     passengerId: string,
   ): Promise<LockedPassengerSale | null> {
+    const origin = await tx.$queryRaw<Array<{ departure_id: string }>>`
+      SELECT b.departure_id
+      FROM boardings b
+      JOIN sales s ON s.id = b.sale_id
+      WHERE s.id = ${saleId}::uuid
+        AND s.passenger_id = ${passengerId}::uuid
+        AND s.channel = 'QR_BALANCE'
+      LIMIT 1`;
+    const targetDepartureId = origin[0]?.departure_id;
+    if (!targetDepartureId) return null;
+
+    // Bloquea la salida y TODAS las ventas QR y abordajes de ese pasajero en la misma salida.
     const rows = await tx.$queryRaw<LockedPassengerSaleRow[]>`
       SELECT s.id AS sale_id,
              d.id AS departure_id,
@@ -615,21 +625,23 @@ export class PrismaBoardingStore
       FROM boardings b
       JOIN departures d ON d.id = b.departure_id
       JOIN sales s ON s.id = b.sale_id
-      WHERE s.id = ${saleId}::uuid
+      WHERE d.id = ${targetDepartureId}::uuid
         AND s.passenger_id = ${passengerId}::uuid
         AND s.channel = 'QR_BALANCE'
+      ORDER BY s.created_at ASC, b.seat_number ASC
       FOR UPDATE OF d, b, s`;
     const first = rows[0];
     if (!first) return null;
 
     return {
-      saleId: first.sale_id,
+      saleId,
       departureId: first.departure_id,
       vesselKind: first.vessel_kind,
       departureStatus: first.departure_status,
       occupiedSeats: Number(first.occupied_seats),
       boardings: rows.map((row) => ({
         id: row.boarding_id,
+        saleId: row.sale_id,
         seatNumber: Number(row.seat_number),
         amountCents: Money.fromPesos(row.amount_charged).cents,
         fareCategory: row.fare_category,
@@ -677,34 +689,51 @@ export class PrismaBoardingStore
       );
     }
 
-    const totalRefundCents = input.tickets.reduce((sum, ticket) => sum + ticket.amountCents, 0);
-    const seats = input.tickets.map((t) => t.seatNumber).sort((a, b) => a - b);
-
-    if (input.refund && totalRefundCents > 0) {
-      await this.wallets.credit(
-        tx,
-        {
-          userId: input.passengerId,
-          amount: Money.fromCents(totalRefundCents),
-          type: "REFUND",
-          performedById: input.passengerId,
-          at: input.at,
-          reason: input.cancelReason,
-          saleId: input.saleId,
-        },
-        {
-          userId: input.passengerId,
-          action: "WALLET_BOARDING_REFUND",
-          details: {
-            saleId: input.saleId,
-            departureId: input.departureId,
-            ticketCount: count,
-            seats,
-            amountCents: totalRefundCents,
+    if (input.refund) {
+      const bySale = new Map<string, { amountCents: number; seats: number[]; count: number }>();
+      for (const ticket of input.tickets) {
+        const ticketSaleId = ticket.saleId ?? input.saleId;
+        const group = bySale.get(ticketSaleId);
+        if (group) {
+          group.amountCents += ticket.amountCents;
+          group.seats.push(ticket.seatNumber);
+          group.count += 1;
+        } else {
+          bySale.set(ticketSaleId, {
+            amountCents: ticket.amountCents,
+            seats: [ticket.seatNumber],
+            count: 1,
+          });
+        }
+      }
+      for (const [groupSaleId, group] of bySale) {
+        if (group.amountCents <= 0) continue;
+        const groupSeats = [...group.seats].sort((a, b) => a - b);
+        await this.wallets.credit(
+          tx,
+          {
+            userId: input.passengerId,
+            amount: Money.fromCents(group.amountCents),
+            type: "REFUND",
+            performedById: input.passengerId,
+            at: input.at,
             reason: input.cancelReason,
+            saleId: groupSaleId,
           },
-        },
-      );
+          {
+            userId: input.passengerId,
+            action: "WALLET_BOARDING_REFUND",
+            details: {
+              saleId: groupSaleId,
+              departureId: input.departureId,
+              ticketCount: group.count,
+              seats: groupSeats,
+              amountCents: group.amountCents,
+              reason: input.cancelReason,
+            },
+          },
+        );
+      }
     }
 
     const createdNotification = await createNotificationIfEnabledInTx(tx, {
@@ -725,7 +754,7 @@ export class PrismaBoardingStore
           entityId: ticket.id,
           details: {
             departureId: input.departureId,
-            saleId: input.saleId,
+            saleId: ticket.saleId ?? input.saleId,
             seatNumber: ticket.seatNumber,
             amountCents: ticket.amountCents,
             refunded: input.refund,
@@ -770,6 +799,32 @@ export class PrismaBoardingStore
       where: { departureId, passengerId, status: "BOARDED" },
     });
     return count > 0;
+  }
+
+  async getPassengerDepartureBoardings(
+    tx: Tx,
+    departureId: string,
+    passengerId: string,
+    options?: { lock?: boolean },
+  ): Promise<PassengerDepartureBoardings> {
+    if (options?.lock) {
+      // Bloquea la fila del pasajero para serializar dos escaneos simultáneos y no pasar del límite.
+      await tx.$executeRaw`SELECT id FROM users WHERE id = ${passengerId}::uuid FOR UPDATE`;
+    }
+    const rows = await tx.boarding.findMany({
+      where: {
+        departureId,
+        status: "BOARDED",
+        OR: [{ passengerId }, { sale: { passengerId } }],
+      },
+      orderBy: { seatNumber: "asc" },
+      select: { seatNumber: true, passengerId: true },
+    });
+    return {
+      seats: rows.map((row) => row.seatNumber),
+      activeTickets: rows.length,
+      hasOwnSeat: rows.some((row) => row.passengerId === passengerId),
+    };
   }
 
   async hasUsedQrCode(tx: Tx, qrCredentialId: string, qrTimeStep: number): Promise<boolean> {
@@ -904,14 +959,15 @@ export class PrismaBoardingStore
       data: {
         departureId: data.departureId,
         saleId: sale.id,
-        passengerId: data.passengerId,
-        vehicleId: data.vehicleId,
+        passengerId: data.firstTicketAsCompanion ? null : data.passengerId,
+        vehicleId: data.firstTicketAsCompanion ? null : data.vehicleId,
         seatNumber: data.seatNumber,
         fareId: data.fareId,
         fareCategory: data.fareCategory,
         amountCharged: data.amount.toDecimalString(),
         qrCredentialId: data.qrCredentialId,
         qrTimeStep: BigInt(data.qrTimeStep),
+        ticketCode: data.firstTicketAsCompanion ? (data.firstTicketCode ?? null) : null,
         createdAt: data.at,
       },
       select: { id: true },

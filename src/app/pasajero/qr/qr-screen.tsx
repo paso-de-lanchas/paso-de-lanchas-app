@@ -11,6 +11,7 @@ import type {
 } from "@/application/boarding/boarding-queries";
 import { SkeletonQr } from "@/components/ui/skeleton";
 import { VehicleIcon } from "@/components/vehicles/vehicle-icon";
+import { formatSeatList } from "@/domain/boarding/boarding";
 import { buildQrPayload, timeStepAt } from "@/domain/qr/qr-payload";
 import { passengerBoardingPollMs } from "@/domain/boarding/passenger-trip-status";
 import { vehicleKindFromTypeName } from "@/domain/vehicles/vehicle-appearance";
@@ -515,7 +516,9 @@ export function QrScreen({
           <span className="flex min-w-0 items-center gap-2 font-bold">
             <CircleCheck className="size-4 shrink-0" aria-hidden="true" />
             <span className="truncate">
-              Ya abordaste: lugar {existingBoarding.seatNumber} en {existingBoarding.vesselName}
+              {existingBoarding.seats && existingBoarding.seats.length > 1
+                ? `Ya abordaste: ${existingBoarding.ticketCount ?? existingBoarding.seats.length} boletos (lugares ${formatSeatList(existingBoarding.seats)}) en ${existingBoarding.vesselName}`
+                : `Ya abordaste: lugar ${existingBoarding.seatNumber} en ${existingBoarding.vesselName}`}
             </span>
           </span>
           <button

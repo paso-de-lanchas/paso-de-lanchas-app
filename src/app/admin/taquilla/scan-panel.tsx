@@ -257,8 +257,10 @@ function QrPreviewCard({
   );
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
 
+  const allCompanions = preview.existingTickets?.hasOwnSeat === true;
   const canUsePhysicalCredential =
     preview.vesselKind === "BOAT" &&
+    !allCompanions &&
     !preview.hasAppDiscount &&
     (preview.physicalCredentialFares.STUDENT !== null ||
       preview.physicalCredentialFares.INAPAM !== null);
@@ -311,11 +313,15 @@ function QrPreviewCard({
       ? preview.departure.availableSeats === 1
         ? `Queda 1 lugar en esta lancha · hasta ${preview.maxTickets} apartando en ${preview.nextDeparture.vesselCode}`
         : `Quedan ${preview.departure.availableSeats} lugares en esta lancha · hasta ${preview.maxTickets} apartando en ${preview.nextDeparture.vesselCode}`
-      : preview.departure.availableSeats < MAX_QR_TICKETS
-        ? preview.departure.availableSeats === 1
-          ? "Queda 1 lugar"
-          : `Quedan ${preview.departure.availableSeats} lugares`
-        : `Máximo ${MAX_QR_TICKETS} por QR`;
+      : preview.existingTickets
+        ? preview.maxTickets === 1
+          ? "Puede comprar 1 boleto más"
+          : `Puede comprar hasta ${preview.maxTickets} más`
+        : preview.departure.availableSeats < MAX_QR_TICKETS
+          ? preview.departure.availableSeats === 1
+            ? "Queda 1 lugar"
+            : `Quedan ${preview.departure.availableSeats} lugares`
+          : `Máximo ${MAX_QR_TICKETS} por QR`;
 
   const showDiscountInUseNotice =
     preview.discountAlreadyInUse && (preview.hasAppDiscount || usePhysicalCredential);
@@ -375,6 +381,23 @@ function QrPreviewCard({
               " · Sin placas"
             )}
           </span>
+        </div>
+      )}
+
+      {preview.existingTickets && preview.existingTickets.count > 0 && (
+        <div
+          role="status"
+          className="border-brand/30 bg-brand/5 text-ink flex items-start gap-2.5 rounded-xl border p-3 text-sm font-bold"
+        >
+          <AlertCircle className="text-brand mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>
+            Ya tiene {preview.existingTickets.count}{" "}
+            {preview.existingTickets.count === 1 ? "boleto" : "boletos"} en esta lancha (
+            {preview.existingTickets.seats.length === 1
+              ? `lugar ${preview.existingTickets.seats[0]}`
+              : `lugares ${formatSeatList(preview.existingTickets.seats)}`}
+            ). Puede comprar hasta {preview.maxTickets} más.
+          </p>
         </div>
       )}
 
@@ -483,22 +506,28 @@ function QrPreviewCard({
 
       {/* Desglose y total */}
       <div className="bg-surface/80 space-y-1.5 rounded-xl p-3.5 text-sm">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-ink-muted">
-            Titular ({CATEGORY_LABELS[holderCategory] ?? holderCategory})
-          </span>
-          <span className="text-ink font-bold tabular-nums">{pesos(holderAmountCents)}</span>
-        </div>
+        {!allCompanions && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ink-muted">
+              Titular ({CATEGORY_LABELS[holderCategory] ?? holderCategory})
+            </span>
+            <span className="text-ink font-bold tabular-nums">{pesos(holderAmountCents)}</span>
+          </div>
+        )}
         {isOverflow && preview.nextDeparture ? (
           <>
-            {currentCompanionCount > 0 && (
+            {(allCompanions ? currentSeatsCount : currentCompanionCount) > 0 && (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-ink-muted">
-                  Acompañantes en {preview.departure.vesselName} ({currentCompanionCount} ×{" "}
+                  Acompañantes en {preview.departure.vesselName} (
+                  {allCompanions ? currentSeatsCount : currentCompanionCount} ×{" "}
                   {pesos(preview.companionFare.amountCents)})
                 </span>
                 <span className="text-ink font-bold tabular-nums">
-                  {pesos(currentCompanionCount * preview.companionFare.amountCents)}
+                  {pesos(
+                    (allCompanions ? currentSeatsCount : currentCompanionCount) *
+                      preview.companionFare.amountCents,
+                  )}
                 </span>
               </div>
             )}
@@ -520,13 +549,17 @@ function QrPreviewCard({
             </div>
           </>
         ) : (
-          companionCount > 0 && (
+          (allCompanions ? ticketCount : companionCount) > 0 && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-ink-muted">
-                Acompañantes ({companionCount} × {pesos(preview.companionFare.amountCents)})
+                Acompañantes ({allCompanions ? ticketCount : companionCount} ×{" "}
+                {pesos(preview.companionFare.amountCents)})
               </span>
               <span className="text-ink font-bold tabular-nums">
-                {pesos(companionCount * preview.companionFare.amountCents)}
+                {pesos(
+                  (allCompanions ? ticketCount : companionCount) *
+                    preview.companionFare.amountCents,
+                )}
               </span>
             </div>
           )

@@ -361,6 +361,12 @@ repositorio:
   (cancela la salida, reembolsa apartados y renumera la fila en una transacción) o rechaza con motivo, desde «Por
   confirmar» y sus notificaciones. Lector de cámara compartido `QrCameraScanner` (`src/components/qr/`) en taquilla y
   en `/admin/recargas` («Escanear QR»).
+- **Lugares libres y QR otra vez en la misma salida (ADR 0013, 2026-12-10):** el lugar nuevo es el número libre más
+  bajo entre abordajes activos (`lowestFreeSeats`; índice único parcial `WHERE status = 'BOARDED'`, migración
+  `20261210130000_lugares_libres_reutilizables`); el cancelado conserva su número en el historial. En Lancha el pasajero
+  puede volver a pasar su QR en la salida que aborda mientras sus boletos activos ahí no pasen de 5
+  (`TICKET_LIMIT_REACHED`); con su lugar activo, los nuevos son acompañantes sin descuento. Sus compras de una salida
+  se ven y se cancelan juntas.
 
 ## Stack (versiones instaladas)
 
@@ -539,6 +545,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-09 | Omar (con Claude) | Logo nuevo (lancha con sol, olas y faro): `public/brand/logo-paso-de-lanchas*.png` recortados; versión clara `logo-paso-de-lanchas-claro-640.png` (barco en blanco) para el fondo azul marino, elegida con `tone="onDark"` (predeterminado) en `BrandLogo`; íconos de la PWA, `apple-icon`, `icon.png` y `favicon.ico` sobre fondo blanco; logo del panel de `AuthShell` más pequeño por la nueva proporción (~1.56:1) |
 | 2026-12-09 | Omar (con Claude y Antigravity) | QR completo (#39), sin quitar nada de lo existente: motivos de rechazo en taquilla (vencido, alterado, no es de Paso de Lanchas, sesión cerrada, ya usado) y en recargas, `ALREADY_USED` antes de cobrar y por `P2002`; «Cerrar sesión en todos mis dispositivos» (sesiones, QR y push) con bitácora `SIGNED_OUT_EVERYWHERE`; pruebas unitarias, de integración (`sign-out-everywhere.test.ts`) y E2E (`cerrar-sesion-todos.spec.ts`) |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Salir de la fila con permiso del admin (ADR 0012): bloqueo `QUEUE_EXIT_REQUIRED` en servidor al soltar/usar embarcación o cambiar de muelle con llegada confirmada, solicitud del chofer, confirmación del admin con reembolso de apartados y renumeración, rechazo con motivo, bitácora `QUEUE_EXIT_*`, migración `20261210120000_solicitud_salir_de_fila`; `QrCameraScanner` compartido y «Escanear QR» en Recargas; pruebas unitarias, integración (`salir-de-fila.test.ts`) y E2E (`salir-de-fila.spec.ts`) |
+| 2026-12-10 | Omar (con Claude y Antigravity) | Lugares libres más bajos y QR otra vez en la misma salida (ADR 0013): `lowestFreeSeats` en QR, apartados y efectivo con índice único parcial (migración `20261210130000_lugares_libres_reutilizables`); en Lancha, varias compras del mismo pasajero en una salida hasta 5 boletos activos (`remainingQrTickets`, `TICKET_LIMIT_REACHED`), tarjeta única y cancelación sobre todas sus ventas de esa salida; pruebas de dominio, caso de uso, integración y E2E |
 
 ## Registro de errores y soluciones
 
@@ -610,6 +617,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-09 | Prueba de integración nueva fallaba al limpiar con `audit_logs es de solo inserción` | Borrar un usuario hace `SET NULL` en `audit_logs`, que la base no permite modificar | No borrar usuarios de prueba que tengan bitácora (correos únicos por prueba) |
 | 2026-12-09 | `prisma migrate status` decía que faltaba una migración tras renombrar su carpeta | Se renombró la carpeta después de aplicarla en local y `_prisma_migrations` guardaba el nombre viejo | `UPDATE _prisma_migrations SET migration_name = '<nuevo>'` con `npx prisma db execute --stdin` (solo en la base local) |
 | 2026-12-09 | E2E: `getByRole("button", { name: "Cerrar sesión" })` encontraba dos botones | El botón nuevo «Cerrar sesión en todos mis dispositivos» también contiene «Cerrar sesión» | Buscar con una expresión exacta (`/^(Salir \()?Cerrar sesión\)?$/`) o `exact: true` |
+| 2026-12-10 | En `/admin/operacion`, la tarjeta de «asiento libre» salía dos veces (y React avisaba «Each child in a list should have a unique key») | Al integrar la parte 3, el bloque quedó copiado también dentro de la sección «Solicitudes recibidas» | Se quitó la copia; al resolver conflictos, buscar bloques repetidos (`grep -c "<lista>.map"`) |
 | 2026-12-06 | El mapa ampliado (`<dialog>`) se reiniciaba cada 7 s perdiendo zoom y selección | El modal montaba `<LiveMap initial={data} inModal />` con `data` cambiante y el `useEffect` que creaba MapLibre dependía de `initial.docks`, además de duplicar el `setInterval` | Leer `initial.docks` desde una `ref` (dependencias solo `[embedded, inModal]`) y compartir `externalData`/`externalOffline` desde el mapa padre para no duplicar polling ni recrear el mapa |
 
 ## Datos pendientes de confirmar en campo
