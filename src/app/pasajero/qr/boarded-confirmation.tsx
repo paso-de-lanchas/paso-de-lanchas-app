@@ -86,6 +86,9 @@ export function BoardedConfirmation({
     ? (boarding.totalCents ?? boarding.amountCents)
     : boarding.amountCents;
   const multiSeatsSummary = `${ticketCount} boletos · lugares ${formatSeatList(seats)}`;
+  const ticketVehicleLabels = (boarding.tickets ?? [])
+    .map((t) => t.vehicleLabel)
+    .filter((v): v is string => Boolean(v));
 
   if (phase === "FINISHED") {
     const arrivedLabel = formatTime(boarding.arrivedAt);
@@ -367,28 +370,35 @@ export function BoardedConfirmation({
           </div>
         )}
 
-        {(boarding.vehiclePlate || boarding.vehicleTypeName) && (
+        {ticketVehicleLabels.length > 1 ? (
           <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
-            <span className="text-ink-muted">Vehículo</span>
-            <span className="flex items-center gap-2.5 text-right">
-              <VehicleIcon
-                typeName={boarding.vehicleTypeName}
-                color={boarding.vehicleColor}
-                bodyStyle={bodyStyleFor({
-                  kind: vehicleKindFromTypeName(boarding.vehicleTypeName ?? ""),
-                  brand: boarding.vehicleBrand,
-                  model: boarding.vehicleModel,
-                })}
-                variant="badge"
-                size="sm"
-              />
-              <span className="text-ink font-bold">
-                {boarding.vehiclePlate
-                  ? `${boarding.vehiclePlate}${boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}`
-                  : `${boarding.vehicleTypeName ?? "Vehículo"} · Sin placas`}
-              </span>
-            </span>
+            <span className="text-ink-muted">Vehículos</span>
+            <span className="text-ink text-right font-bold">{ticketVehicleLabels.join(", ")}</span>
           </div>
+        ) : (
+          (boarding.vehiclePlate || boarding.vehicleTypeName) && (
+            <div className="flex items-center justify-between gap-3 py-3 text-[15px]">
+              <span className="text-ink-muted">Vehículo</span>
+              <span className="flex items-center gap-2.5 text-right">
+                <VehicleIcon
+                  typeName={boarding.vehicleTypeName}
+                  color={boarding.vehicleColor}
+                  bodyStyle={bodyStyleFor({
+                    kind: vehicleKindFromTypeName(boarding.vehicleTypeName ?? ""),
+                    brand: boarding.vehicleBrand,
+                    model: boarding.vehicleModel,
+                  })}
+                  variant="badge"
+                  size="sm"
+                />
+                <span className="text-ink font-bold">
+                  {boarding.vehiclePlate
+                    ? `${boarding.vehiclePlate}${boarding.vehicleTypeName ? ` · ${boarding.vehicleTypeName}` : ""}`
+                    : `${boarding.vehicleTypeName ?? "Vehículo"} · Sin placas`}
+                </span>
+              </span>
+            </div>
+          )
         )}
 
         <div className="flex items-center justify-between gap-3 py-3 text-[15px]">

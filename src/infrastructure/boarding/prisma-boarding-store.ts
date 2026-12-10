@@ -100,6 +100,12 @@ export function toBoardingError(error: unknown): unknown {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return error;
   const detail = `${JSON.stringify(error.meta ?? {})} ${error.message}`;
   if (error.code === "P2002") {
+    if (detail.includes("boardings_one_active_per_vehicle")) {
+      return new BoardingError(
+        "VEHICLE_ALREADY_BOARDED",
+        "Ese vehículo ya va en este transbordador.",
+      );
+    }
     if (detail.includes("ticket_code") || detail.includes("ticketCode")) {
       return new DomainError(
         "TICKET_CODE_COLLISION",
@@ -931,6 +937,14 @@ export class PrismaBoardingStore
     }));
   }
 
+  async listBoardedVehicleIds(tx: Tx, departureId: string): Promise<string[]> {
+    const rows = await tx.boarding.findMany({
+      where: { departureId, status: "BOARDED", vehicleId: { not: null } },
+      select: { vehicleId: true },
+    });
+    return rows.map((row) => row.vehicleId).filter((id): id is string => id !== null);
+  }
+
   async getVehicleSpace(tx: Tx, departureId: string, space: VehicleSpaceKind) {
     return tx.departureVehicleSpaceCapacity.findUnique({
       where: { departureId_space: { departureId, space } },
@@ -1013,7 +1027,7 @@ export class PrismaBoardingStore
         departureId: data.departureId,
         saleId: sale.id,
         passengerId: data.firstTicketAsCompanion ? null : data.passengerId,
-        vehicleId: data.firstTicketAsCompanion ? null : data.vehicleId,
+        vehicleId: data.vehicleId,
         seatNumber: data.seatNumber,
         fareId: data.fareId,
         fareCategory: data.fareCategory,

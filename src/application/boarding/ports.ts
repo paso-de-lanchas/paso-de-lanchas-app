@@ -331,6 +331,8 @@ export interface BoardingStore<Tx = unknown> {
     options?: { lock?: boolean },
   ): Promise<boolean>;
   listPassengerVehicles(tx: Tx, ownerId: string): Promise<BoardingVehicle[]>;
+  /** Vehículos con boleto activo (BOARDED) en la salida. */
+  listBoardedVehicleIds(tx: Tx, departureId: string): Promise<string[]>;
   getVehicleSpace(
     tx: Tx,
     departureId: string,
@@ -381,6 +383,7 @@ export type BoardingPreviewStore<Tx = unknown> = Pick<
   | "hasUsedQrCode"
   | "hasActiveDiscountedBoarding"
   | "listPassengerVehicles"
+  | "listBoardedVehicleIds"
   | "getVehicleSpace"
   | "listFares"
   | "getBalance"

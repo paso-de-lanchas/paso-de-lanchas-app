@@ -55,6 +55,7 @@ export type BoardingErrorCode =
   | "VEHICLE_NOT_ALLOWED_ON_BOAT"
   | "VEHICLE_NOT_FOUND"
   | "VEHICLE_CHOICE_REQUIRED"
+  | "VEHICLE_ALREADY_BOARDED"
   | "VEHICLE_SPACE_FULL"
   | "PHYSICAL_CREDENTIAL_NOT_ALLOWED"
   | "INSUFFICIENT_BALANCE"
@@ -171,7 +172,7 @@ export function lowestFreeSeats(
 }
 
 /**
- * Boletos restantes que un pasajero puede comprar con QR en una misma salida de Lancha
+ * Boletos restantes que un pasajero puede comprar con QR en una misma salida
  * (máximo `MAX_QR_TICKETS` = 5 boletos activos por salida).
  */
 export function remainingQrTickets(activeTickets: number): number {

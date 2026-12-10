@@ -14,6 +14,7 @@ import {
   PHYSICAL_CREDENTIAL_NOTICE,
 } from "@/domain/boarding/discount-eligibility";
 import type { VesselKind } from "@/domain/fares/fare";
+import { vehicleSpaceLabel } from "@/domain/fleet/vehicle-space";
 
 import { confirmQrBoardingAction, scanQrAction, type ScanState } from "./actions";
 
@@ -258,6 +259,8 @@ function QrPreviewCard({
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
 
   const allCompanions = preview.existingTickets?.hasOwnSeat === true;
+  const isExtraVehicle = preview.extraVehicle && preview.vehicle !== null;
+  const allPedestrianCompanions = allCompanions && !isExtraVehicle;
   const canUsePhysicalCredential =
     preview.vesselKind === "BOAT" &&
     !allCompanions &&
@@ -392,7 +395,8 @@ function QrPreviewCard({
           <AlertCircle className="text-brand mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <p>
             Ya tiene {preview.existingTickets.count}{" "}
-            {preview.existingTickets.count === 1 ? "boleto" : "boletos"} en esta lancha (
+            {preview.existingTickets.count === 1 ? "boleto" : "boletos"}{" "}
+            {preview.vesselKind === "FERRY" ? "en este transbordador" : "en esta lancha"} (
             {preview.existingTickets.seats.length === 1
               ? `lugar ${preview.existingTickets.seats[0]}`
               : `lugares ${formatSeatList(preview.existingTickets.seats)}`}
@@ -514,6 +518,15 @@ function QrPreviewCard({
             <span className="text-ink font-bold tabular-nums">{pesos(holderAmountCents)}</span>
           </div>
         )}
+        {isExtraVehicle && preview.vehicle && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ink-muted">
+              Vehículo extra · {preview.vehicle.vehicleTypeName}
+              {preview.vehicle.plate ? ` ${preview.vehicle.plate}` : ""}
+            </span>
+            <span className="text-ink font-bold tabular-nums">{pesos(holderAmountCents)}</span>
+          </div>
+        )}
         {isOverflow && preview.nextDeparture ? (
           <>
             {(allCompanions ? currentSeatsCount : currentCompanionCount) > 0 && (
@@ -549,15 +562,15 @@ function QrPreviewCard({
             </div>
           </>
         ) : (
-          (allCompanions ? ticketCount : companionCount) > 0 && (
+          (allPedestrianCompanions ? ticketCount : companionCount) > 0 && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-ink-muted">
-                Acompañantes ({allCompanions ? ticketCount : companionCount} ×{" "}
+                Acompañantes ({allPedestrianCompanions ? ticketCount : companionCount} ×{" "}
                 {pesos(preview.companionFare.amountCents)})
               </span>
               <span className="text-ink font-bold tabular-nums">
                 {pesos(
-                  (allCompanions ? ticketCount : companionCount) *
+                  (allPedestrianCompanions ? ticketCount : companionCount) *
                     preview.companionFare.amountCents,
                 )}
               </span>
@@ -585,6 +598,13 @@ function QrPreviewCard({
           </span>
         </div>
       </div>
+
+      {isExtraVehicle && preview.vehicle && (
+        <p className="text-ink-muted -mt-2 text-xs">
+          Incluye el lugar del conductor y 1 espacio de{" "}
+          {vehicleSpaceLabel(preview.vehicle.vehicleSpace).toLowerCase()}.
+        </p>
+      )}
 
       {insufficientBalance && (
         <div
@@ -779,7 +799,7 @@ function ScanResult({ state }: { state: ScanState }) {
               </button>
             </div>
             <div className="flex flex-wrap gap-3">
-              {c.companionTickets.map((ticket) => (
+              {c.companionTickets.map((ticket, idx) => (
                 <div
                   key={ticket.ticketCode}
                   className="print-ticket-block border-brand text-ink flex min-w-[170px] flex-1 flex-col gap-1 rounded-2xl border-2 border-dashed bg-white p-3.5 sm:flex-none"
@@ -797,7 +817,10 @@ function ScanResult({ state }: { state: ScanState }) {
                     {c.vesselName} → {c.destinationDockName}
                   </span>
                   <span className="text-ink-muted text-xs">
-                    Acompañante de {c.passengerName} · {pesos(ticket.amountCents)}
+                    {c.extraVehicle && idx === 0 && c.vehicle
+                      ? `Vehículo · ${c.vehicle.plate ?? c.vehicle.vehicleTypeName}`
+                      : `Acompañante de ${c.passengerName}`}{" "}
+                    · {pesos(ticket.amountCents)}
                   </span>
                 </div>
               ))}

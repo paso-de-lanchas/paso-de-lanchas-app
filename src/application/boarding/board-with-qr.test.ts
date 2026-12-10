@@ -201,6 +201,14 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
     return this.state.vehicles.get(ownerId) ?? [];
   }
 
+  async listBoardedVehicleIds(_tx: "tx", departureId: string) {
+    return this.state.boardings
+      .filter(
+        (b) => b.departureId === departureId && b.status === "BOARDED" && b.vehicleId !== null,
+      )
+      .map((b) => b.vehicleId!);
+  }
+
   async getVehicleSpace(_tx: "tx", _departureId: string, space: VehicleSpace) {
     return this.state.vehicleSpace.get(space) ?? null;
   }
@@ -233,7 +241,7 @@ class InMemoryBoardingStore implements BoardingStore<"tx"> {
       saleId,
       departureId: data.departureId,
       passengerId: data.firstTicketAsCompanion ? null : data.passengerId,
-      vehicleId: data.firstTicketAsCompanion ? null : data.vehicleId,
+      vehicleId: data.vehicleId,
       seatNumber: data.seatNumber,
       fareId: data.fareId,
       fareCategory: data.fareCategory,
@@ -649,6 +657,7 @@ describe("escanear el QR: cobro y lugar en una sola transacción", () => {
       lockBoardingDeparture: (tx, dockId) => store.lockBoardingDeparture(tx, dockId),
       findPassenger: (tx, userId) => store.findPassenger(tx, userId),
       hasActiveBoarding: (tx, depId, userId) => store.hasActiveBoarding(tx, depId, userId),
+      listBoardedVehicleIds: (tx, depId) => store.listBoardedVehicleIds(tx, depId),
       getPassengerDepartureBoardings: (tx, depId, userId) =>
         store.getPassengerDepartureBoardings(tx, depId, userId),
       hasUsedQrCode: async () => false,
@@ -1599,23 +1608,279 @@ describe("volver a pasar el QR en la misma salida (solo Lancha)", () => {
     });
   });
 
-  it("en Transbordador sigue rechazando con ALREADY_BOARDED aunque use otro código QR", async () => {
-    store.state.departure!.vesselKind = "FERRY";
-    store.state.fares = [
-      fare({
-        id: "fare-ped",
-        vesselKind: "FERRY",
-        category: "PEDESTRIAN",
-        amount: Money.fromPesos("1.00"),
-      }),
-    ];
+  describe("Transbordador: volver a pasar el QR con otro vehículo o acompañantes", () => {
+    const car: BoardingVehicle = {
+      id: CAR_ID,
+      vehicleTypeId: 1,
+      vehicleTypeName: "Automóvil",
+      vehicleSpace: "CAR",
+      plate: "ABC-123",
+      color: "Blanco",
+      description: "Nissan Versa Blanco",
+    };
+    const moto: BoardingVehicle = {
+      id: MOTO_ID,
+      vehicleTypeId: 3,
+      vehicleTypeName: "Motocicleta",
+      vehicleSpace: "SMALL",
+      plate: "MOT-456",
+      color: "Rojo",
+      description: "Honda Cargo Rojo",
+    };
 
-    await boardMulti({ qr: "QR-STEP-1", ticketCount: 1 }, ADMIN);
+    beforeEach(() => {
+      store.state.departure!.vesselKind = "FERRY";
+      store.state.departure!.passengerCapacity = 40;
+      store.state.balances.set("ana", 500_00);
+      store.state.vehicles.set("ana", [car, moto]);
+      store.state.vehicleSpace = new Map([
+        ["CAR", { capacity: 15, occupied: 0 }],
+        ["SMALL", { capacity: 10, occupied: 0 }],
+      ]);
+      store.state.fares = [
+        fare({
+          id: "fare-ped",
+          vesselKind: "FERRY",
+          category: "PEDESTRIAN",
+          vehicleTypeId: null,
+          amount: Money.fromPesos("2.00"),
+        }),
+        fare({
+          id: "fare-car",
+          vesselKind: "FERRY",
+          category: "VEHICLE",
+          vehicleTypeId: 1,
+          amount: Money.fromPesos("60.00"),
+        }),
+        fare({
+          id: "fare-moto",
+          vesselKind: "FERRY",
+          category: "VEHICLE",
+          vehicleTypeId: 3,
+          amount: Money.fromPesos("25.00"),
+        }),
+      ];
+    });
 
-    const prevErr = await errorOf(previewMulti({ qr: "QR-STEP-2" }, ADMIN));
-    expect(prevErr.code).toBe("ALREADY_BOARDED");
+    it("pasajero que ya abordó con vehículo A vuelve a escanear con vehículo B: cobra B, sin passengerId, con vehicleId B y ocupa espacio B", async () => {
+      const first = await boardMulti(
+        { qr: "QR-STEP-1", mode: "VEHICLE", vehicleId: CAR_ID, ticketCount: 1 },
+        ADMIN,
+      );
+      expect(first.extraVehicle).toBe(false);
+      expect(first.amountCents).toBe(6000);
 
-    const boardErr = await errorOf(boardMulti({ qr: "QR-STEP-2", ticketCount: 1 }, ADMIN));
-    expect(boardErr.code).toBe("ALREADY_BOARDED");
+      const second = await boardMulti(
+        { qr: "QR-STEP-2", mode: "VEHICLE", vehicleId: MOTO_ID, ticketCount: 1 },
+        ADMIN,
+      );
+      expect(second).toMatchObject({
+        seatNumber: 2,
+        seats: [2],
+        ticketCount: 1,
+        fareCategory: "VEHICLE",
+        amountCents: 2500,
+        totalCents: 2500,
+        extraVehicle: true,
+        vehicle: { plate: "MOT-456", vehicleTypeName: "Motocicleta", color: "Rojo" },
+      });
+      expect(second.companionTickets).toHaveLength(1);
+      expect(second.companionTickets[0]).toMatchObject({
+        seatNumber: 2,
+        amountCents: 2500,
+      });
+
+      const extraBoarding = store.state.boardings[1]!;
+      expect(extraBoarding).toMatchObject({
+        passengerId: null,
+        vehicleId: MOTO_ID,
+        seatNumber: 2,
+        fareCategory: "VEHICLE",
+        qrCredentialId: "cred-ana",
+        qrTimeStep: 101,
+      });
+      expect(extraBoarding.ticketCode).toBeTruthy();
+      expect(store.state.departure!.occupiedSeats).toBe(2);
+      expect(store.state.vehicleSpace.get("CAR")!.occupied).toBe(1);
+      expect(store.state.vehicleSpace.get("SMALL")!.occupied).toBe(1);
+      expect(store.state.audits[1]?.details).toMatchObject({
+        vehicleId: MOTO_ID,
+        extraVehicle: true,
+      });
+    });
+
+    it("mismo vehículo A otra vez se rechaza con VEHICLE_ALREADY_BOARDED sin cobrar", async () => {
+      await boardMulti(
+        { qr: "QR-STEP-1", mode: "VEHICLE", vehicleId: CAR_ID, ticketCount: 1 },
+        ADMIN,
+      );
+      const balanceBefore = store.state.balances.get("ana");
+
+      const prevErr = await errorOf(
+        previewMulti({ qr: "QR-STEP-2", mode: "VEHICLE", vehicleId: CAR_ID }, ADMIN),
+      );
+      expect(prevErr.code).toBe("VEHICLE_ALREADY_BOARDED");
+      expect(prevErr.message).toBe("Ese vehículo ya va en este transbordador.");
+
+      const boardErr = await errorOf(
+        boardMulti({ qr: "QR-STEP-2", mode: "VEHICLE", vehicleId: CAR_ID, ticketCount: 1 }, ADMIN),
+      );
+      expect(boardErr.code).toBe("VEHICLE_ALREADY_BOARDED");
+      expect(boardErr.message).toBe("Ese vehículo ya va en este transbordador.");
+      expect(store.state.balances.get("ana")).toBe(balanceBefore);
+      expect(store.state.boardings).toHaveLength(1);
+    });
+
+    it("VEHICLE_CHOICE_REQUIRED excluye los vehículos ya abordados y si todos ya van lanza VEHICLE_ALREADY_BOARDED", async () => {
+      await boardMulti(
+        { qr: "QR-STEP-1", mode: "VEHICLE", vehicleId: CAR_ID, ticketCount: 1 },
+        ADMIN,
+      );
+
+      const choiceErr = await errorOf(previewMulti({ qr: "QR-STEP-2", mode: "VEHICLE" }, ADMIN));
+      expect(choiceErr.code).toBe("VEHICLE_CHOICE_REQUIRED");
+      expect(choiceErr.details.vehicles).toEqual([
+        {
+          id: MOTO_ID,
+          plate: "MOT-456",
+          color: "Rojo",
+          description: "Honda Cargo Rojo",
+          vehicleTypeName: "Motocicleta",
+        },
+      ]);
+
+      await boardMulti(
+        { qr: "QR-STEP-2", mode: "VEHICLE", vehicleId: MOTO_ID, ticketCount: 1 },
+        ADMIN,
+      );
+
+      const allBoardedPrev = await errorOf(
+        previewMulti({ qr: "QR-STEP-3", mode: "VEHICLE" }, ADMIN),
+      );
+      expect(allBoardedPrev.code).toBe("VEHICLE_ALREADY_BOARDED");
+      expect(allBoardedPrev.message).toBe(
+        "Todos los vehículos de Ana Pérez ya van en este transbordador.",
+      );
+
+      const allBoardedCharge = await errorOf(
+        boardMulti({ qr: "QR-STEP-3", mode: "VEHICLE", ticketCount: 1 }, ADMIN),
+      );
+      expect(allBoardedCharge.code).toBe("VEHICLE_ALREADY_BOARDED");
+      expect(allBoardedCharge.message).toBe(
+        "Todos los vehículos de Ana Pérez ya van en este transbordador.",
+      );
+    });
+
+    it("segundo escaneo a pie con 2 boletos cobra 2 acompañantes PEDESTRIAN sin ocupar espacio de vehículo", async () => {
+      await boardMulti(
+        { qr: "QR-STEP-1", mode: "VEHICLE", vehicleId: CAR_ID, ticketCount: 1 },
+        ADMIN,
+      );
+
+      const second = await boardMulti(
+        { qr: "QR-STEP-2", mode: "PEDESTRIAN", ticketCount: 2 },
+        ADMIN,
+      );
+      expect(second).toMatchObject({
+        seats: [2, 3],
+        ticketCount: 2,
+        fareCategory: "PEDESTRIAN",
+        amountCents: 200,
+        totalCents: 400,
+        extraVehicle: false,
+        vehicle: null,
+      });
+      expect(second.companionTickets).toHaveLength(2);
+      expect(store.state.boardings[1]).toMatchObject({
+        passengerId: null,
+        vehicleId: null,
+        fareCategory: "PEDESTRIAN",
+      });
+      expect(store.state.boardings[2]).toMatchObject({
+        passengerId: null,
+        vehicleId: null,
+        fareCategory: "PEDESTRIAN",
+      });
+      expect(store.state.vehicleSpace.get("CAR")!.occupied).toBe(1);
+      expect(store.state.vehicleSpace.get("SMALL")!.occupied).toBe(0);
+    });
+
+    it("respeta el límite de 5 boletos activos en transbordador (con 4 rechaza 2; con 5 rechaza 1)", async () => {
+      await boardMulti(
+        { qr: "QR-STEP-1", mode: "VEHICLE", vehicleId: CAR_ID, ticketCount: 4 },
+        ADMIN,
+      );
+
+      const overLimit = await errorOf(
+        boardMulti({ qr: "QR-STEP-2", mode: "PEDESTRIAN", ticketCount: 2 }, ADMIN),
+      );
+      expect(overLimit.code).toBe("TICKET_LIMIT_REACHED");
+      expect(overLimit.message).toBe(
+        "El pasajero ya tiene 4 boletos en este transbordador. Solo puede comprar 1 más.",
+      );
+
+      await boardMulti(
+        { qr: "QR-STEP-2", mode: "VEHICLE", vehicleId: MOTO_ID, ticketCount: 1 },
+        ADMIN,
+      );
+
+      const prevFull = await errorOf(previewMulti({ qr: "QR-STEP-3", mode: "PEDESTRIAN" }, ADMIN));
+      expect(prevFull.code).toBe("TICKET_LIMIT_REACHED");
+      expect(prevFull.message).toBe(
+        "El pasajero ya tiene 5 boletos en este transbordador (el máximo por QR).",
+      );
+
+      const boardFull = await errorOf(
+        boardMulti({ qr: "QR-STEP-3", mode: "PEDESTRIAN", ticketCount: 1 }, ADMIN),
+      );
+      expect(boardFull.code).toBe("TICKET_LIMIT_REACHED");
+      expect(boardFull.message).toBe(
+        "El pasajero ya tiene 5 boletos en este transbordador (el máximo por QR).",
+      );
+    });
+
+    it("vista previa con vehículo extra devuelve existingTickets, extraVehicle: true y holderFare del vehículo B", async () => {
+      await boardMulti(
+        { qr: "QR-STEP-1", mode: "VEHICLE", vehicleId: CAR_ID, ticketCount: 2 },
+        ADMIN,
+      );
+
+      const prev = await previewMulti(
+        { qr: "QR-STEP-2", mode: "VEHICLE", vehicleId: MOTO_ID },
+        ADMIN,
+      );
+      expect(prev.existingTickets).toEqual({
+        count: 2,
+        seats: [1, 2],
+        hasOwnSeat: true,
+        remaining: 3,
+      });
+      expect(prev.extraVehicle).toBe(true);
+      expect(prev.holderFare).toEqual({ category: "VEHICLE", amountCents: 2500 });
+      expect(prev.companionFare).toEqual({ category: "PEDESTRIAN", amountCents: 200 });
+      expect(prev.vehicle).toEqual({
+        id: MOTO_ID,
+        plate: "MOT-456",
+        vehicleTypeName: "Motocicleta",
+        vehicleSpace: "SMALL",
+        color: "Rojo",
+      });
+      expect(prev.maxTickets).toBe(3);
+    });
+
+    it("toBoardingError traduce P2002 de boardings_one_active_per_vehicle a VEHICLE_ALREADY_BOARDED", () => {
+      const prismaErr = new Prisma.PrismaClientKnownRequestError(
+        "Unique constraint failed on the constraint: `boardings_one_active_per_vehicle`",
+        {
+          code: "P2002",
+          clientVersion: "7.10.1",
+          meta: { target: ["boardings_one_active_per_vehicle"] },
+        },
+      );
+      const mapped = toBoardingError(prismaErr);
+      expect(mapped).toBeInstanceOf(BoardingError);
+      expect((mapped as BoardingError).code).toBe("VEHICLE_ALREADY_BOARDED");
+      expect((mapped as BoardingError).message).toBe("Ese vehículo ya va en este transbordador.");
+    });
   });
 });

@@ -147,6 +147,9 @@ export function BoardingNotice({
               const vesselWithCode = trip.vesselCode
                 ? `${trip.vesselName} (${trip.vesselCode})`
                 : trip.vesselName;
+              const vehicleLabels = trip.tickets
+                .map((t) => t.vehicleLabel)
+                .filter((v): v is string => Boolean(v));
               return (
                 <article
                   key={trip.departureId}
@@ -189,6 +192,7 @@ export function BoardingNotice({
                   <p className="mt-1 text-xs tabular-nums opacity-90">
                     {trip.originDockName} → {trip.destinationDockName} · Pagaste{" "}
                     {currency.format(trip.totalCents / 100)}
+                    {vehicleLabels.length > 0 ? ` · ${vehicleLabels.join(", ")}` : ""}
                   </p>
 
                   {trip.cancellation.allowed && (
@@ -422,11 +426,15 @@ export function BoardingNotice({
               ? `Salió ${departedLabel}`
               : STATUS_LABELS[boarding.departureStatus]}{" "}
             · Pagaste {currency.format(displayTotalCents / 100)}
-            {boarding.vehiclePlate
-              ? ` · Vehículo ${boarding.vehiclePlate}`
-              : boarding.vehicleTypeName
-                ? ` · ${boarding.vehicleTypeName}`
-                : ""}
+            {(() => {
+              const labels = (boarding.tickets ?? [])
+                .map((t) => t.vehicleLabel)
+                .filter((v): v is string => Boolean(v));
+              if (labels.length > 1) return ` · ${labels.join(", ")}`;
+              if (boarding.vehiclePlate) return ` · Vehículo ${boarding.vehiclePlate}`;
+              if (boarding.vehicleTypeName) return ` · ${boarding.vehicleTypeName}`;
+              return "";
+            })()}
           </p>
         </div>
 
