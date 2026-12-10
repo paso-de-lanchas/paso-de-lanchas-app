@@ -56,7 +56,9 @@ export async function cancelMyTicketsAction(input: {
     const message =
       result.refundCents > 0
         ? `Cancelaste ${result.cancelledCount} ${plural}. Te reembolsamos ${Money.fromCents(result.refundCents).format()} a tu saldo.`
-        : `Cancelaste ${result.cancelledCount} ${plural}. No hubo reembolso porque el abordaje ya estaba cerrado.`;
+        : result.vesselKind === "FERRY"
+          ? `Cancelaste ${result.cancelledCount} ${plural}. En el transbordador no hay reembolso.`
+          : `Cancelaste ${result.cancelledCount} ${plural}. No hubo reembolso porque el abordaje ya estaba cerrado.`;
 
     return {
       ok: true,

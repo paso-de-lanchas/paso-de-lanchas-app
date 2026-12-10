@@ -65,6 +65,7 @@ export function createCancelBoarding<Tx>(deps: {
         const { refund } = assessTicketOfficeCancellation(
           boarding.boardingStatus,
           boarding.departureStatus,
+          boarding.vesselKind,
         );
         const refundMethod = !refund
           ? ("NONE" as const)
@@ -82,6 +83,7 @@ export function createCancelBoarding<Tx>(deps: {
             : !refund
               ? buildBoardingCancelledNoRefundNotification({
                   reason: input.reason,
+                  vesselKind: boarding.vesselKind,
                 })
               : null
           : null;
@@ -98,6 +100,7 @@ export function createCancelBoarding<Tx>(deps: {
         return {
           boardingId: boarding.boardingId,
           saleId: boarding.saleId,
+          vesselKind: boarding.vesselKind,
           seatNumber: boarding.seatNumber,
           fareCategory: boarding.fareCategory,
           amountCents: boarding.amount.cents,

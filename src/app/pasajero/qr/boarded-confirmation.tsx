@@ -489,6 +489,7 @@ export function BoardedConfirmation({
           open={cancelOpen}
           saleId={boarding.saleId}
           vesselName={boarding.vesselName}
+          vesselKind={boarding.vesselKind}
           routeLabel={`${boarding.originDockName} → ${boarding.destinationDockName}`}
           tickets={boarding.tickets}
           refund={cancelPolicy.allowed ? cancelPolicy.refund : false}

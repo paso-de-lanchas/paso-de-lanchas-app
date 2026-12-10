@@ -332,7 +332,9 @@ export async function cancelBoardingAction(
         ? `Abordaje cancelado. Se devolvieron ${Money.fromCents(result.refundedAmountCents).format()} en efectivo.`
         : result.refundMethod === "BALANCE"
           ? `Abordaje cancelado. Se reembolsaron ${Money.fromCents(result.refundedAmountCents).format()} al saldo del pasajero.`
-          : "Abordaje cancelado sin devolución (el abordaje ya cerró).";
+          : result.vesselKind === "FERRY"
+            ? "Abordaje cancelado sin devolución (en el transbordador no se reembolsa)."
+            : "Abordaje cancelado sin devolución (el abordaje ya cerró).";
     return {
       status: "success",
       boardingId: result.boardingId,

@@ -73,11 +73,25 @@ export function createPrismaTicketOfficeQueries(db: PrismaClient = prisma): Tick
       const rows = await db.boarding.findMany({
         where: {
           status: "BOARDED",
-          departure: {
-            originDockId: dockId,
-            status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED"] },
-            ...(vesselKind ? { vesselKind } : {}),
-          },
+          departure:
+            vesselKind === "FERRY"
+              ? { originDockId: dockId, vesselKind: "FERRY", status: "BOARDING" }
+              : vesselKind === "BOAT"
+                ? {
+                    originDockId: dockId,
+                    vesselKind: "BOAT",
+                    status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED"] },
+                  }
+                : {
+                    originDockId: dockId,
+                    OR: [
+                      {
+                        vesselKind: "BOAT",
+                        status: { in: ["QUEUED", "BOARDING", "BOARDING_CLOSED"] },
+                      },
+                      { vesselKind: "FERRY", status: "BOARDING" },
+                    ],
+                  },
         },
         orderBy: [{ createdAt: "desc" }, { seatNumber: "desc" }],
         take: 100,

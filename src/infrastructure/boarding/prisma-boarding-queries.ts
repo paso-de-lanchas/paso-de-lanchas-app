@@ -12,6 +12,7 @@ import {
   FINISHED_TRIP_VISIBILITY_MS,
   type PassengerDepartureStatus,
 } from "@/domain/boarding/passenger-trip-status";
+import type { FareCategory } from "@/domain/fares/fare";
 import { estimateDeparture } from "@/domain/passenger-info/eta";
 import { vehicleSpaceLabel } from "@/domain/fleet/vehicle-space";
 import { Money } from "@/domain/shared/money";
@@ -25,6 +26,20 @@ function firstNameOf(fullName: string | null | undefined): string | null {
   if (!fullName) return null;
   const first = fullName.trim().split(/\s+/)[0];
   return first || null;
+}
+
+function formatTicketVehicleLabel(
+  vehicle: { plate: string | null; vehicleType: { name: string } } | null,
+  fareCategory: FareCategory,
+): string | null {
+  if (vehicle) {
+    const typeName = vehicle.vehicleType.name.toLowerCase();
+    return vehicle.plate ? `${typeName} (${vehicle.plate})` : typeName;
+  }
+  if (fareCategory === "VEHICLE") {
+    return "vehículo";
+  }
+  return null;
 }
 
 export function createPrismaBoardingQueries(db: PrismaClient = prisma): BoardingQueries {
@@ -194,6 +209,12 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           amountCharged: true,
           fareCategory: true,
           status: true,
+          vehicle: {
+            select: {
+              plate: true,
+              vehicleType: { select: { name: true } },
+            },
+          },
           sale: { select: { channel: true, passengerId: true } },
         },
       });
@@ -219,6 +240,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
         amountCents: Money.fromPesos(b.amountCharged).cents,
         seatNumber: b.seatNumber,
         fareCategory: b.fareCategory,
+        vehicleLabel: formatTicketVehicleLabel(b.vehicle, b.fareCategory),
       }));
 
       return {
@@ -271,6 +293,12 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           fareCategory: true,
           amountCharged: true,
           createdAt: true,
+          vehicle: {
+            select: {
+              plate: true,
+              vehicleType: { select: { name: true } },
+            },
+          },
           sale: { select: { channel: true, passengerId: true, createdAt: true } },
           departure: {
             select: {
@@ -306,6 +334,7 @@ export function createPrismaBoardingQueries(db: PrismaClient = prisma): Boarding
           amountCents: Money.fromPesos(row.amountCharged).cents,
           seatNumber: row.seatNumber,
           fareCategory: row.fareCategory,
+          vehicleLabel: formatTicketVehicleLabel(row.vehicle, row.fareCategory),
         };
         const rowOwnedQrSale =
           row.sale.channel === "QR_BALANCE" && row.sale.passengerId === passengerId;

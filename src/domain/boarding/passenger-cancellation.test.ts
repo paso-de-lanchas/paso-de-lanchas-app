@@ -21,33 +21,43 @@ describe("passengerCancellationPolicy", () => {
     ).toEqual({ allowed: true, refund: false });
   });
 
-  it("rechaza transbordador indicando cancelar en taquilla", () => {
+  it("permite cancelar sin reembolso en transbordador solo mientras aborda", () => {
     expect(
       passengerCancellationPolicy({ vesselKind: "FERRY", departureStatus: "BOARDING" }),
-    ).toEqual({
-      allowed: false,
-      code: "FERRY_NOT_CANCELLABLE",
-      message: "En el transbordador cancela en taquilla.",
-    });
+    ).toEqual({ allowed: true, refund: false });
   });
 
-  it("rechaza salidas en tránsito o finalizadas", () => {
-    for (const departureStatus of ["IN_TRANSIT", "FINISHED"]) {
-      expect(passengerCancellationPolicy({ vesselKind: "BOAT", departureStatus })).toEqual({
+  it("rechaza transbordador con abordaje cerrado o en fila", () => {
+    for (const departureStatus of ["BOARDING_CLOSED", "QUEUED"]) {
+      expect(passengerCancellationPolicy({ vesselKind: "FERRY", departureStatus })).toEqual({
         allowed: false,
-        code: "DEPARTURE_ALREADY_STARTED",
-        message: "El viaje ya inició; ya no se pueden cancelar boletos.",
+        code: "FERRY_ONLY_WHILE_BOARDING",
+        message: "En el transbordador solo puedes cancelar mientras está abordando.",
       });
     }
   });
 
-  it("rechaza salidas canceladas", () => {
-    expect(
-      passengerCancellationPolicy({ vesselKind: "BOAT", departureStatus: "CANCELLED" }),
-    ).toMatchObject({
-      allowed: false,
-      code: "DEPARTURE_NOT_ACTIVE",
-    });
+  it("rechaza salidas en tránsito o finalizadas en lancha y transbordador", () => {
+    for (const vesselKind of ["BOAT", "FERRY"] as const) {
+      for (const departureStatus of ["IN_TRANSIT", "FINISHED"]) {
+        expect(passengerCancellationPolicy({ vesselKind, departureStatus })).toEqual({
+          allowed: false,
+          code: "DEPARTURE_ALREADY_STARTED",
+          message: "El viaje ya inició; ya no se pueden cancelar boletos.",
+        });
+      }
+    }
+  });
+
+  it("rechaza salidas canceladas en lancha y transbordador", () => {
+    for (const vesselKind of ["BOAT", "FERRY"] as const) {
+      expect(
+        passengerCancellationPolicy({ vesselKind, departureStatus: "CANCELLED" }),
+      ).toMatchObject({
+        allowed: false,
+        code: "DEPARTURE_NOT_ACTIVE",
+      });
+    }
   });
 });
 

@@ -19,6 +19,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
   boarding: LockedBoardingCancellation = {
     boardingId: BOARDING_ID,
     departureId: "departure-1",
+    vesselKind: "BOAT",
     departureStatus: "BOARDING",
     occupiedSeats: 2,
     passengerCapacity: 10,
@@ -34,6 +35,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     fareCategory: "GENERAL",
   };
   occupiedSeats = 2;
+  vehicleSpacesFreed: string[] = [];
   cancelled = false;
   notificationsEnabled = true;
   walletRefunds: Array<{ passengerId: string | null; amountCents: number }> = [];
@@ -44,6 +46,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     const snapshot = {
       boarding: { ...this.boarding },
       occupiedSeats: this.occupiedSeats,
+      vehicleSpacesFreed: [...this.vehicleSpacesFreed],
       cancelled: this.cancelled,
       walletRefunds: [...this.walletRefunds],
       cashRefunds: [...this.cashRefunds],
@@ -54,6 +57,7 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     } catch (error) {
       this.boarding = snapshot.boarding;
       this.occupiedSeats = snapshot.occupiedSeats;
+      this.vehicleSpacesFreed = snapshot.vehicleSpacesFreed;
       this.cancelled = snapshot.cancelled;
       this.walletRefunds = snapshot.walletRefunds;
       this.cashRefunds = snapshot.cashRefunds;
@@ -78,6 +82,9 @@ class MemoryCancellationStore implements BoardingCancellationStore<"tx"> {
     this.cancelled = true;
     this.boarding.boardingStatus = "CANCELLED";
     this.occupiedSeats -= 1;
+    if (input.boarding.vehicleSpace) {
+      this.vehicleSpacesFreed.push(input.boarding.vehicleSpace);
+    }
     const notifications: PersonalNotification[] = [];
     if (input.refund && input.boarding.paymentMethod === "BALANCE") {
       this.walletRefunds.push({
@@ -285,5 +292,70 @@ describe("cancelar abordaje", () => {
     expect(store.walletRefunds).toEqual([]);
     expect(result.notifications).toEqual([]);
     expect(store.occupiedSeats).toBe(1);
+  });
+
+  it("en transbordador BOARDING con saldo y vehículo cancela sin reembolso, libera espacio y notifica", async () => {
+    store.boarding.vesselKind = "FERRY";
+    store.boarding.departureStatus = "BOARDING";
+    store.boarding.fareCategory = "VEHICLE";
+    store.boarding.vehicleTypeId = 1;
+    store.boarding.vehicleSpace = "CAR";
+    store.boarding.amount = Money.fromPesos("60.00");
+
+    const result = await cancel({ boardingId: BOARDING_ID, reason: "Pasajero desistió" }, ACTOR);
+
+    expect(result).toMatchObject({
+      vesselKind: "FERRY",
+      refunded: false,
+      refundMethod: "NONE",
+      refundedAmountCents: 0,
+    });
+    expect(store.walletRefunds).toEqual([]);
+    expect(store.cashRefunds).toEqual([]);
+    expect(store.occupiedSeats).toBe(1);
+    expect(store.vehicleSpacesFreed).toEqual(["CAR"]);
+    expect(result.notifications).toEqual([
+      {
+        userId: "passenger-1",
+        draft: {
+          type: NOTIFICATION_TYPES.BOARDING_CANCELLED_REFUND,
+          title: "Boleto cancelado",
+          body: "Tu boleto fue cancelado en taquilla. En el transbordador no hay reembolso. Motivo: Pasajero desistió.",
+        },
+      },
+    ]);
+  });
+
+  it("en transbordador BOARDING con pago en efectivo cancela sin devolución en caja", async () => {
+    store.boarding.vesselKind = "FERRY";
+    store.boarding.departureStatus = "BOARDING";
+    store.boarding.paymentMethod = "CASH";
+    store.boarding.passengerId = null;
+    store.boarding.amount = Money.fromPesos("60.00");
+
+    const result = await cancel({ boardingId: BOARDING_ID, reason: "Error de captura" }, ACTOR);
+
+    expect(result).toMatchObject({
+      vesselKind: "FERRY",
+      refunded: false,
+      refundMethod: "NONE",
+      refundedAmountCents: 0,
+    });
+    expect(store.cashRefunds).toEqual([]);
+    expect(store.walletRefunds).toEqual([]);
+    expect(store.occupiedSeats).toBe(1);
+  });
+
+  it("en transbordador BOARDING_CLOSED rechaza cancelar con FERRY_ONLY_WHILE_BOARDING", async () => {
+    store.boarding.vesselKind = "FERRY";
+    store.boarding.departureStatus = "BOARDING_CLOSED";
+
+    await expect(
+      cancel({ boardingId: BOARDING_ID, reason: "Se bajó" }, ACTOR),
+    ).rejects.toMatchObject({
+      code: "FERRY_ONLY_WHILE_BOARDING",
+    });
+    expect(store.cancelled).toBe(false);
+    expect(store.occupiedSeats).toBe(2);
   });
 });

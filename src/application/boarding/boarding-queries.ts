@@ -18,6 +18,7 @@ export interface PassengerTripTicket {
   amountCents: number;
   seatNumber: number;
   fareCategory: FareCategory;
+  vehicleLabel?: string | null;
 }
 
 /** Viaje activo del pasajero agrupado por salida (puede tener varias ventas en la misma salida). */

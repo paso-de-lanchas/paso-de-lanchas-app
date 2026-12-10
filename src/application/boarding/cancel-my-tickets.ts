@@ -8,6 +8,7 @@ import {
   passengerCancellationPolicy,
   pickBoardingsToCancel,
 } from "@/domain/boarding/passenger-cancellation";
+import type { VesselKind } from "@/domain/fares/fare";
 import {
   buildPassengerTicketsCancelledNotification,
   type PersonalNotification,
@@ -29,6 +30,7 @@ export const cancelMyTicketsSchema = z.object({
 export type CancelMyTicketsInput = z.infer<typeof cancelMyTicketsSchema>;
 
 export interface CancelMyTicketsResult {
+  vesselKind: VesselKind;
   cancelledCount: number;
   refundCents: number;
   seats: number[];
@@ -37,15 +39,19 @@ export interface CancelMyTicketsResult {
 }
 
 const CANCEL_REASON_WITH_REFUND = "Cancelado por el pasajero desde la app";
-const CANCEL_REASON_NO_REFUND =
+const CANCEL_REASON_NO_REFUND_CLOSED =
   "Cancelado por el pasajero desde la app (sin reembolso: abordaje cerrado)";
+const CANCEL_REASON_NO_REFUND_FERRY =
+  "Cancelado por el pasajero desde la app (sin reembolso: transbordador)";
 
 /**
- * Permite al pasajero cancelar uno o varios boletos de una compra suya con QR (`QR_BALANCE`)
- * en lancha:
- * - En `BOARDING`: reembolsa al saldo en un solo abono `REFUND`.
- * - En `BOARDING_CLOSED`: libera los lugares sin reembolso.
- * Siempre cancela primero los boletos más baratos (descuento antes que general).
+ * Permite al pasajero cancelar uno o varios boletos de una compra suya con QR (`QR_BALANCE`):
+ * - Lancha (`BOAT`):
+ *   - En `QUEUED` o `BOARDING`: reembolsa al saldo en un solo abono `REFUND`.
+ *   - En `BOARDING_CLOSED`: libera los lugares sin reembolso.
+ * - Transbordador (`FERRY`):
+ *   - Solo en `BOARDING`: libera los lugares y espacios de vehículo sin reembolso.
+ * Siempre cancela primero los boletos más baratos (descuento o acompañante a pie antes que vehículo).
  */
 export function createCancelMyTickets<Tx>(deps: {
   store: PassengerCancellationStore<Tx>;
@@ -101,10 +107,15 @@ export function createCancelMyTickets<Tx>(deps: {
         const totalRefundCents = policy.refund
           ? selected.reduce((sum, ticket) => sum + ticket.amountCents, 0)
           : 0;
-        const cancelReason = policy.refund ? CANCEL_REASON_WITH_REFUND : CANCEL_REASON_NO_REFUND;
+        const cancelReason = policy.refund
+          ? CANCEL_REASON_WITH_REFUND
+          : locked.vesselKind === "FERRY"
+            ? CANCEL_REASON_NO_REFUND_FERRY
+            : CANCEL_REASON_NO_REFUND_CLOSED;
         const notificationDraft = buildPassengerTicketsCancelledNotification({
           count: selected.length,
           refundCents: policy.refund ? totalRefundCents : null,
+          vesselKind: locked.vesselKind,
         });
 
         const outcome = await deps.store.cancelPassengerTickets(tx, {
@@ -119,6 +130,7 @@ export function createCancelMyTickets<Tx>(deps: {
         });
 
         return {
+          vesselKind: locked.vesselKind,
           cancelledCount: selected.length,
           refundCents: totalRefundCents,
           seats: selected.map((t) => t.seatNumber).sort((a, b) => a - b),

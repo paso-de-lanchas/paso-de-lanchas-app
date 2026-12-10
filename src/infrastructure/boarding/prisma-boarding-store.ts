@@ -61,6 +61,7 @@ interface LockedNextRow extends LockedRow {
 interface LockedCancellationRow {
   boarding_id: string;
   departure_id: string;
+  vessel_kind: VesselKind;
   departure_status: string;
   occupied_seats: number;
   passenger_capacity: number;
@@ -87,6 +88,7 @@ interface LockedPassengerSaleRow {
   amount_charged: string;
   fare_category: FareCategory;
   boarding_status: string;
+  vehicle_space: VehicleSpaceKind | null;
 }
 
 /**
@@ -418,7 +420,8 @@ export class PrismaBoardingStore
   ): Promise<LockedBoardingCancellation | null> {
     await tx.$executeRaw`SELECT id FROM docks WHERE id = ${dockId}::uuid FOR UPDATE`;
     const rows = await tx.$queryRaw<LockedCancellationRow[]>`
-      SELECT b.id AS boarding_id, d.id AS departure_id, d.status::text AS departure_status,
+      SELECT b.id AS boarding_id, d.id AS departure_id, d.vessel_kind::text AS vessel_kind,
+             d.status::text AS departure_status,
              d.occupied_seats, d.passenger_capacity, b.status::text AS boarding_status,
              COALESCE(b.passenger_id, s.passenger_id) AS passenger_id,
              s.id AS sale_id, s.payment_method::text AS payment_method,
@@ -438,6 +441,7 @@ export class PrismaBoardingStore
     return {
       boardingId: row.boarding_id,
       departureId: row.departure_id,
+      vesselKind: row.vessel_kind,
       departureStatus: row.departure_status,
       occupiedSeats: Number(row.occupied_seats),
       passengerCapacity: Number(row.passenger_capacity),
@@ -646,10 +650,13 @@ export class PrismaBoardingStore
              b.seat_number,
              b.amount_charged::text AS amount_charged,
              b.fare_category::text AS fare_category,
-             b.status::text AS boarding_status
+             b.status::text AS boarding_status,
+             vt.space::text AS vehicle_space
       FROM boardings b
       JOIN departures d ON d.id = b.departure_id
       JOIN sales s ON s.id = b.sale_id
+      JOIN fares f ON f.id = b.fare_id
+      LEFT JOIN vehicle_types vt ON vt.id = f.vehicle_type_id
       WHERE d.id = ${targetDepartureId}::uuid
         AND s.passenger_id = ${passengerId}::uuid
         AND s.channel = 'QR_BALANCE'
@@ -671,6 +678,7 @@ export class PrismaBoardingStore
         amountCents: Money.fromPesos(row.amount_charged).cents,
         fareCategory: row.fare_category,
         status: row.boarding_status,
+        vehicleSpace: row.vehicle_space,
       })),
     };
   }
@@ -712,6 +720,25 @@ export class PrismaBoardingStore
         "DEPARTURE_OCCUPANCY_INCONSISTENT",
         "No se pudieron liberar los lugares porque la ocupación de la salida no coincide.",
       );
+    }
+
+    for (const ticket of input.tickets) {
+      if (ticket.vehicleSpace) {
+        const freedVehicleSpace = await tx.departureVehicleSpaceCapacity.updateMany({
+          where: {
+            departureId: input.departureId,
+            space: ticket.vehicleSpace,
+            occupied: { gt: 0 },
+          },
+          data: { occupied: { decrement: 1 } },
+        });
+        if (freedVehicleSpace.count !== 1) {
+          throw new DomainError(
+            "VEHICLE_OCCUPANCY_INCONSISTENT",
+            "No se pudo liberar el espacio del vehículo.",
+          );
+        }
+      }
     }
 
     if (input.refund) {

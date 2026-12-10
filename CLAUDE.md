@@ -387,6 +387,10 @@ repositorio:
   su área y sin recargas en línea (`getDayDetail` en `src/application/reports/day-detail.ts`, vista compartida
   `src/components/reports/`). Las listas con fecha muestran lo más nuevo arriba (Abordajes de la salida, Viajes del
   muelle, tablas de Reportes); las gráficas siguen de izquierda a derecha.
+- **Cancelar en transbordador (ADR 0015, 2026-12-10):** regla única para transbordador en la app y en taquilla: solo
+  mientras la salida está `BOARDING` y **sin reembolso** (aunque se haya pagado en efectivo; `refund_method = NONE`).
+  `passengerCancellationPolicy` y `assessTicketOfficeCancellation` usan el tipo real de la salida; cancelar desde la
+  app ahora libera también el espacio del vehículo. La lancha no cambia.
 
 ## Stack (versiones instaladas)
 
@@ -569,6 +573,7 @@ npm run build && npm run start   probar la PWA y el modo sin conexión (en `npm 
 | 2026-12-10 | Omar (con Claude y Antigravity) | Venta en efectivo con paso de confirmación: vista previa de solo lectura con desglose del servidor, «Corregir» / «Confirmar compra» (Enter/Esc) y `TICKET_SALE_TOTAL_CHANGED` si la tarifa cambió; pruebas de dominio, caso de uso y E2E (`taquilla.spec.ts`, `lista-pasajeros.spec.ts`) |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Registro de devoluciones (ADR 0014): campos de devolución en `boardings` con `CHECK` y relleno del historial, `recordBoardingCancellation` en todos los caminos de cancelación, efectivo devuelto desde el turno de quien cancela, corte de caja y reportes (bruto, devoluciones por fecha de devolución, neto, CSV) y cancelación en taquilla con las reglas de la app (sin devolución con abordaje cerrado); pruebas de dominio, caso de uso, integración (`refunds-ledger.test.ts`) y E2E (`taquilla.spec.ts`) |
 | 2026-12-10 | Omar (con Claude y Antigravity) | Ingreso por día con detalle de cada compra y recarga (superadmin todos los muelles; admin solo su muelle y área en `/admin/ingresos`), CSV por día y «lo más nuevo arriba» en las listas con fecha; pruebas de dominio, caso de uso, integración (`day-detail.test.ts`) y E2E (`ingresos-por-dia.spec.ts`) |
+| 2026-12-10 | Omar (con Claude y Antigravity) | Cancelar en transbordador (ADR 0015): solo abordando y sin reembolso en la app y en taquilla, liberando lugar y espacio de vehículo; avisos «Cancelar sin reembolso» y «Sin devolución»; pruebas de dominio, caso de uso, integración (`cancelar-transbordador.test.ts`) y E2E (`cancelar-boletos-pasajero.spec.ts`) |
 
 ## Registro de errores y soluciones
 

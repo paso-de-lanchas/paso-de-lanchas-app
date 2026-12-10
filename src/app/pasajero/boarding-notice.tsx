@@ -103,6 +103,7 @@ export function BoardingNotice({
       open={cancelTarget !== null}
       saleId={cancelTarget?.saleId ?? ""}
       vesselName={cancelTarget?.vesselName ?? ""}
+      vesselKind={cancelTarget?.vesselKind ?? "BOAT"}
       routeLabel={
         cancelTarget ? `${cancelTarget.originDockName} → ${cancelTarget.destinationDockName}` : ""
       }

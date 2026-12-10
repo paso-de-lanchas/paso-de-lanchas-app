@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 
 import type { PassengerTripTicket } from "@/application/boarding/boarding-queries";
 import { pickBoardingsToCancel } from "@/domain/boarding/passenger-cancellation";
+import type { VesselKind } from "@/domain/fares/fare";
 
 import { cancelMyTicketsAction } from "./viajes-activos-actions";
 
@@ -15,6 +16,7 @@ export interface CancelTicketsDialogProps {
   open: boolean;
   saleId: string;
   vesselName: string;
+  vesselKind?: VesselKind;
   routeLabel: string;
   tickets: PassengerTripTicket[];
   refund: boolean;
@@ -29,12 +31,13 @@ export interface CancelTicketsDialogProps {
 
 /**
  * Diálogo modal accesible sobre `<dialog>` nativo para que el pasajero cancele 1…N boletos
- * de una compra con QR en lancha.
+ * de una compra con QR (lancha o transbordador).
  */
 export function CancelTicketsDialog({
   open,
   saleId,
   vesselName,
+  vesselKind = "BOAT",
   routeLabel,
   tickets,
   refund,
@@ -87,6 +90,10 @@ export function CancelTicketsDialog({
 
   const selectedTickets = tickets.length > 0 ? pickBoardingsToCancel(tickets, safeCount) : [];
   const refundCents = selectedTickets.reduce((sum, ticket) => sum + ticket.amountCents, 0);
+  const selectedVehicles = selectedTickets
+    .map((ticket) => ticket.vehicleLabel)
+    .filter((label): label is string => Boolean(label));
+  const isFerry = vesselKind === "FERRY";
 
   function handleConfirm() {
     setErrorMessage(null);
@@ -198,6 +205,21 @@ export function CancelTicketsDialog({
               <div className="border-success-ink/25 bg-success-bg text-success-ink rounded-xl border px-4 py-3 text-sm font-bold tabular-nums">
                 Te reembolsamos {currency.format(refundCents / 100)} a tu saldo
               </div>
+            ) : isFerry ? (
+              <div className="bg-warning-bg text-warning-ink flex items-start gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-semibold">
+                <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                <div className="space-y-1">
+                  <p className="tabular-nums">
+                    En el transbordador no hay reembolso: perderás{" "}
+                    {currency.format(refundCents / 100)}.
+                  </p>
+                  {selectedVehicles.map((vehicleLabel, index) => (
+                    <p key={`${vehicleLabel}-${index}`}>
+                      Se cancela también el lugar de tu {vehicleLabel}.
+                    </p>
+                  ))}
+                </div>
+              </div>
             ) : (
               <div className="bg-warning-bg text-warning-ink flex items-start gap-2.5 rounded-xl border border-amber-300 px-3.5 py-3 text-sm font-semibold">
                 <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
@@ -236,7 +258,9 @@ export function CancelTicketsDialog({
               >
                 {pending
                   ? "Cancelando…"
-                  : `Cancelar ${safeCount} ${safeCount === 1 ? "boleto" : "boletos"}`}
+                  : !refund && isFerry
+                    ? "Cancelar sin reembolso"
+                    : `Cancelar ${safeCount} ${safeCount === 1 ? "boleto" : "boletos"}`}
               </button>
             </div>
           </>

@@ -44,4 +44,35 @@ describe("cancelación de abordajes en taquilla", () => {
       "Este abordaje ya fue cancelado o reasignado.",
     );
   });
+
+  it("en transbordador permite cancelar sin devolución solo mientras aborda", () => {
+    expect(assessTicketOfficeCancellation("BOARDED", "BOARDING", "FERRY")).toEqual({
+      refund: false,
+    });
+    expect(() => assertCanCancelBoarding("BOARDED", "BOARDING", "FERRY")).not.toThrow();
+  });
+
+  it.each(["BOARDING_CLOSED", "QUEUED"])(
+    "en transbordador rechaza cancelar cuando la salida está %s",
+    (status) => {
+      expect(() => assessTicketOfficeCancellation("BOARDED", status, "FERRY")).toThrow(DomainError);
+      try {
+        assessTicketOfficeCancellation("BOARDED", status, "FERRY");
+      } catch (err) {
+        expect((err as DomainError).code).toBe("FERRY_ONLY_WHILE_BOARDING");
+      }
+    },
+  );
+
+  it.each(["IN_TRANSIT", "FINISHED"])(
+    "en transbordador rechaza cancelar cuando la salida está %s",
+    (status) => {
+      expect(() => assessTicketOfficeCancellation("BOARDED", status, "FERRY")).toThrow(DomainError);
+      try {
+        assessTicketOfficeCancellation("BOARDED", status, "FERRY");
+      } catch (err) {
+        expect((err as DomainError).code).toBe("DEPARTURE_ALREADY_STARTED");
+      }
+    },
+  );
 });
